@@ -4,6 +4,17 @@ From a tested design with no product, to one working grid, to a first pilot cust
 
 Written 2026-12-20. Update this file in place as items move; it is the one plan.
 
+## Now
+
+Live board: overwrite rows, don't append history. The session start hook shows this section to every Claude Code
+session, so keep it to 30 lines or fewer.
+
+| Area | Thread | State | Next step | Waiting on | Updated |
+|---|---|---|---|---|---|
+| Repo home (M0.1) | T01-repo-home | in review | open the pull request | the owner's answer on repo visibility | 2026-12-20 |
+| v3 import (M0.2) | none yet | not started | run scripts/import-v3.sh where the v3 files sit | the M0.1 push | 2026-12-20 |
+| Working grid (M1) | none yet | not started | M1.1 grid base ADR | M0.3 tests green here | 2026-12-20 |
+
 ---
 
 ## 1. Where we are
@@ -59,7 +70,7 @@ Goal: one place where design, schema, engine and tests live and move together, w
 
 | # | Item | Done means |
 |---|---|---|
-| M0.1 | Layout, CI, docs, ADRs, this plan | Merged (this PR) |
+| M0.1 | Layout, CI, docs, ADRs, this plan, working rules for Claude Code (CLAUDE.md, .claude/, .context/) | Merged (this PR) |
 | M0.2 | Bring the v3 code in with `scripts/import-v3.sh` | The script reports no warnings: built schema equals the last tested `schema-v3.sql`; no fixed machine paths left |
 | M0.3 | Functional tests green here, locally and in GitHub Actions | `make test` and the `ci` workflow both report 19 of 19 (plus any CI-only fixes: socket paths, extensions, runtime) |
 | M0.4 | Make the engine one installable package (`src/` layout, one package name, pytest calling `run_all`) | Same tests, same results, moved in place; no second copy |

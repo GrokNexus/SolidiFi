@@ -15,6 +15,10 @@ dup=$(echo "$files" | grep -E '(^docs/design/.*-v[0-9]+.*\.md$|^db/parts/.*-v[0-
       | grep -vE '^docs/design/platform-v3\.md$|^db/parts/25-v3\.sql$|^engine/tests/regression_ref/' || true)
 [ -z "$dup" ] || bad "a second versioned copy of the design (update the one file in place): $dup"
 
+# Docs are not copied to be changed: no X_v2.md, X-new.md, X_old.md, X-final.md, "copy" files.
+cpy=$(echo "$files" | grep -iE '\.md$' | grep -iE '(_v[0-9]+|-new|_new|_old|-old|-final|copy)\.md$' || true)
+[ -z "$cpy" ] || bad "a copied doc (edit the original in place): $cpy"
+
 # Secrets never go in the repo.
 sec=$(echo "$files" | grep -E '(^|/)\.env$|\.pem$|id_rsa|\.key$' || true)
 [ -z "$sec" ] || bad "secret-looking files: $sec"
@@ -23,9 +27,27 @@ sec=$(echo "$files" | grep -E '(^|/)\.env$|\.pem$|id_rsa|\.key$' || true)
 fixed=$(grep -rnE "/home/user/v2|/mnt/project-files|/mnt/user-data" engine db tools web --include='*.py' --include='*.sh' --include='*.js' 2>/dev/null || true)
 [ -z "$fixed" ] || bad "fixed machine paths in code: $fixed"
 
+# Relative links in Markdown point at files that exist.
+links=$(echo "$files" | grep -E '\.md$' | python3 -c '
+import re, sys, os
+bad = []
+for f in sys.stdin.read().split():
+    if not os.path.isfile(f):
+        continue
+    text = open(f, encoding="utf-8", errors="ignore").read()
+    text = re.sub(r"```.*?```", "", text, flags=re.S)          # links inside code blocks are examples
+    for m in re.finditer(r"\]\(([^)#\s]+)(#[^)]*)?\)", text):
+        t = m.group(1)
+        if re.match(r"^[a-z]+://|^mailto:", t):
+            continue
+        if not os.path.exists(os.path.join(os.path.dirname(f), t)):
+            bad.append(f + " -> " + t)
+print("\n".join(bad))')
+[ -z "$links" ] || bad "broken relative links: $links"
+
 # Shell scripts parse; Python compiles.
 for s in $(echo "$files" | grep -E '\.sh$'); do sh -n "$s" || bad "shell syntax: $s"; done
-python3 -m compileall -q engine db tools web >/dev/null || bad "python does not compile"
+python3 -m compileall -q engine db tools web .claude/hooks >/dev/null || bad "python does not compile"
 
 [ $fail = 0 ] && echo "check-repo: ok"
 exit $fail

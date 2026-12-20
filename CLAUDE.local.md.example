@@ -1,0 +1,6 @@
+# CLAUDE.local.md (copy to CLAUDE.local.md: gitignored, personal, this checkout only)
+# For instructions shared by every checkout on your computer, use ~/.claude/CLAUDE.md instead.
+
+- Local database: PGHOST=/tmp PGPORT=5544 (make db-local) or PGHOST=localhost (make db-up)
+- Seed data: synthetic only, never real company data or secrets
+- My preferred review depth: <...>

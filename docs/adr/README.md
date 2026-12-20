@@ -16,5 +16,6 @@ An ADR that rests on a platform decision names its number instead of repeating i
 | [0003](0003-single-machine-first.md) | Build and test on one machine; choose hosting at the pilot | Proposed |
 | [0004](0004-tests-judged-by-result-files.md) | A test passes only when its exit code and its result files agree | Accepted (carried from v3) |
 | [0005](0005-ai-dev-tooling.md) | Which outside AI coding tools SolidiFi uses | Proposed |
+| [0006](0006-agent-harness.md) | How Claude Code sessions are guided here | Proposed |
 
 Template: [0000-template.md](0000-template.md).

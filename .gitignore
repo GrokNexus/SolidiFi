@@ -31,3 +31,9 @@ web/**/dist/
 .idea/
 .vscode/
 .DS_Store
+
+# Claude Code: personal files and the local transcript archive
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/agent-memory-local/
+.context/transcripts/

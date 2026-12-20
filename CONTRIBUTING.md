@@ -17,6 +17,8 @@
 | A product or platform decision | platform-v3.md section 3 (next number) | nothing else: that is the one log |
 | An engineering decision (repo, CI, tooling, stack) | a new file in `docs/adr/` | `docs/adr/README.md` index |
 | The plan | `ROADMAP.md` | |
+| How agents work here | `CLAUDE.md` (short) or the matching file in `.claude/rules/`, `agents/`, `skills/` | ADR if the change is hard to reverse |
+| What is happening now | ROADMAP.md "Now" and `.context/threads/THREADS.md` | |
 
 ## One design, in place
 

@@ -23,7 +23,7 @@ them, and project memory that carries across the Claude sessions that build it.
 
 ## Decision
 
-1. **Adopt gstack's review ideas as text, not the install.** `CLAUDE.md` carries a review section adapted from gstack's
+1. **Adopt gstack's review ideas as text, not the install.** The `review` skill (`.claude/skills/review/SKILL.md`, pointed to from `CLAUDE.md`) carries a checklist adapted from gstack's
    checklist: gates first, evidence for every blocker, the four easy misses, plus this repo's ledger rules. Reasons not
    to install it into the repo or the cloud sessions:
    - Its skills call compiled tools under `~/.claude/skills/gstack/bin/` (built with Bun) and its setup adds hooks to
@@ -52,5 +52,5 @@ them, and project memory that carries across the Claude sessions that build it.
 
 Agents reviewing a diff here follow one written checklist that knows the ledger's rules, at no install cost and with
 no code from these projects in the repo. Nothing new runs on any machine. If gstack is installed later on the
-founder's computer, this ADR moves to Accepted or is replaced, and the CLAUDE.md review section stays as the
+founder's computer, this ADR moves to Accepted or is replaced, and the review skill stays as the
 repo-specific layer on top.

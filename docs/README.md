@@ -12,6 +12,9 @@ reviews/                 independent schema review, UX review, accountant review
 research/                competitor research (Oracle, SAP, OneStream, Adaptive, Planful, Vena, Anaplan, Pigment,
                          Board, Jedox, newcomers)
 history.md               what was left out of the repo on purpose, and where it is
+glossary.md              the words this repo uses, with the meaning the design gives them
+oss-registry.md          open-source projects judged, licence policy, watchlist
+duet.md                  how Claude Duet runs work on this repo; suggested standing rules and routines
 ```
 
 Read first: platform-v3.md section 0 (six text pictures of the whole platform), then ROADMAP.md at the repo root.

@@ -35,7 +35,7 @@ engine yet. The first job is one working grid; see [ROADMAP.md](ROADMAP.md).
 ```
 
 The full design, its 91 decisions, the test behind each one and what is still open:
-[docs/design/platform-v3.md](docs/design/platform-v3.md).
+`docs/design/platform-v3.md` (it arrives with the v3 import, ROADMAP M0.2).
 
 ## Repo layout
 
@@ -58,7 +58,10 @@ docs/
   research/    competitor research
   history.md   what was left out of this repo on purpose, and where it is
 ROADMAP.md     the development plan, starting from the working grid
-CLAUDE.md      how a coding agent works here and reviews a diff
+CLAUDE.md      how a coding agent works here (loaded every session; kept short)
+.claude/       rules that load by folder, agents, skills (review, handoff, vertical slice, ...), hooks (off until
+               you approve them in Claude Code; ADR 0006)
+.context/      handoffs, thread registry, session index; transcripts stay on your computer, never committed
 ```
 
 Why this shape: the three layers of the design (record, engine, screens) each get one top-level folder, with the
