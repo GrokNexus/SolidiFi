@@ -22,7 +22,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: sh scripts/check-repo.sh
+      - name: repo rules and decision-to-test check
+        run: make check
+      - name: lint (real errors only)
+        run: make deps-dev && make lint
+      - name: hooks on real input
+        run: python3 scripts/test_hooks.py
 
   engine-tests:
     name: schema and functional tests (t01 to t19)
@@ -49,22 +54,16 @@ jobs:
           python-version: "3.12"
       - name: postgres client
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
-      - name: is the v3 code here yet
-        id: present
-        run: |
-          if [ -f engine/ulp/engine.py ] && [ -f db/parts/25-v3.sql ]; then echo "yes=1" >> "$GITHUB_OUTPUT"
-          else echo "::notice::v3 code not imported yet (scripts/import-v3.sh); schema and tests skipped"; fi
       - name: dependencies
-        if: steps.present.outputs.yes
         run: make deps
+      - name: import and run_all on a stand-in
+        run: sh scripts/test_import.sh
       - name: build and load the schema
-        if: steps.present.outputs.yes
         run: make db
       - name: functional tests
-        if: steps.present.outputs.yes
         run: make test
       - name: keep the results and logs
-        if: always() && steps.present.outputs.yes
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-results

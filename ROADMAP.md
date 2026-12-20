@@ -12,7 +12,8 @@ session, so keep it to 30 lines or fewer.
 | Area | Thread | State | Next step | Waiting on | Updated |
 |---|---|---|---|---|---|
 | Repo home (M0.1) | T01-repo-home | in review | open the pull request | the owner's answer on repo visibility | 2026-12-20 |
-| v3 import (M0.2) | none yet | not started | run scripts/import-v3.sh where the v3 files sit | the M0.1 push | 2026-12-20 |
+| v3 import (M0.2) | T01-repo-home | done | built schema equals the tested one; loads clean (94 tables) | none | 2026-12-20 |
+| Tests here (M0.3) | T01-repo-home | in progress | run t01 to t19 in the new layout | psycopg and duckdb in the test environment | 2026-12-20 |
 | Working grid (M1) | none yet | not started | M1.1 grid base ADR | M0.3 tests green here | 2026-12-20 |
 
 ---
