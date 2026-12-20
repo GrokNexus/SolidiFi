@@ -1,0 +1,75 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-rules:
+    name: repo rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sh scripts/check-repo.sh
+
+  engine-tests:
+    name: schema and functional tests (t01 to t19)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: postgres client
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: is the v3 code here yet
+        id: present
+        run: |
+          if [ -f engine/ulp/engine.py ] && [ -f db/parts/25-v3.sql ]; then echo "yes=1" >> "$GITHUB_OUTPUT"
+          else echo "::notice::v3 code not imported yet (scripts/import-v3.sh); schema and tests skipped"; fi
+      - name: dependencies
+        if: steps.present.outputs.yes
+        run: make deps
+      - name: build and load the schema
+        if: steps.present.outputs.yes
+        run: make db
+      - name: functional tests
+        if: steps.present.outputs.yes
+        run: make test
+      - name: keep the results and logs
+        if: always() && steps.present.outputs.yes
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            engine/results/
+            /tmp/ul-runs/
+            db/build/schema-v3.sql
+          if-no-files-found: ignore
