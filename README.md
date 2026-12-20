@@ -58,6 +58,7 @@ docs/
   research/    competitor research
   history.md   what was left out of this repo on purpose, and where it is
 ROADMAP.md     the development plan, starting from the working grid
+CLAUDE.md      how a coding agent works here and reviews a diff
 ```
 
 Why this shape: the three layers of the design (record, engine, screens) each get one top-level folder, with the
