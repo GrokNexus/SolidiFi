@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inbox</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--blue:#2F5D8A;--bluebg:#E4ECF4;--paper:#F6F2EA;--paper2:#EFE9DD;--sheet:#FBF9F4;--ink:#16130F;--ink2:#4A443B;--mute:#6B6458;--rule:#DCD3C3;--rule2:#CFC6B5;--red:#B83A16;--redbg:#F8E4D8;--green:#2B6446;--greenbg:#E3EEE6}
+body{margin:0;background:var(--paper)}
+a{color:var(--ink)}a:hover{color:var(--red)}
+.pg{font-family:Geist,system-ui,sans-serif;color:var(--ink);min-height:100vh;display:flex;align-items:flex-start;background-color:var(--paper);background-image:radial-gradient(rgba(22,19,15,.10) 1px,transparent 1.2px);background-size:22px 22px}
+.mono{font-family:"Geist Mono",ui-monospace,monospace}
+.lab{font-family:"Geist Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2)}
+.railw{position:sticky;top:0;height:100vh;flex:0 0 68px;z-index:20;transition:flex-basis .18s ease}
+.pin{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.pg:has(.pin:checked) .railw{flex-basis:272px}
+.rail{position:absolute;top:0;left:0;height:100%;width:68px;overflow:hidden;overflow-y:auto;box-sizing:border-box;border-right:1px solid var(--rule);padding:20px 0 18px;display:flex;flex-direction:column;background:var(--paper);transition:width .18s ease,box-shadow .18s ease}
+.railw:hover .rail,.railw:focus-within .rail,.pg:has(.pin:checked) .rail{width:272px}
+.railw:hover .rail,.railw:focus-within .rail{box-shadow:8px 0 0 rgba(22,19,15,.05);border-right-color:var(--ink)}
+.pg:has(.pin:checked) .rail{box-shadow:none;border-right-color:var(--rule)}
+.rail .x{opacity:0;transition:opacity .12s;white-space:nowrap}
+.railw:hover .rail .x,.railw:focus-within .rail .x,.pg:has(.pin:checked) .rail .x{opacity:1;transition-delay:.06s}
+.rtop{display:flex;align-items:center;gap:10px;padding:0 21px;margin-bottom:26px;min-height:44px}
+.rtop a{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none}
+.pinb{margin-left:auto;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border:1px solid var(--rule2);cursor:pointer;color:var(--ink2)}
+.pinb:hover{border-color:var(--ink);color:var(--ink)}
+.pg:has(.pin:checked) .pinb{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.pg:has(.pin:focus-visible) .pinb{outline:2px solid var(--red);outline-offset:2px}
+.nv{display:grid;grid-template-columns:24px 1fr auto;column-gap:12px;align-items:baseline;min-height:44px;padding:7px 18px 7px 22px;color:var(--ink);text-decoration:none;font-size:15px;position:relative;box-sizing:border-box}
+.nv .n{font-family:"Geist Mono",monospace;font-size:11.5px;color:var(--mute)}
+.nv .d{grid-column:2 / 4;font-size:12px;color:var(--mute);margin-top:1px}
+.nv:hover{color:var(--red);background:var(--paper2)}
+.nv[aria-current="page"]{font-weight:600}
+.nv[aria-current="page"] .n{color:var(--red)}
+.nv[aria-current="page"]::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;background:var(--red)}
+.sb{display:flex;align-items:center;min-height:36px;padding:0 0 0 58px;font-size:13.5px;color:var(--ink2);text-decoration:none}
+.sb:hover{color:var(--red)}
+.sb[aria-current="page"]{color:var(--ink);font-weight:500}
+.cnt{font-family:"Geist Mono",monospace;font-size:11px;color:var(--red)}
+.ncnt{position:absolute;left:44px;top:8px;width:6px;height:6px;border-radius:50%;background:var(--red)}
+.railw:hover .ncnt,.railw:focus-within .ncnt,.pg:has(.pin:checked) .ncnt{display:none}
+.grp{font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:0 0 2px;padding:0 22px;min-height:16px;position:relative}
+.grp::after{content:"";position:absolute;left:22px;width:24px;top:7px;border-top:1px solid var(--rule2)}
+.railw:hover .grp::after,.railw:focus-within .grp::after,.pg:has(.pin:checked) .grp::after{display:none}
+.ctx{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:18px 48px 0}
+.cx{display:flex;flex-wrap:wrap;border:1px solid var(--rule2);background:var(--sheet)}
+.cxb{min-height:36px;padding:0 12px;border:0;border-left:1px solid var(--rule);background:transparent;font:inherit;font-size:12.5px;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.cxb:first-child{border-left:0}
+.cxb .k{color:var(--mute);font-size:11.5px}
+.cxb:hover{background:var(--paper2)}
+.cxb svg{color:var(--mute)}
+.cxn{margin-left:auto;font-size:12.5px;color:var(--red);text-decoration:none;border-bottom:1px solid currentColor}
+.mctx .cxb{min-height:44px;border:1px solid var(--rule2);background:var(--sheet)}
+.past{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.pg .ro{display:none}
+.pg:has(.past:checked) .ro{display:flex}
+.ifpast{display:none}
+.pg:has(.past:checked) .ifpast{display:inline}
+.pg:has(.past:checked) .iflive{display:none}
+.asof{display:grid;grid-template-columns:24px 1fr;column-gap:12px;align-items:center;min-height:44px;margin:14px 0 0;padding:7px 18px 7px 22px;cursor:pointer;font-size:14px;color:var(--ink)}
+.asof:hover{background:var(--paper2);color:var(--red)}
+.asof .d{grid-column:2;font-size:12px;color:var(--mute)}
+.pg:has(.past:checked) .asof .ic,.pg:has(.past:checked) .mclk{color:var(--red)}
+.pg:has(.past:focus-visible) .asof{outline:2px solid var(--red);outline-offset:-2px}
+.ro{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 32px 0;padding:12px 16px;border:1px solid var(--ink);background-color:var(--sheet);background-image:repeating-linear-gradient(135deg,rgba(22,19,15,.06) 0 2px,transparent 2px 8px);font-size:14px;line-height:1.4;position:sticky;top:60px;z-index:4}
+.ro .lk{display:inline-flex;align-items:center;gap:6px;font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;background:var(--ink);color:var(--paper);padding:3px 8px;white-space:nowrap}
+.ro .go{margin-left:auto}
+.hd{padding:36px 48px 0;display:flex;flex-wrap:wrap;gap:20px 40px;align-items:flex-end;justify-content:space-between}
+.h1{margin:0;font-size:clamp(38px,5.4vw,76px);line-height:.95;letter-spacing:-.045em;font-weight:600}
+.h1 .dot{color:var(--red)}
+.crumb{margin:0 0 14px}
+.crumb a{color:var(--ink2);text-decoration:none;border-bottom:1px solid var(--rule2)}
+.crumb a:hover{color:var(--red)}
+.sec{padding:48px 48px 0}
+.sec-h{display:flex;align-items:baseline;gap:18px;flex-wrap:wrap;margin:0 0 18px}
+.sec-h h2{margin:0;font-size:clamp(24px,2.6vw,34px);line-height:1.05;letter-spacing:-.03em;font-weight:600}
+.sec-h .lab{color:var(--mute)}
+.lede{margin:16px 0 0;max-width:720px;font-size:clamp(17px,1.5vw,20px);line-height:1.45;letter-spacing:-.01em}
+.sheet{border:1px solid var(--ink);background-color:var(--sheet);background-image:linear-gradient(rgba(22,19,15,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(22,19,15,.035) 1px,transparent 1px);background-size:18px 18px}
+.card{border:1px solid var(--rule2);background-color:var(--sheet);background-image:linear-gradient(rgba(22,19,15,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(22,19,15,.04) 1px,transparent 1px);background-size:18px 18px;padding:20px 22px;box-sizing:border-box;color:var(--ink);text-decoration:none}
+a.card:hover{border-color:var(--ink)}
+.kpi{font-size:clamp(30px,3.6vw,52px);line-height:.95;letter-spacing:-.045em;font-weight:600;font-variant-numeric:tabular-nums}
+.chip{min-height:36px;padding:0 13px;border:1px solid var(--rule2);background:transparent;font:inherit;font-family:"Geist Mono",monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);cursor:pointer;margin-left:-1px;display:inline-flex;align-items:center;gap:7px;text-decoration:none;white-space:nowrap}
+.chip:hover{color:var(--ink);border-color:var(--ink)}
+.chip[aria-pressed="true"],.chip[aria-current="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.chip .c{color:var(--red)}
+.chip[aria-pressed="true"] .c{color:#F3B79D}
+.btn{min-height:44px;padding:0 20px;border:1px solid var(--ink);background:var(--red);color:#FFFFFF;font:inherit;font-size:14.5px;font-weight:500;cursor:pointer;box-shadow:4px 4px 0 var(--ink);display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+.btn:hover{color:#FFFFFF;transform:translate(1px,1px);box-shadow:3px 3px 0 var(--ink)}
+.btn2{min-height:44px;padding:0 18px;border:1px solid var(--ink);background:transparent;color:var(--ink);font:inherit;font-size:14.5px;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+.btn2:hover{background:var(--ink);color:var(--paper)}
+.txt{min-height:44px;padding:0 6px;border:0;background:none;font:inherit;font-size:14.5px;color:var(--ink);cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--rule2);display:inline-flex;align-items:center}
+.txt:disabled{color:#9C9384;cursor:default;text-decoration:none}
+.tag{display:inline-flex;align-items:center;gap:6px;font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2);border:1px solid var(--rule2);padding:2px 7px;white-space:nowrap;line-height:1.5}
+.tag.ok{color:var(--green);border-color:var(--green)}
+.tag.bad{color:var(--red);border-color:var(--red)}
+.tag.ink{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+.dt{width:7px;height:7px;border-radius:50%;flex:none;display:inline-block}
+.t{border-collapse:separate;border-spacing:0;width:100%;overflow:clip;font-size:14px}
+.t th,.t td{border-bottom:1px solid var(--rule);padding:0 12px;height:44px;text-align:left;vertical-align:middle}
+.t thead th{border-bottom:1px solid var(--ink);height:40px;font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2);font-weight:400;white-space:nowrap}
+.t tbody th{font-weight:500}
+.t .num{text-align:right;font-family:"Geist Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.t tfoot td,.t tfoot th{border-top:1px solid var(--ink);border-bottom:0;font-weight:600}
+.t tr.sel td,.t tr.sel th{background:var(--paper2)}
+.rowbtn{all:unset;cursor:pointer;display:block;width:100%;box-sizing:border-box}
+.rowbtn:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.rl{display:grid;align-items:center;gap:14px;min-height:58px;padding:9px 0;border-top:1px solid var(--rule);color:var(--ink);text-decoration:none;width:100%;box-sizing:border-box;background:none;border-left:0;border-right:0;border-bottom:0;font:inherit;text-align:left;cursor:pointer}
+.rl:hover .tt{color:var(--red)}
+.rl[aria-current="true"]{background:var(--paper2);box-shadow:-10px 0 0 var(--paper2),10px 0 0 var(--paper2)}
+.kv{display:grid;grid-template-columns:auto 1fr;margin:0;font-size:14px}
+.kv dt{color:var(--ink2);padding:9px 0;border-bottom:1px solid var(--rule)}
+.kv dd{margin:0;text-align:right;padding:9px 0;border-bottom:1px solid var(--rule);font-family:"Geist Mono",monospace;font-size:13px}
+.steps{display:flex;flex-wrap:wrap;gap:0}
+.st{display:flex;flex-direction:column;gap:4px;padding:10px 16px 12px;border:1px solid var(--rule2);margin-left:-1px;min-width:110px;background:var(--sheet);font:inherit;color:var(--ink);text-align:left;cursor:default;box-sizing:border-box}
+.st .lab{font-size:10px}
+.st.done{border-color:var(--ink)}
+.st.now{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.st.now .lab{color:#D9D1C2}
+button.st{cursor:pointer}
+button.st:hover{border-color:var(--ink)}
+.note{border:1px solid var(--red);background:#F9EEE6;padding:12px 14px;display:flex;gap:12px;align-items:flex-start;font-size:14px;line-height:1.45}
+.code{font-family:"Geist Mono",monospace;font-size:13px;line-height:1.7;background:#FFFFFF;border:1px solid var(--ink);padding:14px 16px;margin:0;white-space:pre;overflow:auto;color:var(--ink)}
+.ln{color:#9C9384;user-select:none;display:inline-block;width:26px}
+.cols{display:grid;gap:28px;align-items:start}
+.mtop,.tabs,.mctx{display:none}
+
+.nv{grid-template-columns:24px 1fr auto !important}
+.nv .ico{align-self:center}
+.nv[aria-current="page"] .ico{color:var(--red)}
+.railw:hover .rail{transition-delay:.35s}
+.railw:hover .rail .x{transition-delay:.45s}
+.tbar{position:sticky;top:0;z-index:8;display:flex;align-items:center;gap:12px;min-height:52px;padding:0 24px 0 32px;background:rgba(246,242,234,.96);border-bottom:1px solid var(--rule)}
+.pop{position:relative}
+.pop>summary{list-style:none;cursor:pointer}
+.pop>summary::-webkit-details-marker{display:none}
+.popb{position:absolute;top:calc(100% + 6px);left:0;z-index:30;min-width:340px;background:var(--sheet);border:1px solid var(--ink);box-shadow:6px 6px 0 rgba(22,19,15,.08);padding:14px}
+.sbox{display:flex;align-items:center;gap:10px;min-height:36px;min-width:320px;padding:0 12px;border:1px solid var(--rule2);background:var(--sheet);color:var(--mute);font-size:13.5px}
+.sbox kbd,.kbd{font-family:"Geist Mono",monospace;font-size:11px;border:1px solid var(--rule2);padding:1px 5px;color:var(--ink2);margin-left:auto}
+.srin{width:100%;box-sizing:border-box;min-height:40px;border:1px solid var(--ink);background:#FFFFFF;padding:0 12px;font:inherit;font-size:15px}
+.sres{margin:10px 0 0;padding:0;list-style:none;font-size:14px}
+.sres .gh{font-size:12px;color:var(--mute);padding:10px 0 4px}
+.sres a{display:flex;justify-content:space-between;gap:12px;min-height:36px;align-items:center;padding:0 8px;color:var(--ink);text-decoration:none}
+.sres a:hover,.sres a:focus-visible{background:var(--paper2);color:var(--red)}
+.sres .k{font-size:12px;color:var(--mute)}
+.povs{display:flex;align-items:center;gap:0;min-height:36px;border:1px solid var(--rule2);background:var(--sheet);font-size:13px;color:var(--ink)}
+.povs>span{padding:0 11px;border-left:1px solid var(--rule);white-space:nowrap;display:inline-flex;align-items:center;gap:6px;min-height:34px}
+.povs>span:first-child{border-left:0}
+.povs .k{color:var(--mute);font-size:11.5px}
+.pv{display:grid;grid-template-columns:110px 1fr;gap:8px 12px;align-items:center;font-size:13.5px}
+.pv select{min-height:36px;border:1px solid var(--rule2);background:#FFFFFF;font:inherit;font-size:13.5px;padding:0 8px;color:var(--ink)}
+.pv label{color:var(--ink2)}
+.aso{display:flex;flex-direction:column;gap:4px;margin-top:12px;padding-top:12px;border-top:1px solid var(--rule)}
+.aso label{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 10px;border:1px solid var(--rule2);cursor:pointer;font-size:13.5px}
+.aso label:hover{border-color:var(--ink)}
+.pg:has(.live:checked) .aso label[for="asof-live"],.pg:has(.past:checked) .aso label[for="past-view"]{border-color:var(--ink);background:var(--paper2);font-weight:500}
+.new{font-size:12.5px;color:var(--blue);text-decoration:none;border-bottom:1px solid currentColor;white-space:nowrap}
+.live{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.pg:has(.past:checked) .povs .asx{background:var(--ink);color:var(--paper)}
+.pg:has(.past:checked) [data-write]{opacity:.42;pointer-events:none;cursor:not-allowed;box-shadow:none !important}
+@media (prefers-reduced-motion:reduce){*{transition:none !important}.btn:hover{transform:none}}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+/* instrument register: every work surface (UX review 4.4) */
+.reg-in{background-image:none}
+.reg-in .sheet,.reg-in .card{background-image:none}
+.reg-in .hd{padding:22px 32px 0;align-items:center}
+.reg-in .h1{font-size:24px;line-height:1.2;letter-spacing:-.02em}
+.reg-in .h1 .dot{display:none}
+.reg-in .h1 br{display:none}
+.reg-in .lede{font-size:14.5px;line-height:1.5;margin-top:6px;color:var(--ink2);max-width:820px}
+.reg-in .crumb{margin:0 0 4px}
+.reg-in .lab{font-family:Geist,system-ui,sans-serif;text-transform:none;letter-spacing:0;font-size:12px;color:var(--mute)}
+.reg-in .sec{padding:28px 32px 0}
+.reg-in .sec-h{margin:0 0 10px;gap:12px}
+.reg-in .sec-h h2{font-size:16px;letter-spacing:-.01em}
+.reg-in .sec-h>.lab:first-child{display:none}
+.reg-in .bar,.reg-in .wrap{padding-left:32px !important;padding-right:32px !important}
+.reg-in .kpi{font-size:26px;letter-spacing:-.02em}
+.reg-in .t{font-size:13.5px}
+.reg-in .t th,.reg-in .t td{height:34px;padding:0 10px}
+.reg-in .t thead th{font-family:Geist,system-ui,sans-serif;text-transform:none;letter-spacing:0;font-size:12px;color:var(--mute);height:32px}
+.reg-in .t .num{font-size:13px}
+.reg-in .btn{background:var(--ink);box-shadow:none;min-height:38px;font-size:14px}
+.reg-in .btn:hover{transform:none;background:#2E2A24;box-shadow:none}
+.reg-in .btn2,.reg-in .txt{min-height:38px;font-size:14px}
+.reg-in .chip{min-height:32px;font-family:Geist,system-ui,sans-serif;text-transform:none;letter-spacing:0;font-size:12.5px}
+.reg-in .tag{font-family:Geist,system-ui,sans-serif;text-transform:none;letter-spacing:0;font-size:12px}
+.reg-in .rl{min-height:44px}
+.tag.wip{color:var(--ink);border-color:var(--ink)}
+.tag.pend{color:var(--blue);border-color:var(--blue)}
+.mpop .popb{left:auto;right:4px;min-width:min(340px,92vw)}
+.tabs .pop .popb{top:auto;bottom:calc(100% + 8px);right:0;left:auto;min-width:220px}
+.mlist a{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 8px;color:var(--ink);text-decoration:none;font-size:14.5px}
+.mlist a:hover{background:var(--paper2)}
+.dec{border:1px solid var(--ink);padding:12px 14px 14px;margin:0;display:flex;flex-direction:column;gap:8px}
+.dec legend{font-weight:600;font-size:14px;padding:0 6px}
+.decb{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;min-height:44px;padding:8px 12px;border:1px solid var(--rule2);background:#FFFFFF;font:inherit;font-size:13.5px;color:var(--ink);cursor:pointer}
+.decb span{font-size:12.5px;color:var(--ink2)}
+.decb:hover{border-color:var(--ink)}
+.decb.on{border-color:var(--ink);box-shadow:inset 3px 0 0 var(--ink);background:var(--paper2)}
+.decb:disabled{cursor:not-allowed;background:transparent;color:#7A7366}
+.decb:disabled span{color:#7A7366}
+.decf{display:flex;flex-direction:column;gap:6px}
+.decf input,.decf select{min-height:38px;border:1px solid var(--rule2);background:#FFFFFF;font:inherit;font-size:14px;padding:0 10px}
+@media (max-width:860px){
+ .railw,.ctx,.tbar{display:none}
+ .reg-in .hd{padding:16px 16px 0}
+ .reg-in .sec{padding:24px 16px 0}
+ .mtop,.tabs,.mctx{display:flex}
+ .hd{padding:20px 16px 0}
+ .ro{margin:12px 16px 0;top:56px}
+ .sec{padding:36px 16px 0}
+ .wrap,.bar{padding-left:16px !important;padding-right:16px !important}
+ .cols{grid-template-columns:1fr !important}
+ .kpis{grid-template-columns:1fr 1fr !important}
+ .kpi{font-size:30px}
+ .gwrap{max-height:none !important}
+ .hide-s{display:none !important}
+ .foot{padding-bottom:110px !important}
+ .tscroll{overflow-x:auto}
+}
+.jin{width:100%;min-height:32px;box-sizing:border-box;border:1px solid var(--rule2);background:#fff;font:inherit;font-size:13px;padding:0 8px;color:var(--ink)}
+.jin:focus{outline:2px solid var(--ink);outline-offset:-1px}
+.rl[aria-current="true"]{background:var(--bluebg)}
+.t tfoot th,.t tfoot td{border-top:1px solid var(--ink);font-weight:500}
+.tree{list-style:none;margin:0;padding:0;font-size:14px}
+.tree li{margin:0}
+.tree button{display:flex;gap:8px;align-items:center;width:100%;min-height:34px;border:0;border-top:1px solid var(--rule);background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer;padding:0 6px}
+.tree button[aria-current="true"]{background:var(--bluebg)}
+.tree .mv{color:var(--blue)}
+.tree .gone{color:#9C9384;text-decoration:line-through}
+.code{width:100%;min-height:260px;box-sizing:border-box;border:1px solid var(--rule2);background:#fff;font-family:"Geist Mono",monospace;font-size:13px;line-height:1.6;padding:10px 12px;color:var(--ink);resize:vertical}
+.diff{font-family:"Geist Mono",monospace;font-size:12.5px;line-height:1.6;margin:0;padding:10px 12px;border:1px solid var(--rule);background:#fff;white-space:pre-wrap}
+.diff .a{color:var(--green)}
+.diff .d{color:var(--red)}
+.pair{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--rule);font-size:13.5px}
+@media (max-width:760px){.pair{grid-template-columns:1fr}}
+.bulk{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 0 10px;border-top:1px solid var(--rule)}
+.irow{display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start}
+.irow input{margin:20px 0 0 2px;width:16px;height:16px;accent-color:var(--ink)}
+</style>
+</helmet>
+<div class="pg reg-in">
+<input class="pin" type="checkbox" id="pin-menu" aria-label="Keep the menu open">
+<input class="live" type="radio" name="asof" id="asof-live" checked aria-label="Read live data">
+<input class="past" type="radio" name="asof" id="past-view" aria-label="Read the ledger as of 2 April 2027, 09:14">
+<div class="railw"><nav class="rail" aria-label="Main">
+<div class="rtop"><a href="Home.dc.html" aria-label="Universal Ledger, home"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><rect x="1.5" y="1.5" width="23" height="23" fill="none" stroke="#16130F" stroke-width="1.5"/><path d="M7 7v12h12" fill="none" stroke="#B83A16" stroke-width="2"/></svg><span class="x" style="font-weight:600;font-size:16px;letter-spacing:-.02em">Universal Ledger</span></a><label class="pinb x" for="pin-menu" title="Pin the menu open"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg></label></div>
+<p class="grp"><span class="x">Work</span></p>
+<a class="nv" href="Home.dc.html" aria-label="Home"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9h-5v-6h-6v6H4z"/></svg><span class="x">Home</span><span></span><span class="d x">What needs you today</span></a>
+<a class="nv" href="Approvals.dc.html" aria-current="page" aria-label="Inbox"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l3-8h10l3 8v6H4z M4 13h5l1 2h4l1-2h5"/></svg><span class="x">Inbox</span><span class="cnt x">9</span><span class="ncnt" aria-hidden="true"></span><span class="d x">Approvals, breaks, findings</span></a>
+<a class="nv" href="Apps.dc.html" aria-label="Applications"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"/></svg><span class="x">Applications</span><span></span><span class="d x">Models and the contracts between them</span></a>
+<a class="nv" href="Grid.dc.html" aria-label="Planning"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5h17v15h-17z M3.5 9.5h17 M9.5 4.5v15 M15 4.5v15"/></svg><span class="x">Planning</span><span></span><span class="d x">Workforce, revenue, opex, capex, cash</span></a>
+<a class="nv" href="Close.dc.html" aria-label="Close"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M8 12l3 3 5-6"/></svg><span class="x">Close</span><span></span><span class="d x">Tasks, intercompany, consolidation</span></a>
+<a class="nv" href="Reports.dc.html" aria-label="Reports"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V11 M10 20V6 M15 20v-6 M20 20V9 M3 20.5h18"/></svg><span class="x">Reports</span><span></span><span class="d x">Statements against plan</span></a>
+<a class="nv" href="Publish.dc.html" aria-label="Publish"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4v13H7z M14 3.5v4h4 M10 13h5 M10 16.5h5"/></svg><span class="x">Publish</span><span></span><span class="d x">Snapshots, packs, certified exports</span></a>
+<p class="grp" style="margin-top:14px"><span class="x">Intelligence</span></p>
+<a class="nv" href="AI.dc.html" aria-label="AI"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4 M12 17v4 M3 12h4 M17 12h4 M6.5 6.5l2.5 2.5 M15 15l2.5 2.5 M6.5 17.5L9 15 M15 9l2.5-2.5"/></svg><span class="x">AI</span><span class="cnt x">2</span><span class="ncnt" aria-hidden="true"></span><span class="d x">Agents and what they propose</span></a>
+<p class="grp" style="margin-top:14px"><span class="x">Build</span></p>
+<a class="nv" href="MasterData.dc.html" aria-label="Structure"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v4H9z M3 17h6v4H3z M15 17h6v4h-6z M12 7v5 M6 17v-5h12v5"/></svg><span class="x">Structure</span><span></span><span class="d x">Dimensions, hierarchies, change sets</span></a>
+<a class="nv" href="Studio.dc.html" aria-label="Studio"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l-4 4 4 4 M16 8l4 4-4 4 M13.5 6l-3 12"/></svg><span class="x">Studio</span><span></span><span class="d x">Grids, forms, rules, checks</span></a>
+<a class="nv" href="DataIn.dc.html" aria-label="Data in"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10 M8 10l4 4 4-4 M4 16v4h16v-4"/></svg><span class="x">Data in</span><span></span><span class="d x">Loads, mapping, control totals</span></a>
+<a class="nv" href="Admin.dc.html" aria-label="Admin"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></svg><span class="x">Admin</span><span></span><span class="d x">Access, environments, go-live</span></a>
+<div style="margin-top:auto;padding:16px 0 0 17px"><div style="display:flex;align-items:center;gap:10px;padding-top:14px;border-top:1px solid var(--rule)"><span aria-hidden="true" style="width:30px;height:30px;flex:none;border-radius:50%;background:var(--ink);color:var(--paper);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600">PT</span><span class="x" style="display:flex;flex-direction:column;line-height:1.25"><span style="font-size:13.5px;font-weight:500">Pentatope</span><span style="font-size:11.5px;color:var(--mute)">FP&amp;A lead · Internal clearance</span></span></div></div>
+</nav></div>
+<div style="flex:1 1 auto;min-width:0">
+<div class="tbar"><details class="pop"><summary class="sbox"><svg class="ico" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M20 20l-4-4"/></svg><span>Search accounts, grids, people, actions</span><span class="kbd">Ctrl K</span></summary><div class="popb" style="min-width:420px"><label class="lab" for="q" style="display:block;margin-bottom:6px">Search everything</label><input id="q" class="srin" type="search" placeholder="Type a name, code or action" value="travel"><ul class="sres"><li class="gh">Accounts and members</li><li><a href="Grid.dc.html"><span>Travel and entertainment</span><span class="k">Account · Opex</span></a></li><li><a href="MasterData.dc.html"><span>CC-410 Platform Engineering</span><span class="k">Cost centre</span></a></li><li class="gh">Screens and reports</li><li><a href="Grid.dc.html"><span>Opex plan, Platform Engineering</span><span class="k">Grid</span></a></li><li><a href="Reports.dc.html"><span>Q1 income statement</span><span class="k">Report</span></a></li><li class="gh">Work and actions</li><li><a href="Approvals.dc.html"><span>Price per unit proposal</span><span class="k">Inbox · due Wed</span></a></li><li><a href="Close.dc.html"><span>Go to March close</span><span class="k">Action</span></a></li></ul></div></details><details class="pop"><summary class="povs" aria-label="Context and as-of"><span><span class="k">Scenario</span>Forecast 3+9 and Actual</span><span><span class="k">Period</span>Mar–Apr 2027</span><span><span class="k">Entity</span>Meridian Group</span><span class="asx"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 7.5V12l3 2"/></svg><span class="iflive">Live · tx 48,217</span><span class="ifpast">2 Apr 09:14 · read-only</span></span><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" style="margin:0 10px 0 2px;color:var(--mute)"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></summary><div class="popb"><div class="pv"><label for="pv-scenario">Scenario</label><select id="pv-scenario"><option>Forecast 3+9 and Actual</option><option>Budget FY27</option><option>Actual</option></select><label for="pv-period">Period</label><select id="pv-period"><option>Mar–Apr 2027</option><option>FY2027</option><option>Q1 2027</option></select><label for="pv-entity">Entity</label><select id="pv-entity"><option>Meridian Group</option><option>US Parent Inc</option><option>Europe</option><option>Japan KK</option></select><label for="pv-currency">Currency</label><select id="pv-currency"><option>USD, units</option><option>USD, thousands</option><option>Local</option></select></div><div class="aso"><span class="lab">As of</span><label for="asof-live"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 7.5V12l3 2"/></svg>Live · latest commit 48,217</label><label for="past-view"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4v13H7z M14 3.5v4h4 M10 13h5 M10 16.5h5"/></svg>2 Apr 2027, 09:14 · commit 48,190</label><span style="font-size:12px;color:var(--mute)">Publications and sealed points are listed here too. Choices are kept in the link, so a shared link opens the same view.</span></div></div></details><span style="margin-left:auto"></span><a class="new" href="#">4 new commits · refresh</a></div>
+<div class="mtop" style="position:sticky;top:0;z-index:7;min-height:56px;padding:0 4px;align-items:center;gap:2px;background:rgba(246,242,234,.97);border-bottom:1px solid var(--rule)"><a href="Home.dc.html" aria-label="Back" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--ink)"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M15 5l-7 7 7 7"/></svg></a><span style="font-weight:600;font-size:15.5px;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Inbox</span><span style="margin-left:auto"></span><details class="pop mpop"><summary aria-label="Context and as-of" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--ink)"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 7.5V12l3 2"/></svg></summary><div class="popb" style="min-width:min(340px,92vw)"><div class="pv"><label for="pv-scenario-m">Scenario</label><select id="pv-scenario-m"><option>Forecast 3+9 and Actual</option><option>Budget FY27</option><option>Actual</option></select><label for="pv-period-m">Period</label><select id="pv-period-m"><option>Mar–Apr 2027</option><option>FY2027</option><option>Q1 2027</option></select><label for="pv-entity-m">Entity</label><select id="pv-entity-m"><option>Meridian Group</option><option>US Parent Inc</option><option>Europe</option><option>Japan KK</option></select><label for="pv-currency-m">Currency</label><select id="pv-currency-m"><option>USD, units</option><option>USD, thousands</option><option>Local</option></select></div><div class="aso"><span class="lab">As of</span><label for="asof-live"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 7.5V12l3 2"/></svg>Live · latest commit 48,217</label><label for="past-view"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4v13H7z M14 3.5v4h4 M10 13h5 M10 16.5h5"/></svg>2 Apr 2027, 09:14 · commit 48,190</label><span style="font-size:12px;color:var(--mute)">Publications and sealed points are listed here too. Choices are kept in the link, so a shared link opens the same view.</span></div></div></details><details class="pop mpop"><summary aria-label="Search" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--ink)"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M20 20l-4-4"/></svg></summary><div class="popb" style="min-width:min(360px,92vw)"><label class="lab" for="q" style="display:block;margin-bottom:6px">Search everything</label><input id="q" class="srin" type="search" placeholder="Type a name, code or action" value="travel"><ul class="sres"><li class="gh">Accounts and members</li><li><a href="Grid.dc.html"><span>Travel and entertainment</span><span class="k">Account · Opex</span></a></li><li><a href="MasterData.dc.html"><span>CC-410 Platform Engineering</span><span class="k">Cost centre</span></a></li><li class="gh">Screens and reports</li><li><a href="Grid.dc.html"><span>Opex plan, Platform Engineering</span><span class="k">Grid</span></a></li><li><a href="Reports.dc.html"><span>Q1 income statement</span><span class="k">Report</span></a></li><li class="gh">Work and actions</li><li><a href="Approvals.dc.html"><span>Price per unit proposal</span><span class="k">Inbox · due Wed</span></a></li><li><a href="Close.dc.html"><span>Go to March close</span><span class="k">Action</span></a></li></ul></div></details></div>
+<div class="ro" role="status"><span class="lk"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Read-only</span><span>You are looking at the ledger <b>as of 2 Apr 2027, 09:14</b> (commit 48,190), not live. Actions that change data are switched off; 27 commits have landed since.</span><label class="txt go" for="asof-live" style="cursor:pointer">Back to live</label></div>
+<header class="hd">
+<div style="min-width:0">
+
+<p class="lab crumb">Inbox · Everything waiting on you, typed by what it is</p>
+<h1 class="h1">Inbox<span class="dot">.</span></h1>
+</div>
+<div role="group" aria-label="Filter by kind" style="display:flex;flex-wrap:wrap">
+<sc-for list="{{kinds}}" as="k" hint-placeholder-count="8"><button class="chip" onClick="{{k.pick}}" aria-pressed="{{k.on}}">{{k.label}} <span class="c">{{k.n}}</span></button></sc-for>
+</div>
+</header>
+
+<div class="wrap cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) 260px;padding:30px 48px 56px">
+
+<section aria-label="Items" style="min-width:0">
+<p class="lab" style="margin:0 0 6px;color:var(--mute)">{{countText}}</p>
+<div class="bulk" role="group" aria-label="Act on several">
+<p style="margin:0;font-size:13px;color:var(--ink2);flex:1 1 220px">{{bulk.text}}</p>
+<button class="txt" onClick="{{bulk.selPass}}">Select passing reviews</button>
+<button class="txt" onClick="{{bulk.clear}}">Clear</button>
+<button class="btn" data-write onClick="{{bulk.approve}}" disabled="{{bulk.cant}}">{{bulk.label}}</button>
+</div>
+<div style="border-bottom:1px solid var(--rule)" tabIndex="0" onKeyDown="{{bulk.onKey}}" aria-label="Inbox items. j and k move, x selects">
+<sc-for list="{{items}}" as="it" hint-placeholder-count="10">
+<div class="irow"><input type="checkbox" checked="{{it.chk}}" onChange="{{it.toggle}}" aria-label="{{it.chkLabel}}">
+<button class="rl" onClick="{{it.pick}}" aria-current="{{it.cur}}" style="grid-template-columns:1fr auto">
+<span style="display:flex;flex-direction:column;gap:5px;min-width:0">
+<span class="lab" style="font-size:10px;display:flex;align-items:center;gap:7px"><span class="dt" style="{{it.dot}}"></span>{{it.kind}}</span>
+<span class="tt" style="font-size:15.5px;line-height:1.35;letter-spacing:-.01em">{{it.title}}</span>
+<span style="font-size:13px;color:var(--mute)">{{it.sub}}</span>
+</span>
+<span class="mono" style="font-size:11.5px;align-self:start;padding-top:2px;{{it.dueStyle}}">{{it.due}}</span>
+</button></div>
+</sc-for>
+</div>
+</section>
+
+<section aria-label="Selected item" class="sheet" style="min-width:0;padding:24px 26px 22px;display:flex;flex-direction:column;gap:18px">
+<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
+<span class="tag ink">{{sel.kind}}</span>
+<span class="mono" style="font-size:11.5px;color:var(--ink2)">{{sel.ref}}</span>
+</div>
+<h2 style="margin:0;font-size:28px;line-height:1.1;letter-spacing:-.03em;font-weight:600">{{sel.title}}</h2>
+<p style="margin:0;font-size:15px;line-height:1.5;color:var(--ink2)">{{sel.body}}</p>
+
+<sc-if value="{{sel.isProposal}}" hint-placeholder-val="{{true}}">
+<div style="display:flex;flex-direction:column;gap:18px">
+<div class="tscroll"><table class="t" style="min-width:340px">
+<caption class="lab" style="text-align:left;padding:0 0 8px;color:var(--mute)">Lines it would book · Revenue · Forecast 3+9</caption>
+<thead><tr><th scope="col" style="width:34%">Account</th><th scope="col" style="width:24%">Product</th><th scope="col" style="width:18%">Period</th><th scope="col" class="num" style="width:24%">Amount</th></tr></thead>
+<tbody>
+<tr><th scope="row">Price per unit</th><td>Edge Router</td><td class="mono" style="font-size:13px">Apr–Jun</td><td class="num">125.00</td></tr>
+<tr><th scope="row">Revenue</th><td>Edge Router</td><td class="mono" style="font-size:13px">Apr–Jun</td><td class="num">+412,500</td></tr>
+<tr><th scope="row">Cash receipts</th><td>Edge Router</td><td class="mono" style="font-size:13px">May–Jul</td><td class="num">+412,500</td></tr>
+</tbody>
+</table></div>
+<dl class="kv">
+<dt>Author</dt><dd>Planning agent</dd>
+<dt>Model version</dt><dd>planner-2027.03</dd>
+<dt>Prompt hash</dt><dd>sha256 9c4e…a1f0</dd>
+<dt>Context hash</dt><dd>sha256 51d2…7be3</dd>
+<dt>Material</dt><dd style="color:var(--red)">Yes · over 250,000</dd>
+</dl>
+<div>
+<p class="lab" style="margin:0 0 8px;color:var(--mute)">Sources it cites · open in Explain</p>
+<div style="display:flex;flex-wrap:wrap;gap:8px">
+<a class="tag" href="Variance.dc.html" style="text-decoration:none">[L3] Q1 actual volume</a>
+<a class="tag" href="Variance.dc.html" style="text-decoration:none">[T] cash target Jun</a>
+<a class="tag" href="Variance.dc.html" style="text-decoration:none">[price] list Apr 2027</a>
+</div>
+</div>
+<div class="tscroll"><table class="t" style="min-width:320px">
+<caption class="lab" style="text-align:left;padding:0 0 8px;color:var(--mute)">Checks · when proposed and now</caption>
+<thead><tr><th scope="col" style="width:52%">Check</th><th scope="col" style="width:24%">Proposed</th><th scope="col" style="width:24%">Now</th></tr></thead>
+<tbody>
+<tr><th scope="row">Combinations the links allow</th><td><span class="tag ok">Pass</span></td><td><span class="tag ok">Pass</span></td></tr>
+<tr><th scope="row">Contracts reconcile</th><td><span class="tag ok">Pass</span></td><td><span class="tag ok">Pass</span></td></tr>
+<tr><th scope="row">Price within list ±10%</th><td><span class="tag ok">Pass</span></td><td><span class="tag bad">Fail · list moved</span></td></tr>
+</tbody>
+</table></div>
+<sc-if value="{{sel.open}}" hint-placeholder-val="{{true}}">
+<fieldset class="dec">
+<legend>Your decision</legend>
+<sc-for list="{{opts}}" as="o" hint-placeholder-count="4">
+<button class="{{o.cls}}" onClick="{{o.pick}}" aria-pressed="{{o.on}}" disabled="{{o.off}}"><b>{{o.label}}</b><span>{{o.note}}</span></button>
+</sc-for>
+<sc-if value="{{showModify}}" hint-placeholder-val="{{false}}">
+<div class="decf"><label class="lab" for="mp">Price per unit, Q2</label><input id="mp" class="mono" inputMode="decimal" value="{{modPrice}}" onChange="{{onModPrice}}">
+<span style="font-size:13px;color:var(--ink2)">{{modDiff}}</span></div>
+</sc-if>
+<sc-if value="{{needReason}}" hint-placeholder-val="{{false}}">
+<div class="decf"><label class="lab" for="rc">Reason</label>
+<select id="rc" value="{{reason}}" onChange="{{onReason}}"><sc-for list="{{reasons}}" as="r" hint-placeholder-count="4"><option value="{{r.v}}">{{r.t}}</option></sc-for></select>
+<label class="lab" for="cm">Comment for the record</label><input id="cm" value="{{comment}}" onChange="{{onComment}}" placeholder="Why, in a sentence"></div>
+</sc-if>
+<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:4px"><button class="btn" data-write onClick="{{record}}" disabled="{{cantRecord}}">Record decision</button><span style="font-size:12.5px;color:var(--mute)">{{recordHint}}</span></div>
+</fieldset>
+</sc-if>
+<sc-if value="{{sel.decided}}" hint-placeholder-val="{{false}}">
+<div class="note" style="border-color:var(--ink);background:var(--paper2)"><span class="mono" style="font-size:12px">{{sel.decision}}</span></div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{sel.isOther}}" hint-placeholder-val="{{false}}">
+<div style="display:flex;flex-direction:column;gap:14px">
+<dl class="kv"><sc-for list="{{sel.facts}}" as="f" hint-placeholder-count="4"><dt>{{f.k}}</dt><dd>{{f.v}}</dd></sc-for></dl>
+<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+<a class="btn" href="{{sel.href}}">{{sel.action}} →</a>
+<span style="font-size:13.5px;color:var(--ink2)">{{sel.waits}}</span>
+</div>
+</div>
+</sc-if>
+
+<div>
+<p class="lab" style="margin:6px 0 4px;color:var(--mute)">Timeline</p>
+<ol style="list-style:none;margin:0;padding:0">
+<sc-for list="{{sel.events}}" as="e" hint-placeholder-count="3"><li style="display:grid;grid-template-columns:96px 1fr;gap:12px;padding:9px 0;border-top:1px solid var(--rule);font-size:13.5px"><span class="mono" style="font-size:11.5px;color:var(--mute)">{{e.t}}</span><span>{{e.x}}</span></li></sc-for>
+</ol>
+</div>
+</section>
+
+<aside aria-label="Agents and disputes" style="display:flex;flex-direction:column;gap:28px;min-width:0">
+<div>
+<p class="lab" style="margin:0 0 10px">Agent accuracy · 90 days</p>
+<div class="tscroll"><table class="t">
+<thead><tr><th scope="col" style="width:46%">Agent</th><th scope="col" class="num" style="width:27%">As is</th><th scope="col" class="num" style="width:27%">Changed</th></tr></thead>
+<tbody>
+<tr><th scope="row">Planning</th><td class="num">18 / 22</td><td class="num">3</td></tr>
+<tr><th scope="row">Journal</th><td class="num">9 / 12</td><td class="num">2</td></tr>
+<tr><th scope="row">Variance</th><td class="num">31 / 33</td><td class="num">1</td></tr>
+</tbody>
+</table></div>
+<p style="font-size:12.5px;color:var(--mute);margin:8px 0 0;line-height:1.45">Accepted as proposed, out of all decided. Changed means approved with edits.</p>
+</div>
+<div>
+<p class="lab" style="margin:0 0 10px">Intercompany disputes · age</p>
+<div class="tscroll"><table class="t">
+<thead><tr><th scope="col" style="width:46%">Days open</th><th scope="col" class="num" style="width:27%">Items</th><th scope="col" class="num" style="width:27%">USD</th></tr></thead>
+<tbody>
+<tr><th scope="row">0–30</th><td class="num">4</td><td class="num">38,200</td></tr>
+<tr><th scope="row">31–60</th><td class="num">1</td><td class="num">12,400</td></tr>
+<tr><th scope="row">61–90</th><td class="num">0</td><td class="num">0</td></tr>
+<tr><th scope="row">Over 90</th><td class="num" style="color:var(--red)">1</td><td class="num" style="color:var(--red)">4,950</td></tr>
+</tbody>
+</table></div>
+</div>
+</aside>
+
+</div>
+<div class="foot" style="height:1px"></div>
+
+<nav class="tabs" aria-label="Main" style="position:fixed;left:0;right:0;bottom:0;z-index:6;background:rgba(246,242,234,.97);border-top:1px solid var(--ink);padding:6px 6px calc(6px + env(safe-area-inset-bottom))">
+<a href="Home.dc.html" style="flex:1;position:relative;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-decoration:none;color:var(--ink2);font-size:12px;"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9h-5v-6h-6v6H4z"/></svg>Home</a>
+<a href="Approvals.dc.html" aria-current="page" style="flex:1;position:relative;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-decoration:none;color:var(--ink);font-size:12px;font-weight:600"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l3-8h10l3 8v6H4z M4 13h5l1 2h4l1-2h5"/></svg><span style="position:absolute;top:4px;margin-left:22px;font-size:10.5px;color:#FFFFFF;background:var(--red);border-radius:8px;padding:0 5px;line-height:15px">6</span>Inbox</a>
+<a href="Grid.dc.html" style="flex:1;position:relative;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-decoration:none;color:var(--ink2);font-size:12px;"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5h17v15h-17z M3.5 9.5h17 M9.5 4.5v15 M15 4.5v15"/></svg>Plan</a>
+<a href="Close.dc.html" style="flex:1;position:relative;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-decoration:none;color:var(--ink2);font-size:12px;"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M8 12l3 3 5-6"/></svg>Close</a>
+<details class="pop" style="flex:1;display:flex"><summary style="flex:1;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;color:var(--ink2)"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h.01 M12 12h.01 M19 12h.01"/></svg>More</summary><div class="popb mlist"><a href="Apps.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"/></svg>Applications</a><a href="Reports.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V11 M10 20V6 M15 20v-6 M20 20V9 M3 20.5h18"/></svg>Reports</a><a href="Publish.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4v13H7z M14 3.5v4h4 M10 13h5 M10 16.5h5"/></svg>Publish</a><a href="AI.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4 M12 17v4 M3 12h4 M17 12h4 M6.5 6.5l2.5 2.5 M15 15l2.5 2.5 M6.5 17.5L9 15 M15 9l2.5-2.5"/></svg>AI</a><a href="MasterData.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v4H9z M3 17h6v4H3z M15 17h6v4h-6z M12 7v5 M6 17v-5h12v5"/></svg>Structure</a><a href="Studio.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l-4 4 4 4 M16 8l4 4-4 4 M13.5 6l-3 12"/></svg>Studio</a><a href="DataIn.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10 M8 10l4 4 4-4 M4 16v4h16v-4"/></svg>Data in</a><a href="Admin.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></svg>Admin</a></div></details>
+</nav>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = Object.assign({ chk: {}, done: {}, f: 'all', id: 'p1', opt: null, reason: 'checks_overridden', comment: '', mod: '119.00', decided: {} }, this.state || {});
+    const K = { break: ['Break', '#B83A16'], close_task: ['Close task', '#B83A16'], planning_unit: ['Planning unit', '#16130F'], proposal: ['Proposal', '#16130F'],
+                ai_finding: ['AI finding', '#16130F'], variance_item: ['Variance', '#6B6458'], comment: ['Comment', '#6B6458'] };
+    const ALL = [
+      { id: 'c1', k: 'close_task', title: 'Intercompany matching, March', sub: 'Close · on the critical path, 6 hours left', due: 'Today 17:00', hot: true, ref: 'Close task T04', body: 'Translation and consolidation wait for this task. Three pairs are still open: one rate difference, one invoice Germany has booked and UK has not, and Japan, which waits for the JPY rate.',
+        facts: [{ k: 'Waits for it', v: 'T06 Translation, T07 Consolidation' }, { k: 'Pairs matched', v: '45 of 48' }, { k: 'Hours left', v: '6' }], action: 'Open intercompany matching', href: 'Intercompany.dc.html', waits: 'Done when the three pairs are matched or disputed.',
+        events: [{ t: 'Fri 17:30', x: 'Accruals closed' }, { t: 'Mon 08:00', x: 'Task opened' }] },
+      { id: 'b1', k: 'break', title: 'Dividend difference, Germany Holding and US Services', sub: 'Consolidation · declared 12,400, received 11,950 EUR', due: 'Tomorrow 09:00', hot: true, ref: 'Break · dividend difference', body: 'The payer declared more than the payee booked as income. Consolidation books the 450 EUR difference to IC_Diff_Dividend until one side is corrected.',
+        facts: [{ k: 'Payer', v: 'Germany Holding GmbH' }, { k: 'Payee', v: 'US Services LLC' }, { k: 'Difference', v: '450.00 EUR' }, { k: 'Tolerance', v: '0.5%' }], action: 'Open consolidation', href: 'Consolidation.dc.html', waits: 'Either entity\u2019s controller can correct it.',
+        events: [{ t: 'Sun 18:02', x: 'Found by the March consolidation read' }, { t: 'Mon 08:15', x: 'Assigned to you as group controller' }] },
+      { id: 'p1', k: 'proposal', title: 'Planning agent: price per unit 125.00 for Q2', sub: 'Revenue · Edge Router · solved for the June cash target', due: 'Wed 7 Apr', ref: 'Proposal 7f3a…c2', body: 'The agent solved one driver, the Q2 price, so June net cash reaches its target. It books nothing until a person approves it.',
+        events: [{ t: 'Mon 09:12', x: 'Proposed by the Planning agent' }, { t: 'Mon 09:12', x: 'Checks run: 3 of 3 pass' }, { t: 'Mon 11:40', x: 'Price list for April changed' }] },
+      { id: 'u1', k: 'planning_unit', title: 'Platform Engineering opex, submitted for review', sub: 'Planning · you submitted it, 3 changes', due: 'Wed 7 Apr', ref: 'Planning unit PU-OPX-410', body: 'You submitted this unit, so you can\u2019t approve it yourself. The Finance director reviews it.',
+        facts: [{ k: 'Submitted by', v: 'You, Mon 10:05' }, { k: 'Changes', v: '3 cells' }, { k: 'Reviewer', v: 'Finance director' }], action: 'Open the plan', href: 'Grid.dc.html', waits: 'Waiting for the Finance director.',
+        events: [{ t: 'Mon 10:05', x: 'Submitted by you, receipt tx 48,213' }] },
+      { id: 'f1', k: 'ai_finding', title: 'Travel booked to a retired cost centre', sub: 'Variance agent · 3 actual lines, March', due: 'Thu 8 Apr', ref: 'Finding · check: no postings to a retired cost centre', body: 'Three March travel lines carry CC-118, retired on 1 March. The agent suggests CC-410 and has not booked anything.',
+        facts: [{ k: 'Lines', v: '3' }, { k: 'Amount', v: '2,840 USD' }, { k: 'Suggested', v: 'CC-410' }], action: 'Explain the lines', href: 'Variance.dc.html', waits: 'A journal fixes it; the agent can propose one.',
+        events: [{ t: 'Mon 07:10', x: 'Found by the Variance agent' }] },
+      { id: 'v1', k: 'variance_item', title: 'Travel 13.3% over budget in H1, needs a comment', sub: 'Planning · Operating expenses', due: 'Thu 8 Apr', ref: 'Variance item · materiality 10%', body: 'Over the 10% threshold, so the pack needs a comment before it can be approved.',
+        facts: [{ k: 'Forecast H1', v: '40,800' }, { k: 'Budget H1', v: '36,000' }, { k: 'Variance', v: '−4,800 (−13.3%)' }], action: 'Add the comment', href: 'Grid.dc.html', waits: 'The Q1 pack waits for it.',
+        events: [{ t: 'Mon 10:06', x: 'Raised when your plan was submitted' }] },
+      { id: 'm1', k: 'comment', title: 'Engineering finance replied on Other opex, April', sub: 'Planning · the design tool renewal moved from May', due: 'No due date', ref: 'Comment on a cell', body: '\u201cThe design tool renewal moved here from May, so April is one-off and May stays flat.\u201d',
+        facts: [{ k: 'Cell', v: 'Other opex · Apr 2027' }, { k: 'Anchored at', v: 'tx 48,190 · still live' }], action: 'Open the cell', href: 'Grid.dc.html', waits: '',
+        events: [{ t: 'Mon 12:20', x: 'Reply from Engineering finance' }] },
+      { id: 'r1', k: 'planning_unit', title: 'UK Trading opex, submitted by the UK controller', sub: 'Planning · review · all 4 checks pass', due: 'Wed 7 Apr', ref: 'Planning unit PU-OPX-UK', body: 'The UK controller submitted Q2 to Q4 opex. Every check passes, so it can be approved together with other passing reviews.', bulk: true,
+        facts: [{ k: 'Submitted by', v: 'UK controller, Mon 09:40' }, { k: 'Changes', v: '22 cells' }, { k: 'Checks', v: '4 of 4 pass' }], action: 'Open the plan', href: 'Grid.dc.html', waits: 'You are the reviewer.', events: [{ t: 'Mon 09:40', x: 'Submitted, receipt tx 48,209' }] },
+      { id: 'r2', k: 'planning_unit', title: 'Product opex, submitted by Product finance', sub: 'Planning · review · all 4 checks pass', due: 'Wed 7 Apr', ref: 'Planning unit PU-OPX-510', body: 'Product finance submitted Q2 to Q4 opex for CC-510 and CC-518. Every check passes.', bulk: true,
+        facts: [{ k: 'Submitted by', v: 'Product finance, Mon 11:02' }, { k: 'Changes', v: '9 cells' }, { k: 'Checks', v: '4 of 4 pass' }], action: 'Open the plan', href: 'Grid.dc.html', waits: 'You are the reviewer.', events: [{ t: 'Mon 11:02', x: 'Submitted, receipt tx 48,215' }] },
+      { id: 'r3', k: 'planning_unit', title: 'Germany headcount, submitted by Germany HR finance', sub: 'Planning · review · 1 check fails', due: 'Wed 7 Apr', ref: 'Planning unit PU-WF-DE', body: 'Salaries rise 14% against budget with no comment, over the 10% threshold. It needs your own look, so it is left out of bulk approval.', bulk: false,
+        facts: [{ k: 'Submitted by', v: 'Germany HR finance, Mon 12:30' }, { k: 'Changes', v: '16 cells' }, { k: 'Checks', v: '3 of 4 pass' }], action: 'Open the plan', href: 'Workforce.dc.html', waits: 'Send it back for a comment, or open it to approve.', events: [{ t: 'Mon 12:30', x: 'Submitted, receipt tx 48,217' }] }
+    ];
+    const kinds = [{ k: 'all', label: 'All', n: ALL.length }].concat(Object.keys(K).map((k) => ({ k, label: K[k][0], n: ALL.filter((x) => x.k === k).length })))
+      .map((x) => ({ label: x.label, n: String(x.n), on: s.f === x.k, pick: () => this.setState({ f: x.k }) }));
+    const shown = ALL.filter((x) => s.f === 'all' || x.k === s.f);
+    const items = shown.map((x) => ({ kind: K[x.k][0] + (s.done[x.id] ? ' · approved' : ''), title: x.title, sub: x.sub, due: x.due, cur: x.id === s.id, dot: 'background:' + K[x.k][1],
+      dueStyle: x.hot ? 'color:#B83A16' : 'color:#4A443B', pick: () => this.setState({ id: x.id, opt: null }),
+      chk: !!s.chk[x.id], chkLabel: 'Select ' + x.title, toggle: () => { const c = Object.assign({}, s.chk); c[x.id] = !c[x.id]; this.setState({ chk: c }); } }));
+    const picked = ALL.filter((y) => s.chk[y.id] && !s.done[y.id]), ok = picked.filter((y) => y.bulk), no = picked.filter((y) => !y.bulk);
+    const iShown = shown.findIndex((y) => y.id === s.id);
+    const move = (d) => { const n = shown[Math.max(0, Math.min(shown.length - 1, (iShown < 0 ? 0 : iShown) + d))]; if (n) this.setState({ id: n.id, opt: null }); };
+    const bulk = {
+      text: !picked.length ? 'Tick items to act on several at once, or select the reviews that pass every check.' : ok.length + ' of ' + picked.length + ' selected can be approved together.' + (no.length ? ' Left out: ' + no.map((y) => y.title.split(',')[0]).join(', ') + ' (needs its own decision).' : ''),
+      cant: !ok.length, label: ok.length ? 'Approve ' + ok.length : 'Approve selected',
+      selPass: () => { const c = {}; ALL.forEach((y) => { if (y.bulk && !s.done[y.id]) c[y.id] = true; }); this.setState({ chk: c }); },
+      clear: () => this.setState({ chk: {} }),
+      approve: () => { const d = Object.assign({}, s.done); ok.forEach((y) => { d[y.id] = 'Approved in bulk with 4 of 4 checks passing · tx 48,232'; }); this.setState({ done: d, chk: {} }); },
+      onKey: (e) => { const k = e.key; if (k === 'j' || k === 'ArrowDown') { e.preventDefault(); move(1); } else if (k === 'k' || k === 'ArrowUp') { e.preventDefault(); move(-1); } else if (k === 'x') { e.preventDefault(); const c = Object.assign({}, s.chk); c[s.id] = !c[s.id]; this.setState({ chk: c }); } }
+    };
+    const x = ALL.find((y) => y.id === s.id) || ALL[0];
+    const dec = s.decided[x.id] || s.done[x.id];
+    const sel = { kind: K[x.k][0], ref: x.ref, title: x.title, body: x.body, events: x.events, isProposal: x.k === 'proposal', isOther: x.k !== 'proposal',
+      facts: x.facts || [], action: x.action || '', href: x.href || '#', waits: x.waits || '', open: !dec, decided: !!dec, decision: dec || '' };
+    const decide = (t) => { const d = Object.assign({}, s.decided); d[x.id] = t; this.setState({ decided: d, opt: null }); };
+    const O = [
+      { k: 'as', label: 'Approve as proposed', note: 'Not available: the price check fails now. Approve anyway, modify or reject.', off: true },
+      { k: 'anyway', label: 'Approve anyway', note: 'Books the lines as proposed and records why the failing check was overridden.' },
+      { k: 'modify', label: 'Modify the lines', note: 'Book a different price; the difference and a reason are kept.' },
+      { k: 'reject', label: 'Reject', note: 'Nothing is booked; the reason goes to the agent\u2019s record.' }];
+    const opts = O.map((o) => ({ label: o.label, note: o.note, off: !!o.off, on: s.opt === o.k, cls: 'decb' + (s.opt === o.k ? ' on' : ''), pick: () => this.setState({ opt: o.k, reason: o.k === 'anyway' ? 'checks_overridden' : o.k === 'modify' ? 'price_changed' : 'wrong_amount' }) }));
+    const R = { anyway: [['checks_overridden', 'Check is out of date, the proposal still holds']], modify: [['price_changed', 'Price list changed'], ['wrong_amount', 'Wrong amount']], reject: [['wrong_amount', 'Wrong amount'], ['wrong_period', 'Wrong period'], ['policy', 'Against policy'], ['not_needed', 'Not needed']] };
+    const mp = Number(String(s.mod).replace(/,/g, ''));
+    const units = 3300, diff = isFinite(mp) ? Math.round((mp - 125) * units) : null;
+    return {
+      kinds, items, bulk, sel, opts, reason: s.reason, comment: s.comment, modPrice: s.mod,
+      reasons: (R[s.opt] || []).map((r) => ({ v: r[0], t: r[1] })),
+      showModify: s.opt === 'modify', needReason: !!s.opt,
+      modDiff: diff == null ? 'Type a number.' : 'Revenue ' + (diff < 0 ? '−' : '+') + Math.abs(diff).toLocaleString('en-US') + ' against the proposal (3,300 units in Q2).',
+      onModPrice: (e) => this.setState({ mod: e.target.value }), onReason: (e) => this.setState({ reason: e.target.value }), onComment: (e) => this.setState({ comment: e.target.value }),
+      cantRecord: !s.opt || (s.opt !== 'anyway' && !s.comment.trim() && s.opt === 'reject'),
+      recordHint: !s.opt ? 'Pick one of the four.' : s.opt === 'reject' && !s.comment.trim() ? 'A rejection needs a comment.' : 'Recorded with your name; the agent never approves its own work.',
+      countText: (9 - Object.keys(s.done).length) + ' need you · 1 waiting on others · nearest due first · j and k move, x selects',
+      record: () => decide(s.opt === 'anyway' ? 'Approved anyway · reason checks_overridden · booked at tx 48,231' : s.opt === 'modify' ? 'Approved with changes · price ' + s.mod + ' instead of 125.00 · difference kept · tx 48,231' : 'Rejected · reason ' + s.reason + ' · nothing booked · tx 48,231')
+    };
+  }
+}
+</script>
+</body>
+</html>

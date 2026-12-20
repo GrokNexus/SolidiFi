@@ -1,0 +1,270 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-19T11:50:00Z"
+ },
+ "title": "Platform UI/UX design",
+ "launch": {
+  "view": "focused",
+  "file": "Home.dc.html"
+ },
+ "pages": [
+  {
+   "id": "screens",
+   "name": "Screens"
+  },
+  {
+   "id": "system",
+   "name": "Design system"
+  }
+ ],
+ "boards": {
+  "Home.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 2100,
+   "title": "Home",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Approvals.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1900,
+   "title": "Inbox",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Grid.dc.html": {
+   "x": 0,
+   "y": 2370,
+   "w": 1440,
+   "h": 1100,
+   "title": "Planning · Opex plan",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Variance.dc.html": {
+   "x": 1520,
+   "y": 3590,
+   "w": 1440,
+   "h": 1500,
+   "title": "Planning · Explain a number",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Close.dc.html": {
+   "x": 0,
+   "y": 5410,
+   "w": 1440,
+   "h": 1320,
+   "title": "Close · March close",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Consolidation.dc.html": {
+   "x": 0,
+   "y": 6850,
+   "w": 1440,
+   "h": 1380,
+   "title": "Close · Consolidation",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Publish.dc.html": {
+   "x": 4560,
+   "y": 3590,
+   "w": 1440,
+   "h": 1380,
+   "title": "Publish · Q1 pack",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "MasterData.dc.html": {
+   "x": 1520,
+   "y": 6850,
+   "w": 1440,
+   "h": 1700,
+   "title": "Structure · Change set",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Studio.dc.html": {
+   "x": 3040,
+   "y": 6850,
+   "w": 1440,
+   "h": 1400,
+   "title": "Studio",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "DataIn.dc.html": {
+   "x": 4560,
+   "y": 6850,
+   "w": 1440,
+   "h": 1460,
+   "title": "Data in",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Admin.dc.html": {
+   "x": 0,
+   "y": 8670,
+   "w": 1440,
+   "h": 1420,
+   "title": "Admin",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 3700,
+   "title": "Design system",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "system"
+  },
+  "Apps.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 2250,
+   "title": "Applications",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Reports.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1250,
+   "title": "Reports · Q1 statements",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "AI.dc.html": {
+   "x": 3040,
+   "y": 3590,
+   "w": 1440,
+   "h": 1700,
+   "title": "AI",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Workforce.dc.html": {
+   "x": 1520,
+   "y": 2370,
+   "w": 1440,
+   "h": 1100,
+   "title": "Planning · Workforce",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Revenue.dc.html": {
+   "x": 3040,
+   "y": 2370,
+   "w": 1440,
+   "h": 1100,
+   "title": "Planning · Revenue",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Capex.dc.html": {
+   "x": 4560,
+   "y": 2370,
+   "w": 1440,
+   "h": 1100,
+   "title": "Planning · Capital spending",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "CashFlow.dc.html": {
+   "x": 0,
+   "y": 3590,
+   "w": 1440,
+   "h": 1100,
+   "title": "Planning · Cash flow",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Journals.dc.html": {
+   "x": 1520,
+   "y": 5410,
+   "w": 1440,
+   "h": 1200,
+   "title": "Close · Journals",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Intercompany.dc.html": {
+   "x": 3040,
+   "y": 5410,
+   "w": 1440,
+   "h": 1200,
+   "title": "Close · Intercompany matching",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "FxRates.dc.html": {
+   "x": 4560,
+   "y": 5410,
+   "w": 1440,
+   "h": 1200,
+   "title": "Close · FX rates",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Home.dc.html",
+  "Approvals.dc.html",
+  "Apps.dc.html",
+  "Grid.dc.html",
+  "Workforce.dc.html",
+  "Revenue.dc.html",
+  "Capex.dc.html",
+  "CashFlow.dc.html",
+  "Variance.dc.html",
+  "Close.dc.html",
+  "Consolidation.dc.html",
+  "Journals.dc.html",
+  "Intercompany.dc.html",
+  "FxRates.dc.html",
+  "Reports.dc.html",
+  "Publish.dc.html",
+  "AI.dc.html",
+  "MasterData.dc.html",
+  "Studio.dc.html",
+  "DataIn.dc.html",
+  "Admin.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}

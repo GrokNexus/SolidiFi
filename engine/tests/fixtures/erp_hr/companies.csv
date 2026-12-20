@@ -1,0 +1,6 @@
+# SYNTHETIC test file: every company, person, name and number in it is made up
+company,name,currency,parent,owner_share
+100,Halden Group Holdings Inc,USD,,
+200,Halden Products LLC,USD,100,1
+300,Halden Europa GmbH,EUR,100,1
+400,Halden Britannia Ltd,GBP,300,0.8

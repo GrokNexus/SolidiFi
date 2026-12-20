@@ -34,7 +34,7 @@ engine yet. The first job is one working grid; see [ROADMAP.md](ROADMAP.md).
  SCREENS (web/)            grids and forms (write back), explain, close, publish
 ```
 
-The full design, its 91 decisions, the test behind each one and what is still open:
+The full design, its 94 decisions, the test behind each one and what is still open:
 `docs/design/platform-v3.md` (it arrives with the v3 import, ROADMAP M0.2).
 
 ## Repo layout

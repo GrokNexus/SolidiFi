@@ -26,7 +26,7 @@ drawn. Nothing a user touches is connected to the engine.
 |---|---|---|
 | Schema (PostgreSQL 16) | One schema in six parts, about 95 tables and 200 functions, loads clean into an empty database | Never run with a real company's data |
 | Engine (Python) | Consolidation (one operator, decision 19), five planning models joined by contracts, rule language and compiler, staging, promotion, certification. 19 test suites pass on synthetic data | No accountant has reviewed it (platform-v3.md section 13). Rule evaluator not timed at millions of cells |
-| Grid, server side | `ledger.pivot`, `ledger.grid`, `ledger.submit_form`, `ledger.valid_members`, `ledger.explain_cell`, `ledger.spread_to_children`, change feed (decisions 84, 87 to 91), tested in t18 | `ledger.pivot` does not yet return per-cell metadata the screen needs (section 19.16) |
+| Grid, server side | `ledger.pivot`, `ledger.grid`, `ledger.submit_form`, `ledger.valid_members`, `ledger.explain_cell`, `ledger.spread_to_children`, change feed (decisions 84, 87 to 91); a missing side of a variance stays blank and direction comes from the account or the grid (decisions 92, 93); tested in t18 and t19 | `ledger.pivot` does not yet return the per-cell metadata the screen needs (tier, source, contract, comment, pending; section 19.16) |
 | Gateway (the door from screens to the record) | Identity design: signed identity and `ledger.assume` (decision 86) | **Not built.** No HTTP service exists |
 | Grid on screen | `web/canvas/src/grid.js`: keyboard, paste, spread, submit flow, explain drawer, all drawn | **Mock.** Numbers come from `src/grids/opex.json`. No network calls |
 | Other screens (close, journals, FX, IC, structure, studio, publish, inbox, AI) | Drawn on the design canvas | Mock, and several need gateway calls that don't exist yet (section 19.16) |
@@ -96,7 +96,7 @@ Goal: the Opex grid on the canvas (Platform Engineering, US Parent Inc, Forecast
 |---|---|---|
 | M1.1 | Choose the grid base. Recommended: change `web/canvas/src/grid.js` in place, because it already follows section 19.3 and 19.4 (cell tiers, keys, write flow). The older `studio` grid (Rust kernel, TypeScript) is looked at for ideas only | ADR records the choice; one grid component, no second one |
 | M1.2 | Demo tenant: a seed script builds a company from `packs/default` with Workforce, Capex and Opex input claims that match today's canvas figures | `make demo` gives a database where the Opex grid's numbers equal opex.json's, but come from claims |
-| M1.3 | Close the schema gap from section 19.16: `ledger.pivot` returns per-cell `cell_meta` (tier, source, contract, comment, pending); a missing budget stays null; direction from the account's `benefit_sign` | Next decision number in platform-v3.md section 3, schema part edited in place, test added; `make test` green |
+| M1.3 | Close the last schema gap from section 19.16: `ledger.pivot` returns per-cell `cell_meta` (tier, source, contract, comment, pending). The other two gaps there are already closed: a missing side stays blank (decision 92) and direction comes from the account or the grid (decision 93) | Decision 95 in platform-v3.md section 3, schema part edited in place, test added; `make test` green |
 | M1.4 | Gateway: the five calls in the picture. Signed identity per request into `ledger.assume` (decision 86). Local-only dev sign-in that picks one of the pack's people (Admin, Approver, Planner) | API tests on a fresh database: read, submit, retry with the same `request_id` returns the same commit, refusal names the line |
 | M1.5 | Grid reads and writes through the gateway: dirty buffer, "Submit N changes", re-read at the receipt, refusal mapped from "line n" back to the cell with the message as written, read-only banner when not Live | Browser test (Playwright) in CI |
 | M1.6 | Received rows (Salaries and Benefits from Workforce, Depreciation from Capex) shown as received through their contracts, read-only, explained by the contract | Explain on Salaries shows the contract `wf_to_opex` and the Workforce cells behind it |
@@ -208,7 +208,7 @@ None of these block M0. Each is needed by the milestone shown.
 [ ] M0.3  make test green locally; ci workflow green on GitHub
 [ ] M1.1  ADR: grid base
 [ ] M1.2  make demo: seed tenant matching opex.json from claims
-[ ] M1.3  ledger.pivot cell_meta, null budget kept, benefit_sign (decision 92 + test)
+[ ] M1.3  ledger.pivot cell_meta (decision 95 + test); null and direction already done (decisions 92, 93)
 [ ] M1.4  gateway: read, valid members, submit (idempotent), explain, change feed
 [ ] M1.5  grid.js on the gateway; Playwright test: edit, submit, reload, persisted
 [ ] M1.6  received rows explained by their contracts

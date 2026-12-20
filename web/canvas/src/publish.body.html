@@ -1,0 +1,58 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb">06 Publish · Q1 management pack · Actual and Forecast 3+9</p>
+<h1 class="h1">Q1 management pack<span class="dot">.</span></h1>
+<p class="lede">A pack is a snapshot frozen at a commit, approved as a numbered publication. Every export carries a certificate anyone can check against the snapshot.</p>
+</div>
+</header>
+
+<section class="sec" aria-labelledby="pb1" style="padding-top:34px">
+<div class="sec-h"><span class="lab">§ 01</span><h2 id="pb1">Versions.</h2></div>
+<div class="cols" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+<div class="card" style="display:flex;flex-direction:column;gap:10px;opacity:.85">
+<span style="display:flex;justify-content:space-between"><span class="lab" style="font-size:10px">v1 · 4 Feb</span><span class="tag">Superseded</span></span>
+<span style="font-size:22px;font-weight:600;letter-spacing:-.02em">January pack</span>
+<dl class="kv"><dt>Snapshot</dt><dd>tx 41,880</dd><dt>Approved by</dt><dd>Finance director</dd></dl>
+</div>
+<div class="card" style="display:flex;flex-direction:column;gap:10px">
+<span style="display:flex;justify-content:space-between"><span class="lab" style="font-size:10px">v2 · 6 Mar</span><span class="tag">Restates v1</span></span>
+<span style="font-size:22px;font-weight:600;letter-spacing:-.02em">February pack</span>
+<dl class="kv"><dt>Snapshot</dt><dd>tx 45,102</dd><dt>Why restated</dt><dd>Jan accrual fixed</dd></dl>
+</div>
+<div class="sheet" style="padding:20px 22px;display:flex;flex-direction:column;gap:10px">
+<span style="display:flex;justify-content:space-between"><span class="lab" style="font-size:10px;color:var(--red)">v3 · now</span><span class="tag wip">Building</span></span>
+<span style="font-size:22px;font-weight:600;letter-spacing:-.02em">Q1 pack</span>
+<dl class="kv"><dt>Waits for</dt><dd>March lock (T08)</dd><dt>Pages</dt><dd>14 · 2 with commentary</dd></dl>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn2" data-write disabled title="March is not locked yet">Build snapshot</button><button class="btn2" data-write disabled title="Needs a built snapshot">Approve publication</button><button class="btn2" data-write disabled title="Needs an approved publication">Certify</button></div>
+<span style="font-size:12.5px;color:var(--ink2)">Each step opens once the one before it is done. The Finance director approves; whoever certifies cannot be the one who approved.</span>
+</div>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="pb2">
+<div class="sec-h"><span class="lab">§ 02</span><h2 id="pb2">From snapshot to certificate: the February pack, v2.</h2></div>
+<div class="steps">
+<span class="st done"><span class="lab">01</span><span style="font-size:15px;font-weight:500">Snapshot built</span><span class="mono" style="font-size:11px">v2 · determinism passed</span></span>
+<span class="st done"><span class="lab">02</span><span style="font-size:15px;font-weight:500">Publication</span><span class="mono" style="font-size:11px">v2 · approved 6 Mar</span></span>
+<span class="st done"><span class="lab">03</span><span style="font-size:15px;font-weight:500">Exports</span><span class="mono" style="font-size:11px">3 runs</span></span>
+<span class="st done"><span class="lab">04</span><span style="font-size:15px;font-weight:500">Certified</span><span class="mono" style="font-size:11px">v2 · hash matches</span></span>
+</div>
+<div class="sheet tscroll" style="margin-top:22px;padding:4px 18px 8px">
+<table class="t" style="min-width:760px">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">Export runs of v2 · each checked against the snapshot</caption>
+<thead><tr><th scope="col" style="width:18%">Run</th><th scope="col" style="width:16%">Format</th><th scope="col" class="num" style="width:14%">Rows</th><th scope="col" class="num" style="width:20%">Total</th><th scope="col" style="width:32%">Matches the snapshot</th></tr></thead>
+<tbody>
+<tr><th scope="row" class="mono" style="font-size:13px">EX-2201</th><td>Excel pack</td><td class="num">3,582</td><td class="num">0.00</td><td><span class="tag ok">Content, rows, totals</span></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">EX-2202</th><td>CSV for the bank</td><td class="num">3,582</td><td class="num">0.00</td><td><span class="tag ok">Content, rows, totals</span></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">EX-2203</th><td>PDF board pack</td><td class="num">14 pages</td><td class="num"><br></td><td><span class="tag ok">Figures from the same rows</span></td></tr>
+</tbody>
+</table>
+</div>
+<div class="card" style="margin-top:22px;display:flex;flex-direction:column;gap:10px">
+<p class="lab" style="margin:0;font-size:10px">Certificate · v2</p>
+<span class="mono" style="font-size:13.5px;word-break:break-all">sha256 4b1f 9c02 77de a3e0 51c8 0f6b e912 d4a7 6c30 b85e 12f9 aa04 7d61 e3b2 0c9a 58f1</span>
+<span style="font-size:13.5px;color:var(--ink2)">Recompute it from the export: sort the rows by key, hash them with SHA-256, and compare with the line above.</span>
+</div>
+</section>
+<div class="foot" style="height:56px"></div>

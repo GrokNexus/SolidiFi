@@ -1,0 +1,99 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb">08 Structure · Change set CS-112 · Cost centres</p>
+<h1 class="h1">{{headline}}</h1>
+<p class="lede">Structure changes go through a change set: you stage the link edits, preview what they touch, and a second person approves the exact preview before it applies.</p>
+</div>
+</header>
+
+<section class="bar" aria-label="Change set stage" style="padding:30px 48px 0">
+<div class="steps">
+<span class="st done"><span class="lab">01</span><span style="font-size:15px;font-weight:500">Draft</span></span>
+<span class="st done"><span class="lab">02</span><span style="font-size:15px;font-weight:500">Stage links</span></span>
+<span class="st now"><span class="lab">03 · now</span><span style="font-size:15px;font-weight:500">Preview</span></span>
+<span class="st"><span class="lab">04</span><span style="font-size:15px;font-weight:500">Submit</span></span>
+<span class="st"><span class="lab">05</span><span style="font-size:15px;font-weight:500">Approve</span></span>
+<span class="st"><span class="lab">06</span><span style="font-size:15px;font-weight:500">Apply</span></span>
+</div>
+</section>
+
+<div class="wrap cols" style="grid-template-columns:200px minmax(0,1fr) 300px;padding:30px 48px 0">
+
+<nav aria-label="Dimensions" style="display:flex;flex-direction:column">
+<p class="lab" style="margin:0 0 6px;color:var(--mute)">Dimensions</p>
+<a class="sb" href="#" style="padding:0">Entity <span class="mono" style="margin-left:auto;font-size:11px;color:var(--mute)">6</span></a>
+<a class="sb" href="#" style="padding:0">Account <span class="mono" style="margin-left:auto;font-size:11px;color:var(--mute)">412</span></a>
+<a class="sb" href="#" aria-current="page" style="padding:0">Cost centre <span class="mono" style="margin-left:auto;font-size:11px;color:var(--red)">50</span></a>
+<a class="sb" href="#" style="padding:0">Product <span class="mono" style="margin-left:auto;font-size:11px;color:var(--mute)">38</span></a>
+<a class="sb" href="#" style="padding:0">Project <span class="mono" style="margin-left:auto;font-size:11px;color:var(--mute)">24</span></a>
+<a class="sb" href="#" style="padding:0">Location <span class="mono" style="margin-left:auto;font-size:11px;color:var(--mute)">17</span></a>
+<a class="sb" href="#" style="padding:0">Position <span class="mono" style="margin-left:auto;font-size:11px;color:var(--mute)">640</span></a>
+<p class="lab" style="margin:22px 0 6px;color:var(--mute)">Link types</p>
+<span style="font-size:13.5px;color:var(--ink2);line-height:1.9">cc_rollup · hierarchy<br>cc_entity · mapping<br>cc_function · mapping<br>position_cc · assignment</span>
+</nav>
+
+<div style="min-width:0;display:flex;flex-direction:column;gap:22px">
+<div class="sheet" style="padding:12px 18px 14px">
+<p class="lab" style="margin:0 0 6px;color:var(--mute)">Cost centre hierarchy · from 1 Apr 2027 · blue is staged, struck through is where it leaves</p>
+<ul class="tree" role="tree" aria-label="Cost centre hierarchy">
+<sc-for list="{{tree}}" as="n" hint-placeholder-count="9"><li role="treeitem" aria-level="{{n.lvl}}" aria-selected="{{n.cur}}"><button onClick="{{n.pick}}" aria-current="{{n.cur}}" style="{{n.pad}}"><span class="{{n.cls}}">{{n.label}}</span><span style="margin-left:auto;font-size:12px;color:var(--ink2)">{{n.meta}}</span></button></li></sc-for>
+</ul>
+<sc-if value="{{canMove}}" hint-placeholder-val="{{true}}">
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--rule)">
+<label for="mvto" style="font-size:14px">Move <b style="font-weight:500">{{selName}}</b> under</label>
+<select id="mvto" class="jin" style="width:auto" value="{{target}}" onChange="{{pickTarget}}"><sc-for list="{{parents}}" as="p" hint-placeholder-count="3"><option>{{p}}</option></sc-for></select>
+<button class="btn2" data-write onClick="{{stage}}" disabled="{{sameParent}}">Stage the move</button>
+</div>
+</sc-if>
+</div>
+
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:520px">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">Staged link edits · {{nEdits}}</caption>
+<thead><tr><th scope="col" style="width:12%">Edit</th><th scope="col" style="width:18%">Link type</th><th scope="col" style="width:16%">From</th><th scope="col" style="width:24%">To</th><th scope="col" style="width:16%">From date</th><th scope="col" style="width:14%"><span class="sr">Action</span></th></tr></thead>
+<tbody>
+<sc-for list="{{edits}}" as="e" hint-placeholder-count="3"><tr><th scope="row"><span class="{{e.tagCls}}">{{e.kind}}</span></th><td class="mono" style="font-size:13px">{{e.type}}</td><td>{{e.from}}</td><td>{{e.to}}</td><td class="mono" style="font-size:13px">{{e.date}}</td><td><sc-if value="{{e.undo}}" hint-placeholder-val="{{true}}"><button class="txt" data-write onClick="{{e.unstage}}">Unstage</button></sc-if></td></tr></sc-for>
+</tbody>
+</table>
+</div>
+
+<sc-if value="{{stale}}" hint-placeholder-val="{{true}}">
+<div class="note" role="status"><span style="flex:1"><b style="font-weight:600">Preview out of date.</b> Someone changed the staged edits after this preview, so it no longer matches what would be approved.</span><button class="btn2" onClick="{{refresh}}" style="min-height:40px;background:#FFFFFF">Preview again</button></div>
+</sc-if>
+
+<div>
+<div role="tablist" aria-label="Preview" style="display:flex;flex-wrap:wrap">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="5"><button class="chip" role="tab" onClick="{{t.pick}}" aria-selected="{{t.on}}" aria-pressed="{{t.on}}">{{t.label}} <span class="c">{{t.n}}</span></button></sc-for>
+</div>
+<div class="card" role="tabpanel" style="margin-top:-1px;display:flex;flex-direction:column;gap:12px">
+<p class="lab" style="margin:0;font-size:10.5px;color:var(--mute)">{{tab.why}}</p>
+<dl class="kv"><sc-for list="{{tab.lines}}" as="l" hint-placeholder-count="3"><dt>{{l.k}}</dt><dd>{{l.v}}</dd></sc-for></dl>
+</div>
+</div>
+
+<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--ink);padding-top:16px">
+<button class="btn" data-write onClick="{{submit}}" disabled="{{stale}}" style="{{submitStyle}}">{{submitText}}</button>
+<span style="font-size:13.5px;color:var(--ink2)">You drafted this, so the Finance director approves it. Approval signs fingerprint <span class="mono">{{fp}}</span>.</span>
+</div>
+</div>
+
+<aside aria-label="Member lifecycle" style="display:flex;flex-direction:column;gap:14px;min-width:0">
+<p class="lab" style="margin:0">New member · CC-418 Data platform</p>
+<div class="steps" style="flex-wrap:nowrap">
+<span class="st done" style="min-width:0;flex:1;padding:8px 8px"><span class="lab" style="font-size:9.5px">Proposed</span></span>
+<span class="st now" style="min-width:0;flex:1;padding:8px 8px"><span class="lab" style="font-size:9.5px">Ready</span></span>
+<span class="st" style="min-width:0;flex:1;padding:8px 8px"><span class="lab" style="font-size:9.5px">Active</span></span>
+<span class="st" style="min-width:0;flex:1;padding:8px 8px"><span class="lab" style="font-size:9.5px">Retired</span></span>
+</div>
+<p class="lab" style="margin:8px 0 0;color:var(--mute)">Readiness: what the new member still needs</p>
+<ul style="list-style:none;margin:0;padding:0;font-size:14px">
+<li style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--rule)"><span>Rolls up to a group</span><span class="tag ok">Linked</span></li>
+<li style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--rule)"><span>Belongs to an entity</span><span class="tag ok">Linked</span></li>
+<li style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--rule)"><span>Has a function</span><span class="tag ok">Linked</span></li>
+<li style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)"><span>Has a controller</span><span class="tag bad">Missing</span></li>
+</ul>
+<p style="font-size:13px;color:var(--ink2);margin:0;line-height:1.45">It can go active once someone answers for it: a responsibility link to a person.</p>
+</aside>
+</div>
+<div class="foot" style="height:56px"></div>

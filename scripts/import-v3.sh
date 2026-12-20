@@ -68,11 +68,21 @@ if cmp -s "$V2" "$REPO/db/parts/v2-draft.sql"; then say "v2-draft.sql equals the
 else cp "$V2" "$REPO/db/parts/v2-draft.sql"; say "v2-draft.sql differed from the tested copy: replaced with the tested one"; fi
 rm -f "$V2"
 
-# 3. the fixed import path
-grep -rl --include='*.py' "'/home/user/v2/link-model'" "$REPO/engine" "$REPO/db/tools" 2>/dev/null | while read -r f; do
-  sed -i "s#'/home/user/v2/link-model'#__import__('os').environ.get('UL_ROOT', '.')#g" "$f"
+# 3. fixed paths from the old folders
+#    - the tests' import line: '/home/user/v2/link-model' becomes UL_ROOT (set by run_all.py; '.' when run from engine/)
+#    - result files written under /home/user/v2/link-model/results become results/ (tests run with engine/ as cwd)
+#    - the canvas generator's /home/user/ui/src/ becomes src/ (make canvas runs it from web/canvas/)
+#    - the tracker's project-folder root becomes the repo root
+grep -rl --include='*.py' "/home/user/v2/link-model" "$REPO/engine" "$REPO/db/tools" 2>/dev/null | while read -r f; do
+  sed -i -e "s#'/home/user/v2/link-model'#__import__('os').environ.get('UL_ROOT', '.')#g" -e "s#/home/user/v2/link-model/##g" "$f"
 done
-say "fixed import path replaced by UL_ROOT"
+[ -f "$REPO/web/canvas/ds_build.py" ] && sed -i "s#/home/user/ui/src/#src/#g" "$REPO/web/canvas/ds_build.py"
+if [ -f "$REPO/tools/tracker/build.py" ]; then
+  sed -i -e "s#^P='/mnt/project-files/universal-ledger-vnext/'#import os; R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')#" \
+         -e "s#P+'link-model/platform-v3.md'#os.path.join(R, 'docs/design/platform-v3.md')#g" \
+         -e "s#P+'link-model/results/run_all.json'#os.path.join(R, 'engine/results/run_all.json')#g" "$REPO/tools/tracker/build.py"
+fi
+say "fixed paths replaced (UL_ROOT, results/, src/, repo root)"
 
 # 4. anything still tied to the old folders
 left=$(grep -rnE "/home/user/|/mnt/project-files|/mnt/user-data" "$REPO/engine" "$REPO/db/tools" "$REPO/web/canvas" "$REPO/tools" \

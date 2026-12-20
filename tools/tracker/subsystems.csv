@@ -1,0 +1,14 @@
+subsystem,before,now,built,holds_back
+Calculation Studio,4,7,"typed rule language and compiler with line and column errors, the database's own check, cross-model ordering and cycle refusal, cell trace, upstream and downstream analysis (decision 76)",Rule language has no conditionals or allocation functions; evaluator is Python
+Temporal Intelligence,6,7.5,"rolling forecast as a process, actuals replacing forecast, year-to-date and prior-year rules across fiscal years (decisions 76, 77)",Rolling forecast seeds by carrying forward only
+Financial Consolidation,8,8.5,"unchanged; every test reran. Later the same day, decision 85: the read set-based in DuckDB, exact, 3.7M claims read in 3.1 to 3.7 s instead of 11 to 16 s (section 11)","No accountant review, no real company year"
+Planning Intelligence,5,7,"driver-based rules with types, five connected models, goal seeking as an approved proposal (decisions 75, 76, 78)",Goal seeking solves one driver at a time; plan calc not measured at millions of cells
+Data Integration,6,7,"staging with recorded steps, control totals per currency, lineage from claim to file row; the ERP load uses it (decision 79)",Staging posts line by line; HR files not staged yet
+Process Orchestration,7,7.5,"close status with what each task waits for and the critical hours left; checks before go-live (decisions 82, 83)",Workflows other than the close are declared only
+Enterprise Metadata,8,8,what each model holds is declared and enforced (decision 75),Not yet run on a real company
+Grid Engine,4,6.5,"grid and form definitions, pivoted, sorted, filtered and paged query over ledger and calculated models, variance columns, form write-back (decision 84)","One column dimension, no hierarchy expansion, no screens yet"
+Variance Intelligence,8,8.5,"percentage of the baseline's size, favourable percentage, zero baseline handled, variance columns in grids (decisions 82, 84)",Not yet run on a real company
+AI Intelligence,6,6.5,"rules an AI writes now have a typed target that the compiler and database check; goal seeking is a simulation the engine runs (decisions 76, 78)",No real language model behind it yet
+Deployment Management,3,7,"promotion with diff, approval, reconcile, dev to test to prod (decision 80)","Promotion moves definitions, not link types, trees or master data"
+Publication Engine,6,7.5,certified publication as one flow with a recomputable certificate (decision 81),Writes CSV because Parquet needs pyarrow
+Cross-model contracts,3,8,five models joined by six contracts on the default and four companies (decision 75),"Database checks what stops a contract, not its amounts"

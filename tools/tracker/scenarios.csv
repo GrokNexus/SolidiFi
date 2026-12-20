@@ -1,0 +1,21 @@
+num,scenario,status,note
+1,Joint arrangements,Done,t02 JIB; t13 proportionate
+2,Segments,Done,"t02 Meta-like, t05"
+3,Pillar Two,Partial,"core computation tested (t13); GloBE income adjustments, deferred tax recast, UTPR and safe harbours not built"
+4,Multi-GAAP,Done,t13 multi_gaap
+5,Hyperinflation and change of functional currency,Done,with limits (t13; events on the first day of a period; no records for a hyperinflationary entity
+6,IC disputes,Done,t13 ic_disputes
+7,Transfer pricing,Done,t13 transfer_pricing
+8,Account rec ownership,Done,default; separation of duties check
+9,SOX and separation of duties,Done,"t03, t07"
+10,Close task dependencies,Done,"t01, t03, decision 34"
+11,Driver coverage,Done,t02 allocations conserved in all four companies
+12,Allocation cycles,Done,t02 Meta-like reciprocal
+13,Position control,Done,"t01, t04, t05 workforce"
+14,"Price, volume, mix",Done,t13 price_volume_mix
+15,ESG,Partial,"emissions only (t13 emissions); no other ESG measures, no evidence trail for assurance"
+16,Member readiness,Done,"t03, t04"
+17,Source chart of accounts changes,Partial,"rename, merge and split restate reads exactly (t12); an ERP chart is mapped and reconciled (t13); a change in the ERP chart between two extracts is not tested"
+18,Carve-out,Partial,disposal done (t03); carve-out financial statements not built
+19,Acquisition day one,Done,"t03, t07"
+20,Entity merge,Done,t13 merger

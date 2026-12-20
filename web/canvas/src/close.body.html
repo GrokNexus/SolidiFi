@@ -1,0 +1,98 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb">04 Close · Close tasks · Actual · March 2027 · Meridian Group</p>
+<h1 class="h1">March close<span class="dot">.</span></h1>
+<p class="lede">Day 3 of 5. Intercompany matching is on the critical path, and two breaks hold the consolidation. The forecast rolls to 4+8 once March is locked.</p>
+</div>
+<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+<a class="btn2" href="Consolidation.dc.html">Consolidated view</a>
+</div>
+</header>
+
+<section class="bar" aria-label="Close days" style="padding:32px 48px 0">
+<div class="kpis" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--ink)">
+<div style="padding:14px 16px 16px 0;display:flex;flex-direction:column;gap:8px"><span class="lab" style="font-size:10px">Day 1 · Thu 1 Apr</span><span style="height:8px;background:var(--ink)"></span><span style="font-size:14px">Ledger cut-off</span><span class="tag ok" style="align-self:flex-start">Done</span></div>
+<div style="padding:14px 16px 16px;border-left:1px solid var(--rule);display:flex;flex-direction:column;gap:8px"><span class="lab" style="font-size:10px">Day 2 · Fri 2 Apr</span><span style="height:8px;background:var(--ink)"></span><span style="font-size:14px">Accruals, bank</span><span class="tag ok" style="align-self:flex-start">Done</span></div>
+<div style="padding:14px 16px 16px;border-left:1px solid var(--rule);display:flex;flex-direction:column;gap:8px"><span class="lab" style="font-size:10px;color:var(--red)">Day 3 · today</span><span style="height:8px;background:var(--red)"></span><span style="font-size:14px">Intercompany, FX rates</span><span class="tag bad" style="align-self:flex-start">2 open</span></div>
+<div style="padding:14px 16px 16px;border-left:1px solid var(--rule);display:flex;flex-direction:column;gap:8px"><span class="lab" style="font-size:10px">Day 4 · Tue 6 Apr</span><span style="height:8px;border:1px solid var(--ink);box-sizing:border-box"></span><span style="font-size:14px">Translation, consolidation</span><span class="tag" style="align-self:flex-start">Waiting</span></div>
+<div style="padding:14px 16px 16px;border-left:1px solid var(--rule);display:flex;flex-direction:column;gap:8px"><span class="lab" style="font-size:10px">Day 5 · Wed 7 Apr</span><span style="height:8px;border:1px solid var(--ink);box-sizing:border-box"></span><span style="font-size:14px">Lock, roll forecast</span><span class="tag" style="align-self:flex-start">Waiting</span></div>
+</div>
+</section>
+
+<div class="bar" style="padding:30px 48px 0;display:flex;flex-wrap:wrap" role="group" aria-label="View">
+<sc-for list="{{views}}" as="v" hint-placeholder-count="3"><button class="chip" onClick="{{v.pick}}" aria-pressed="{{v.on}}">{{v.label}} <span class="c">{{v.n}}</span></button></sc-for>
+</div>
+
+<div class="wrap" style="padding:16px 48px 0">
+<sc-if value="{{showTasks}}" hint-placeholder-val="{{true}}">
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:860px">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">Critical path first</caption>
+<thead><tr><th scope="col" style="width:8%">Task</th><th scope="col" style="width:26%">What</th><th scope="col" style="width:16%">Owner</th><th scope="col" style="width:13%">Status</th><th scope="col" style="width:21%">Waits for</th><th scope="col" class="num" style="width:8%">Hours</th><th scope="col" style="width:8%">Path</th></tr></thead>
+<tbody>
+<tr><th scope="row" class="mono" style="font-size:13px">T01</th><td>Sub-ledger cut-off</td><td>Accounting ops</td><td><span class="tag ok">Done</span></td><td style="color:var(--mute)">—</td><td class="num">4</td><td><span class="tag ink">Critical</span></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">T02</th><td>Accruals</td><td>Accounting ops</td><td><span class="tag ok">Done</span></td><td style="color:var(--mute)">—</td><td class="num">8</td><td><span class="tag ink">Critical</span></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">T04</th><td><a href="Intercompany.dc.html">Intercompany matching</a></td><td>You</td><td><span class="tag wip">In progress</span></td><td style="color:var(--mute)">—</td><td class="num">6</td><td><span class="tag ink">Critical</span></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">T05</th><td><a href="FxRates.dc.html">FX rates, March</a></td><td>Treasury</td><td><span class="tag">Not started · due today</span></td><td style="color:var(--mute)">—</td><td class="num">2</td><td><span class="tag">Slack 4 h</span></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">T06</th><td>Translation</td><td>Group reporting</td><td><span class="tag">Waiting</span></td><td>T04, T05</td><td class="num">4</td><td><span class="tag ink">Critical</span></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">T07</th><td>Consolidation and review</td><td>Group reporting</td><td><span class="tag">Waiting</span></td><td>T04, T06</td><td class="num">6</td><td><span class="tag ink">Critical</span></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">T08</th><td>Lock March, roll forecast to 4+8</td><td>Finance director</td><td><span class="tag">Waiting</span></td><td>T07</td><td class="num">1</td><td><span class="tag ink">Critical</span></td></tr>
+</tbody>
+<tfoot><tr><th scope="row">31 of 44</th><td>tasks done across all entities</td><td><br></td><td><br></td><td><br></td><td class="num">17 h</td><td>left</td></tr></tfoot>
+</table>
+</div>
+</sc-if>
+
+<sc-if value="{{showReq}}" hint-placeholder-val="{{false}}">
+<div class="cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">What consolidation needs before it can run</caption>
+<thead><tr><th scope="col" style="width:62%">Requirement</th><th scope="col" style="width:38%">State</th></tr></thead>
+<tbody>
+<tr><th scope="row">Ownership for March approved</th><td><span class="tag ok">Met</span></td></tr>
+<tr><th scope="row">Every entity has a March trial balance</th><td><span class="tag ok">Met · 5 of 5</span></td></tr>
+<tr><th scope="row">Closing and average rates, March</th><td><span class="tag bad">Missing · JPY</span></td></tr>
+<tr><th scope="row">Intercompany pairs within tolerance</th><td><span class="tag bad">45 of 48</span></td></tr>
+<tr><th scope="row">Acquisition records frozen</th><td><span class="tag ok">Met</span></td></tr>
+</tbody>
+</table>
+</div>
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">Currency checks before close</caption>
+<thead><tr><th scope="col" style="width:30%">Currency</th><th scope="col" style="width:35%">Closing rate</th><th scope="col" style="width:35%">Average rate</th></tr></thead>
+<tbody>
+<tr><th scope="row" class="mono">EUR</th><td class="mono">1.0842</td><td class="mono">1.0790</td></tr>
+<tr><th scope="row" class="mono">GBP</th><td class="mono">1.2610</td><td class="mono">1.2588</td></tr>
+<tr><th scope="row" class="mono">JPY</th><td style="color:var(--red)">Not loaded</td><td style="color:var(--red)">Not loaded</td></tr>
+</tbody>
+</table>
+<p style="font-size:13px;color:var(--ink2);margin:10px 0 6px">Japan KK books in JPY, so translation waits for these rates. Treasury owns task T05.</p>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{showBreaks}}" hint-placeholder-val="{{false}}">
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:760px">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">Breaks: dividends and frozen records</caption>
+<thead><tr><th scope="col" style="width:16%">Kind</th><th scope="col" style="width:34%">Between</th><th scope="col" class="num" style="width:16%">One side</th><th scope="col" class="num" style="width:16%">Other side</th><th scope="col" class="num" style="width:18%">Difference</th></tr></thead>
+<tbody>
+<tr><th scope="row">Dividend</th><td>Germany Holding → US Services</td><td class="num">12,400 EUR</td><td class="num">11,950 EUR</td><td class="num" style="color:var(--red)">450 EUR</td></tr>
+<tr><th scope="row">Acquisition record</th><td>US Parent → UK Trading, goodwill</td><td class="num">2,100,000</td><td class="num">2,086,500</td><td class="num" style="color:var(--red)">13,500 USD</td></tr>
+</tbody>
+</table>
+</div>
+</sc-if>
+</div>
+
+<section class="sec" aria-labelledby="cl2">
+<div class="sec-h"><span class="lab">§ After lock</span><h2 id="cl2">Rolling the forecast.</h2></div>
+<div class="card" style="display:flex;flex-wrap:wrap;gap:18px 40px;align-items:center;justify-content:space-between">
+<p style="margin:0;font-size:16px;line-height:1.5;max-width:640px">When the Finance director locks March, Forecast 3+9 becomes 4+8: March actuals replace the forecast, input into March stops, and July is seeded from June&rsquo;s drivers.</p>
+<span class="tag">Opens after T08</span>
+</div>
+</section>
+<div class="foot" style="height:56px"></div>

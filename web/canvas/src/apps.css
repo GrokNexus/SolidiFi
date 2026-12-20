@@ -1,0 +1,3 @@
+.mcard{display:flex;flex-direction:column}
+.mcard:hover{border-color:var(--ink)}
+.mcard:focus-visible{outline:2px solid var(--red);outline-offset:2px}

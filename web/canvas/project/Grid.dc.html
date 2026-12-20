@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opex plan</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--blue:#2F5D8A;--bluebg:#E4ECF4;--paper:#F6F2EA;--paper2:#EFE9DD;--sheet:#FBF9F4;--ink:#16130F;--ink2:#4A443B;--mute:#6B6458;--rule:#DCD3C3;--rule2:#CFC6B5;--red:#B83A16;--redbg:#F8E4D8;--green:#2B6446;--greenbg:#E3EEE6}
+body{margin:0;background:var(--paper)}
+a{color:var(--ink)}a:hover{color:var(--red)}
+.pg{font-family:Geist,system-ui,sans-serif;color:var(--ink);min-height:100vh;display:flex;align-items:flex-start;background-color:var(--paper);background-image:radial-gradient(rgba(22,19,15,.10) 1px,transparent 1.2px);background-size:22px 22px}
+.mono{font-family:"Geist Mono",ui-monospace,monospace}
+.lab{font-family:"Geist Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2)}
+.railw{position:sticky;top:0;height:100vh;flex:0 0 68px;z-index:20;transition:flex-basis .18s ease}
+.pin{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.pg:has(.pin:checked) .railw{flex-basis:272px}
+.rail{position:absolute;top:0;left:0;height:100%;width:68px;overflow:hidden;overflow-y:auto;box-sizing:border-box;border-right:1px solid var(--rule);padding:20px 0 18px;display:flex;flex-direction:column;background:var(--paper);transition:width .18s ease,box-shadow .18s ease}
+.railw:hover .rail,.railw:focus-within .rail,.pg:has(.pin:checked) .rail{width:272px}
+.railw:hover .rail,.railw:focus-within .rail{box-shadow:8px 0 0 rgba(22,19,15,.05);border-right-color:var(--ink)}
+.pg:has(.pin:checked) .rail{box-shadow:none;border-right-color:var(--rule)}
+.rail .x{opacity:0;transition:opacity .12s;white-space:nowrap}
+.railw:hover .rail .x,.railw:focus-within .rail .x,.pg:has(.pin:checked) .rail .x{opacity:1;transition-delay:.06s}
+.rtop{display:flex;align-items:center;gap:10px;padding:0 21px;margin-bottom:26px;min-height:44px}
+.rtop a{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none}
+.pinb{margin-left:auto;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border:1px solid var(--rule2);cursor:pointer;color:var(--ink2)}
+.pinb:hover{border-color:var(--ink);color:var(--ink)}
+.pg:has(.pin:checked) .pinb{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.pg:has(.pin:focus-visible) .pinb{outline:2px solid var(--red);outline-offset:2px}
+.nv{display:grid;grid-template-columns:24px 1fr auto;column-gap:12px;align-items:baseline;min-height:44px;padding:7px 18px 7px 22px;color:var(--ink);text-decoration:none;font-size:15px;position:relative;box-sizing:border-box}
+.nv .n{font-family:"Geist Mono",monospace;font-size:11.5px;color:var(--mute)}
+.nv .d{grid-column:2 / 4;font-size:12px;color:var(--mute);margin-top:1px}
+.nv:hover{color:var(--red);background:var(--paper2)}
+.nv[aria-current="page"]{font-weight:600}
+.nv[aria-current="page"] .n{color:var(--red)}
+.nv[aria-current="page"]::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;background:var(--red)}
+.sb{display:flex;align-items:center;min-height:36px;padding:0 0 0 58px;font-size:13.5px;color:var(--ink2);text-decoration:none}
+.sb:hover{color:var(--red)}
+.sb[aria-current="page"]{color:var(--ink);font-weight:500}
+.cnt{font-family:"Geist Mono",monospace;font-size:11px;color:var(--red)}
+.ncnt{position:absolute;left:44px;top:8px;width:6px;height:6px;border-radius:50%;background:var(--red)}
+.railw:hover .ncnt,.railw:focus-within .ncnt,.pg:has(.pin:checked) .ncnt{display:none}
+.grp{font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:0 0 2px;padding:0 22px;min-height:16px;position:relative}
+.grp::after{content:"";position:absolute;left:22px;width:24px;top:7px;border-top:1px solid var(--rule2)}
+.railw:hover .grp::after,.railw:focus-within .grp::after,.pg:has(.pin:checked) .grp::after{display:none}
+.ctx{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:18px 48px 0}
+.cx{display:flex;flex-wrap:wrap;border:1px solid var(--rule2);background:var(--sheet)}
+.cxb{min-height:36px;padding:0 12px;border:0;border-left:1px solid var(--rule);background:transparent;font:inherit;font-size:12.5px;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.cxb:first-child{border-left:0}
+.cxb .k{color:var(--mute);font-size:11.5px}
+.cxb:hover{background:var(--paper2)}
+.cxb svg{color:var(--mute)}
+.cxn{margin-left:auto;font-size:12.5px;color:var(--red);text-decoration:none;border-bottom:1px solid currentColor}
+.mctx .cxb{min-height:44px;border:1px solid var(--rule2);background:var(--sheet)}
+.past{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.pg .ro{display:none}
+.pg:has(.past:checked) .ro{display:flex}
+.ifpast{display:none}
+.pg:has(.past:checked) .ifpast{display:inline}
+.pg:has(.past:checked) .iflive{display:none}
+.asof{display:grid;grid-template-columns:24px 1fr;column-gap:12px;align-items:center;min-height:44px;margin:14px 0 0;padding:7px 18px 7px 22px;cursor:pointer;font-size:14px;color:var(--ink)}
+.asof:hover{background:var(--paper2);color:var(--red)}
+.asof .d{grid-column:2;font-size:12px;color:var(--mute)}
+.pg:has(.past:checked) .asof .ic,.pg:has(.past:checked) .mclk{color:var(--red)}
+.pg:has(.past:focus-visible) .asof{outline:2px solid var(--red);outline-offset:-2px}
+.ro{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 32px 0;padding:12px 16px;border:1px solid var(--ink);background-color:var(--sheet);background-image:repeating-linear-gradient(135deg,rgba(22,19,15,.06) 0 2px,transparent 2px 8px);font-size:14px;line-height:1.4;position:sticky;top:60px;z-index:4}
+.ro .lk{display:inline-flex;align-items:center;gap:6px;font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;background:var(--ink);color:var(--paper);padding:3px 8px;white-space:nowrap}
+.ro .go{margin-left:auto}
+.hd{padding:36px 48px 0;display:flex;flex-wrap:wrap;gap:20px 40px;align-items:flex-end;justify-content:space-between}
+.h1{margin:0;font-size:clamp(38px,5.4vw,76px);line-height:.95;letter-spacing:-.045em;font-weight:600}
+.h1 .dot{color:var(--red)}
+.crumb{margin:0 0 14px}
+.crumb a{color:var(--ink2);text-decoration:none;border-bottom:1px solid var(--rule2)}
+.crumb a:hover{color:var(--red)}
+.sec{padding:48px 48px 0}
+.sec-h{display:flex;align-items:baseline;gap:18px;flex-wrap:wrap;margin:0 0 18px}
+.sec-h h2{margin:0;font-size:clamp(24px,2.6vw,34px);line-height:1.05;letter-spacing:-.03em;font-weight:600}
+.sec-h .lab{color:var(--mute)}
+.lede{margin:16px 0 0;max-width:720px;font-size:clamp(17px,1.5vw,20px);line-height:1.45;letter-spacing:-.01em}
+.sheet{border:1px solid var(--ink);background-color:var(--sheet);background-image:linear-gradient(rgba(22,19,15,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(22,19,15,.035) 1px,transparent 1px);background-size:18px 18px}
+.card{border:1px solid var(--rule2);background-color:var(--sheet);background-image:linear-gradient(rgba(22,19,15,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(22,19,15,.04) 1px,transparent 1px);background-size:18px 18px;padding:20px 22px;box-sizing:border-box;color:var(--ink);text-decoration:none}
+a.card:hover{border-color:var(--ink)}
+.kpi{font-size:clamp(30px,3.6vw,52px);line-height:.95;letter-spacing:-.045em;font-weight:600;font-variant-numeric:tabular-nums}
+.chip{min-height:36px;padding:0 13px;border:1px solid var(--rule2);background:transparent;font:inherit;font-family:"Geist Mono",monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);cursor:pointer;margin-left:-1px;display:inline-flex;align-items:center;gap:7px;text-decoration:none;white-space:nowrap}
+.chip:hover{color:var(--ink);border-color:var(--ink)}
+.chip[aria-pressed="true"],.chip[aria-current="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.chip .c{color:var(--red)}
+.chip[aria-pressed="true"] .c{color:#F3B79D}
+.btn{min-height:44px;padding:0 20px;border:1px solid var(--ink);background:var(--red);color:#FFFFFF;font:inherit;font-size:14.5px;font-weight:500;cursor:pointer;box-shadow:4px 4px 0 var(--ink);display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+.btn:hover{color:#FFFFFF;transform:translate(1px,1px);box-shadow:3px 3px 0 var(--ink)}
+.btn2{min-height:44px;padding:0 18px;border:1px solid var(--ink);background:transparent;color:var(--ink);font:inherit;font-size:14.5px;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+.btn2:hover{background:var(--ink);color:var(--paper)}
+.txt{min-height:44px;padding:0 6px;border:0;background:none;font:inherit;font-size:14.5px;color:var(--ink);cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--rule2);display:inline-flex;align-items:center}
+.txt:disabled{color:#9C9384;cursor:default;text-decoration:none}
+.tag{display:inline-flex;align-items:center;gap:6px;font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2);border:1px solid var(--rule2);padding:2px 7px;white-space:nowrap;line-height:1.5}
+.tag.ok{color:var(--green);border-color:var(--green)}
+.tag.bad{color:var(--red);border-color:var(--red)}
+.tag.ink{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+.dt{width:7px;height:7px;border-radius:50%;flex:none;display:inline-block}
+.t{border-collapse:separate;border-spacing:0;width:100%;overflow:clip;font-size:14px}
+.t th,.t td{border-bottom:1px solid var(--rule);padding:0 12px;height:44px;text-align:left;vertical-align:middle}
+.t thead th{border-bottom:1px solid var(--ink);height:40px;font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2);font-weight:400;white-space:nowrap}
+.t tbody th{font-weight:500}
+.t .num{text-align:right;font-family:"Geist Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.t tfoot td,.t tfoot th{border-top:1px solid var(--ink);border-bottom:0;font-weight:600}
+.t tr.sel td,.t tr.sel th{background:var(--paper2)}
+.rowbtn{all:unset;cursor:pointer;display:block;width:100%;box-sizing:border-box}
+.rowbtn:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.rl{display:grid;align-items:center;gap:14px;min-height:58px;padding:9px 0;border-top:1px solid var(--rule);color:var(--ink);text-decoration:none;width:100%;box-sizing:border-box;background:none;border-left:0;border-right:0;border-bottom:0;font:inherit;text-align:left;cursor:pointer}
+.rl:hover .tt{color:var(--red)}
+.rl[aria-current="true"]{background:var(--paper2);box-shadow:-10px 0 0 var(--paper2),10px 0 0 var(--paper2)}
+.kv{display:grid;grid-template-columns:auto 1fr;margin:0;font-size:14px}
+.kv dt{color:var(--ink2);padding:9px 0;border-bottom:1px solid var(--rule)}
+.kv dd{margin:0;text-align:right;padding:9px 0;border-bottom:1px solid var(--rule);font-family:"Geist Mono",monospace;font-size:13px}
+.steps{display:flex;flex-wrap:wrap;gap:0}
+.st{display:flex;flex-direction:column;gap:4px;padding:10px 16px 12px;border:1px solid var(--rule2);margin-left:-1px;min-width:110px;background:var(--sheet);font:inherit;color:var(--ink);text-align:left;cursor:default;box-sizing:border-box}
+.st .lab{font-size:10px}
+.st.done{border-color:var(--ink)}
+.st.now{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.st.now .lab{color:#D9D1C2}
+button.st{cursor:pointer}
+button.st:hover{border-color:var(--ink)}
+.note{border:1px solid var(--red);background:#F9EEE6;padding:12px 14px;display:flex;gap:12px;align-items:flex-start;font-size:14px;line-height:1.45}
+.code{font-family:"Geist Mono",monospace;font-size:13px;line-height:1.7;background:#FFFFFF;border:1px solid var(--ink);padding:14px 16px;margin:0;white-space:pre;overflow:auto;color:var(--ink)}
+.ln{color:#9C9384;user-select:none;display:inline-block;width:26px}
+.cols{display:grid;gap:28px;align-items:start}
+.mtop,.tabs,.mctx{display:none}
+
+.nv{grid-template-columns:24px 1fr auto !important}
+.nv .ico{align-self:center}
+.nv[aria-current="page"] .ico{color:var(--red)}
+.railw:hover .rail{transition-delay:.35s}
+.railw:hover .rail .x{transition-delay:.45s}
+.tbar{position:sticky;top:0;z-index:8;display:flex;align-items:center;gap:12px;min-height:52px;padding:0 24px 0 32px;background:rgba(246,242,234,.96);border-bottom:1px solid var(--rule)}
+.pop{position:relative}
+.pop>summary{list-style:none;cursor:pointer}
+.pop>summary::-webkit-details-marker{display:none}
+.popb{position:absolute;top:calc(100% + 6px);left:0;z-index:30;min-width:340px;background:var(--sheet);border:1px solid var(--ink);box-shadow:6px 6px 0 rgba(22,19,15,.08);padding:14px}
+.sbox{display:flex;align-items:center;gap:10px;min-height:36px;min-width:320px;padding:0 12px;border:1px solid var(--rule2);background:var(--sheet);color:var(--mute);font-size:13.5px}
+.sbox kbd,.kbd{font-family:"Geist Mono",monospace;font-size:11px;border:1px solid var(--rule2);padding:1px 5px;color:var(--ink2);margin-left:auto}
+.srin{width:100%;box-sizing:border-box;min-height:40px;border:1px solid var(--ink);background:#FFFFFF;padding:0 12px;font:inherit;font-size:15px}
+.sres{margin:10px 0 0;padding:0;list-style:none;font-size:14px}
+.sres .gh{font-size:12px;color:var(--mute);padding:10px 0 4px}
+.sres a{display:flex;justify-content:space-between;gap:12px;min-height:36px;align-items:center;padding:0 8px;color:var(--ink);text-decoration:none}
+.sres a:hover,.sres a:focus-visible{background:var(--paper2);color:var(--red)}
+.sres .k{font-size:12px;color:var(--mute)}
+.povs{display:flex;align-items:center;gap:0;min-height:36px;border:1px solid var(--rule2);background:var(--sheet);font-size:13px;color:var(--ink)}
+.povs>span{padding:0 11px;border-left:1px solid var(--rule);white-space:nowrap;display:inline-flex;align-items:center;gap:6px;min-height:34px}
+.povs>span:first-child{border-left:0}
+.povs .k{color:var(--mute);font-size:11.5px}
+.pv{display:grid;grid-template-columns:110px 1fr;gap:8px 12px;align-items:center;font-size:13.5px}
+.pv select{min-height:36px;border:1px solid var(--rule2);background:#FFFFFF;font:inherit;font-size:13.5px;padding:0 8px;color:var(--ink)}
+.pv label{color:var(--ink2)}
+.aso{display:flex;flex-direction:column;gap:4px;margin-top:12px;padding-top:12px;border-top:1px solid var(--rule)}
+.aso label{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 10px;border:1px solid var(--rule2);cursor:pointer;font-size:13.5px}
+.aso label:hover{border-color:var(--ink)}
+.pg:has(.live:checked) .aso label[for="asof-live"],.pg:has(.past:checked) .aso label[for="past-view"]{border-color:var(--ink);background:var(--paper2);font-weight:500}
+.new{font-size:12.5px;color:var(--blue);text-decoration:none;border-bottom:1px solid currentColor;white-space:nowrap}
+.live{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.pg:has(.past:checked) .povs .asx{background:var(--ink);color:var(--paper)}
+.pg:has(.past:checked) [data-write]{opacity:.42;pointer-events:none;cursor:not-allowed;box-shadow:none !important}
+@media (prefers-reduced-motion:reduce){*{transition:none !important}.btn:hover{transform:none}}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+/* instrument register: every work surface (UX review 4.4) */
+.reg-in{background-image:none}
+.reg-in .sheet,.reg-in .card{background-image:none}
+.reg-in .hd{padding:22px 32px 0;align-items:center}
+.reg-in .h1{font-size:24px;line-height:1.2;letter-spacing:-.02em}
+.reg-in .h1 .dot{display:none}
+.reg-in .h1 br{display:none}
+.reg-in .lede{font-size:14.5px;line-height:1.5;margin-top:6px;color:var(--ink2);max-width:820px}
+.reg-in .crumb{margin:0 0 4px}
+.reg-in .lab{font-family:Geist,system-ui,sans-serif;text-transform:none;letter-spacing:0;font-size:12px;color:var(--mute)}
+.reg-in .sec{padding:28px 32px 0}
+.reg-in .sec-h{margin:0 0 10px;gap:12px}
+.reg-in .sec-h h2{font-size:16px;letter-spacing:-.01em}
+.reg-in .sec-h>.lab:first-child{display:none}
+.reg-in .bar,.reg-in .wrap{padding-left:32px !important;padding-right:32px !important}
+.reg-in .kpi{font-size:26px;letter-spacing:-.02em}
+.reg-in .t{font-size:13.5px}
+.reg-in .t th,.reg-in .t td{height:34px;padding:0 10px}
+.reg-in .t thead th{font-family:Geist,system-ui,sans-serif;text-transform:none;letter-spacing:0;font-size:12px;color:var(--mute);height:32px}
+.reg-in .t .num{font-size:13px}
+.reg-in .btn{background:var(--ink);box-shadow:none;min-height:38px;font-size:14px}
+.reg-in .btn:hover{transform:none;background:#2E2A24;box-shadow:none}
+.reg-in .btn2,.reg-in .txt{min-height:38px;font-size:14px}
+.reg-in .chip{min-height:32px;font-family:Geist,system-ui,sans-serif;text-transform:none;letter-spacing:0;font-size:12.5px}
+.reg-in .tag{font-family:Geist,system-ui,sans-serif;text-transform:none;letter-spacing:0;font-size:12px}
+.reg-in .rl{min-height:44px}
+.tag.wip{color:var(--ink);border-color:var(--ink)}
+.tag.pend{color:var(--blue);border-color:var(--blue)}
+.mpop .popb{left:auto;right:4px;min-width:min(340px,92vw)}
+.tabs .pop .popb{top:auto;bottom:calc(100% + 8px);right:0;left:auto;min-width:220px}
+.mlist a{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 8px;color:var(--ink);text-decoration:none;font-size:14.5px}
+.mlist a:hover{background:var(--paper2)}
+.dec{border:1px solid var(--ink);padding:12px 14px 14px;margin:0;display:flex;flex-direction:column;gap:8px}
+.dec legend{font-weight:600;font-size:14px;padding:0 6px}
+.decb{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;min-height:44px;padding:8px 12px;border:1px solid var(--rule2);background:#FFFFFF;font:inherit;font-size:13.5px;color:var(--ink);cursor:pointer}
+.decb span{font-size:12.5px;color:var(--ink2)}
+.decb:hover{border-color:var(--ink)}
+.decb.on{border-color:var(--ink);box-shadow:inset 3px 0 0 var(--ink);background:var(--paper2)}
+.decb:disabled{cursor:not-allowed;background:transparent;color:#7A7366}
+.decb:disabled span{color:#7A7366}
+.decf{display:flex;flex-direction:column;gap:6px}
+.decf input,.decf select{min-height:38px;border:1px solid var(--rule2);background:#FFFFFF;font:inherit;font-size:14px;padding:0 10px}
+@media (max-width:860px){
+ .railw,.ctx,.tbar{display:none}
+ .reg-in .hd{padding:16px 16px 0}
+ .reg-in .sec{padding:24px 16px 0}
+ .mtop,.tabs,.mctx{display:flex}
+ .hd{padding:20px 16px 0}
+ .ro{margin:12px 16px 0;top:56px}
+ .sec{padding:36px 16px 0}
+ .wrap,.bar{padding-left:16px !important;padding-right:16px !important}
+ .cols{grid-template-columns:1fr !important}
+ .kpis{grid-template-columns:1fr 1fr !important}
+ .kpi{font-size:30px}
+ .gwrap{max-height:none !important}
+ .hide-s{display:none !important}
+ .foot{padding-bottom:110px !important}
+ .tscroll{overflow-x:auto}
+}
+.gwrap{max-height:calc(100vh - 250px);overflow:auto;border:1px solid var(--rule2);background:var(--sheet)}
+.g{border-collapse:separate;border-spacing:0;width:100%;min-width:1100px;font-family:"Geist Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;font-size:13px;outline:none}
+.g:focus-visible{box-shadow:inset 0 0 0 2px var(--blue)}
+.g thead th{position:sticky;top:0;z-index:2;background:var(--sheet);border-bottom:1px solid var(--ink);height:40px;padding:0 10px;text-align:right;white-space:nowrap;font-weight:400;font-family:Geist,system-ui,sans-serif}
+.g .ht{display:block;font-size:13px;font-weight:600;color:var(--ink)}
+.g .hs{display:block;font-size:11px;color:var(--mute)}
+.g th.hl{text-align:left;padding-left:12px;min-width:240px;font-size:12px;color:var(--mute)}
+.g thead th:first-child,.g tbody th{position:sticky;left:0;z-index:1}
+.g thead th:first-child{z-index:3}
+.g tbody th{background:var(--sheet);border-bottom:1px solid var(--rule);border-right:1px solid var(--rule);height:34px;padding:0 10px 0 0;white-space:nowrap;font-family:Geist,system-ui,sans-serif;font-size:13.5px;font-weight:400;text-align:left}
+.g.dense tbody th,.g.dense td{height:28px}
+.g tbody th.l0{font-weight:600}.g tbody th.l1{padding-left:14px}.g tbody th.l2{padding-left:32px}
+.g tbody th.gh.l0{padding-left:4px}
+.ghi{display:flex;align-items:center;gap:2px}
+.srcb{margin-left:8px;font-size:11.5px;color:var(--mute)}
+.g td{height:34px;padding:0 10px;text-align:right;border-bottom:1px solid var(--rule);position:relative;white-space:nowrap;cursor:cell;user-select:none;min-width:84px}
+.g td.edit{background:#FFFFFF}
+.g td.der{background:transparent;color:var(--ink2)}
+.g td.lock{background:repeating-linear-gradient(135deg,#EFE9DD 0 5px,#E8E1D3 5px 6px);color:#5C5549}
+.g td.grp,.g td.top{font-weight:600;color:var(--ink)}
+.g td.top,.g tr:has(th.l0) th{border-bottom:1px solid var(--ink)}
+.g .bl{border-left:1px solid var(--ink)}
+.g .bl2{border-left:1px solid var(--rule2)}
+.g td.sel{background-color:var(--bluebg)}
+.g td.lock.sel{background:repeating-linear-gradient(135deg,#DCE5EE 0 5px,#D2DCE6 5px 6px)}
+.g td.act{box-shadow:inset 0 0 0 2px var(--ink);z-index:1}
+.g td.pend{color:var(--blue);font-weight:600}
+.g td.prov .cv{font-style:italic}
+.g td.fav{color:var(--green)}
+.g td.unf{color:var(--red)}
+.g .mk{font-size:9px;margin-left:4px}
+.g .pd{position:absolute;left:4px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--blue)}
+.g .cm{position:absolute;top:0;right:0;border-top:7px solid var(--ink);border-left:7px solid transparent}
+.cin{width:100%;box-sizing:border-box;height:24px;border:0;outline:2px solid var(--blue);background:#FFFFFF;font:inherit;text-align:right;padding:0 4px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.chev{width:22px;height:22px;border:0;background:none;color:var(--ink2);font-size:11px;cursor:pointer}
+.gst{font-size:13px;color:var(--ink2)}
+.gst.pendt{color:var(--blue);font-weight:500}
+.gfoot{display:flex;gap:16px;flex-wrap:wrap;align-items:center;padding:8px 2px 0;font-size:12.5px;color:var(--ink2)}
+.gmsg{color:var(--ink)}
+.glegend{display:flex;gap:6px 16px;flex-wrap:wrap;padding:8px 2px 0;font-size:12px;color:var(--mute);align-items:center}
+.glegend span{display:inline-flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:14px;height:12px;border:1px solid var(--rule2)}
+.sw.edit{background:#FFFFFF}.sw.der{background:var(--sheet)}.sw.lock{background:repeating-linear-gradient(135deg,#EFE9DD 0 3px,#E2DACB 3px 4px)}
+.sw.pend{background:#FFFFFF;position:relative}.sw.pend::after{content:"";position:absolute;left:3px;top:3px;width:5px;height:5px;border-radius:50%;background:var(--blue)}
+.sw.cmt{background:linear-gradient(225deg,var(--ink) 0 5px,#FFFFFF 5px)}
+.favw{color:var(--green)}.unfw{color:var(--red)}
+.insp{flex:0 0 300px;display:flex;flex-direction:column;border:1px solid var(--rule2);background:var(--sheet);position:sticky;top:64px;max-height:calc(100vh - 90px);overflow:auto}
+.pastep{border:1px solid var(--ink);background:var(--sheet);padding:12px 14px}
+@media (max-width:860px){.insp{position:static;flex-basis:auto;width:100%}.gwrap{max-height:70vh}}
+.xpw{position:fixed;inset:0;background:rgba(22,19,15,.18);z-index:40}
+.xpd{position:fixed;top:0;right:0;bottom:0;width:min(640px,94vw);z-index:41;background:var(--sheet);border-left:1px solid var(--ink);display:flex;flex-direction:column;box-shadow:-10px 0 0 rgba(22,19,15,.05)}
+.xst{min-height:34px;padding:0 12px;border:1px solid var(--rule2);margin-left:-1px;background:transparent;font:inherit;font-size:13px;color:var(--ink2);cursor:pointer}
+.xst.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+</style>
+</helmet>
+<div class="pg reg-in">
+<input class="pin" type="checkbox" id="pin-menu" aria-label="Keep the menu open">
+<input class="live" type="radio" name="asof" id="asof-live" checked aria-label="Read live data">
+<input class="past" type="radio" name="asof" id="past-view" aria-label="Read the ledger as of 2 April 2027, 09:14">
+<div class="railw"><nav class="rail" aria-label="Main">
+<div class="rtop"><a href="Home.dc.html" aria-label="Universal Ledger, home"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><rect x="1.5" y="1.5" width="23" height="23" fill="none" stroke="#16130F" stroke-width="1.5"/><path d="M7 7v12h12" fill="none" stroke="#B83A16" stroke-width="2"/></svg><span class="x" style="font-weight:600;font-size:16px;letter-spacing:-.02em">Universal Ledger</span></a><label class="pinb x" for="pin-menu" title="Pin the menu open"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg></label></div>
+<p class="grp"><span class="x">Work</span></p>
+<a class="nv" href="Home.dc.html" aria-label="Home"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9h-5v-6h-6v6H4z"/></svg><span class="x">Home</span><span></span><span class="d x">What needs you today</span></a>
+<a class="nv" href="Approvals.dc.html" aria-label="Inbox"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l3-8h10l3 8v6H4z M4 13h5l1 2h4l1-2h5"/></svg><span class="x">Inbox</span><span class="cnt x">9</span><span class="ncnt" aria-hidden="true"></span><span class="d x">Approvals, breaks, findings</span></a>
+<a class="nv" href="Apps.dc.html" aria-label="Applications"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"/></svg><span class="x">Applications</span><span></span><span class="d x">Models and the contracts between them</span></a>
+<a class="nv" href="Grid.dc.html" aria-current="page" aria-label="Planning"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5h17v15h-17z M3.5 9.5h17 M9.5 4.5v15 M15 4.5v15"/></svg><span class="x">Planning</span><span></span><span class="d x">Workforce, revenue, opex, capex, cash</span></a>
+<a class="sb x" href="Workforce.dc.html">Workforce</a>
+<a class="sb x" href="Revenue.dc.html">Revenue</a>
+<a class="sb x" href="Grid.dc.html" aria-current="page">Operating expenses</a>
+<a class="sb x" href="Capex.dc.html">Capital spending</a>
+<a class="sb x" href="CashFlow.dc.html">Cash flow</a>
+<a class="nv" href="Close.dc.html" aria-label="Close"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M8 12l3 3 5-6"/></svg><span class="x">Close</span><span></span><span class="d x">Tasks, intercompany, consolidation</span></a>
+<a class="nv" href="Reports.dc.html" aria-label="Reports"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V11 M10 20V6 M15 20v-6 M20 20V9 M3 20.5h18"/></svg><span class="x">Reports</span><span></span><span class="d x">Statements against plan</span></a>
+<a class="nv" href="Publish.dc.html" aria-label="Publish"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4v13H7z M14 3.5v4h4 M10 13h5 M10 16.5h5"/></svg><span class="x">Publish</span><span></span><span class="d x">Snapshots, packs, certified exports</span></a>
+<p class="grp" style="margin-top:14px"><span class="x">Intelligence</span></p>
+<a class="nv" href="AI.dc.html" aria-label="AI"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4 M12 17v4 M3 12h4 M17 12h4 M6.5 6.5l2.5 2.5 M15 15l2.5 2.5 M6.5 17.5L9 15 M15 9l2.5-2.5"/></svg><span class="x">AI</span><span class="cnt x">2</span><span class="ncnt" aria-hidden="true"></span><span class="d x">Agents and what they propose</span></a>
+<p class="grp" style="margin-top:14px"><span class="x">Build</span></p>
+<a class="nv" href="MasterData.dc.html" aria-label="Structure"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v4H9z M3 17h6v4H3z M15 17h6v4h-6z M12 7v5 M6 17v-5h12v5"/></svg><span class="x">Structure</span><span></span><span class="d x">Dimensions, hierarchies, change sets</span></a>
+<a class="nv" href="Studio.dc.html" aria-label="Studio"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l-4 4 4 4 M16 8l4 4-4 4 M13.5 6l-3 12"/></svg><span class="x">Studio</span><span></span><span class="d x">Grids, forms, rules, checks</span></a>
+<a class="nv" href="DataIn.dc.html" aria-label="Data in"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10 M8 10l4 4 4-4 M4 16v4h16v-4"/></svg><span class="x">Data in</span><span></span><span class="d x">Loads, mapping, control totals</span></a>
+<a class="nv" href="Admin.dc.html" aria-label="Admin"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></svg><span class="x">Admin</span><span></span><span class="d x">Access, environments, go-live</span></a>
+<div style="margin-top:auto;padding:16px 0 0 17px"><div style="display:flex;align-items:center;gap:10px;padding-top:14px;border-top:1px solid var(--rule)"><span aria-hidden="true" style="width:30px;height:30px;flex:none;border-radius:50%;background:var(--ink);color:var(--paper);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600">PT</span><span class="x" style="display:flex;flex-direction:column;line-height:1.25"><span style="font-size:13.5px;font-weight:500">Pentatope</span><span style="font-size:11.5px;color:var(--mute)">FP&amp;A lead · Internal clearance</span></span></div></div>
+</nav></div>
+<div style="flex:1 1 auto;min-width:0">
+<div class="tbar"><details class="pop"><summary class="sbox"><svg class="ico" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M20 20l-4-4"/></svg><span>Search accounts, grids, people, actions</span><span class="kbd">Ctrl K</span></summary><div class="popb" style="min-width:420px"><label class="lab" for="q" style="display:block;margin-bottom:6px">Search everything</label><input id="q" class="srin" type="search" placeholder="Type a name, code or action" value="travel"><ul class="sres"><li class="gh">Accounts and members</li><li><a href="Grid.dc.html"><span>Travel and entertainment</span><span class="k">Account · Opex</span></a></li><li><a href="MasterData.dc.html"><span>CC-410 Platform Engineering</span><span class="k">Cost centre</span></a></li><li class="gh">Screens and reports</li><li><a href="Grid.dc.html"><span>Opex plan, Platform Engineering</span><span class="k">Grid</span></a></li><li><a href="Reports.dc.html"><span>Q1 income statement</span><span class="k">Report</span></a></li><li class="gh">Work and actions</li><li><a href="Approvals.dc.html"><span>Price per unit proposal</span><span class="k">Inbox · due Wed</span></a></li><li><a href="Close.dc.html"><span>Go to March close</span><span class="k">Action</span></a></li></ul></div></details><details class="pop"><summary class="povs" aria-label="Context and as-of"><span><span class="k">Scenario</span>Forecast 3+9 vs Budget</span><span><span class="k">Period</span>Jan–Jun 2027</span><span><span class="k">Entity</span>US Parent Inc</span><span class="asx"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 7.5V12l3 2"/></svg><span class="iflive">Live · tx 48,217</span><span class="ifpast">2 Apr 09:14 · read-only</span></span><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" style="margin:0 10px 0 2px;color:var(--mute)"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></summary><div class="popb"><div class="pv"><label for="pv-scenario">Scenario</label><select id="pv-scenario"><option>Forecast 3+9 vs Budget</option><option>Budget FY27</option><option>Actual</option></select><label for="pv-period">Period</label><select id="pv-period"><option>Jan–Jun 2027</option><option>FY2027</option><option>Q1 2027</option></select><label for="pv-entity">Entity</label><select id="pv-entity"><option>US Parent Inc</option><option>US Parent Inc</option><option>Europe</option><option>Japan KK</option></select><label for="pv-currency">Currency</label><select id="pv-currency"><option>USD, units</option><option>USD, thousands</option><option>Local</option></select></div><div class="aso"><span class="lab">As of</span><label for="asof-live"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 7.5V12l3 2"/></svg>Live · latest commit 48,217</label><label for="past-view"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4v13H7z M14 3.5v4h4 M10 13h5 M10 16.5h5"/></svg>2 Apr 2027, 09:14 · commit 48,190</label><span style="font-size:12px;color:var(--mute)">Publications and sealed points are listed here too. Choices are kept in the link, so a shared link opens the same view.</span></div></div></details><span style="margin-left:auto"></span><a class="new" href="#">4 new commits · refresh</a></div>
+<div class="mtop" style="position:sticky;top:0;z-index:7;min-height:56px;padding:0 4px;align-items:center;gap:2px;background:rgba(246,242,234,.97);border-bottom:1px solid var(--rule)"><a href="Home.dc.html" aria-label="Back" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--ink)"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M15 5l-7 7 7 7"/></svg></a><span style="font-weight:600;font-size:15.5px;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Operating expenses</span><span style="margin-left:auto"></span><details class="pop mpop"><summary aria-label="Context and as-of" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--ink)"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 7.5V12l3 2"/></svg></summary><div class="popb" style="min-width:min(340px,92vw)"><div class="pv"><label for="pv-scenario-m">Scenario</label><select id="pv-scenario-m"><option>Forecast 3+9 vs Budget</option><option>Budget FY27</option><option>Actual</option></select><label for="pv-period-m">Period</label><select id="pv-period-m"><option>Jan–Jun 2027</option><option>FY2027</option><option>Q1 2027</option></select><label for="pv-entity-m">Entity</label><select id="pv-entity-m"><option>US Parent Inc</option><option>US Parent Inc</option><option>Europe</option><option>Japan KK</option></select><label for="pv-currency-m">Currency</label><select id="pv-currency-m"><option>USD, units</option><option>USD, thousands</option><option>Local</option></select></div><div class="aso"><span class="lab">As of</span><label for="asof-live"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 7.5V12l3 2"/></svg>Live · latest commit 48,217</label><label for="past-view"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4v13H7z M14 3.5v4h4 M10 13h5 M10 16.5h5"/></svg>2 Apr 2027, 09:14 · commit 48,190</label><span style="font-size:12px;color:var(--mute)">Publications and sealed points are listed here too. Choices are kept in the link, so a shared link opens the same view.</span></div></div></details><details class="pop mpop"><summary aria-label="Search" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--ink)"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M20 20l-4-4"/></svg></summary><div class="popb" style="min-width:min(360px,92vw)"><label class="lab" for="q" style="display:block;margin-bottom:6px">Search everything</label><input id="q" class="srin" type="search" placeholder="Type a name, code or action" value="travel"><ul class="sres"><li class="gh">Accounts and members</li><li><a href="Grid.dc.html"><span>Travel and entertainment</span><span class="k">Account · Opex</span></a></li><li><a href="MasterData.dc.html"><span>CC-410 Platform Engineering</span><span class="k">Cost centre</span></a></li><li class="gh">Screens and reports</li><li><a href="Grid.dc.html"><span>Opex plan, Platform Engineering</span><span class="k">Grid</span></a></li><li><a href="Reports.dc.html"><span>Q1 income statement</span><span class="k">Report</span></a></li><li class="gh">Work and actions</li><li><a href="Approvals.dc.html"><span>Price per unit proposal</span><span class="k">Inbox · due Wed</span></a></li><li><a href="Close.dc.html"><span>Go to March close</span><span class="k">Action</span></a></li></ul></div></details></div>
+<div class="ro" role="status"><span class="lk"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Read-only</span><span>You are looking at the ledger <b>as of 2 Apr 2027, 09:14</b> (commit 48,190), not live. Actions that change data are switched off; 27 commits have landed since.</span><label class="txt go" for="asof-live" style="cursor:pointer">Back to live</label></div>
+<header class="hd" style="gap:12px 28px">
+<div style="min-width:0">
+<p class="lab crumb">{{gCrumb}}</p>
+<h1 class="h1">{{gTitle}}</h1>
+<p style="margin:4px 0 0;font-size:13.5px;color:var(--ink2)">{{gSub}} · {{unitText}} · <span class="iflive">live, tx 48,217</span><span class="ifpast">as of 2 Apr 09:14, read-only</span></p>
+</div>
+<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+<span class="{{statusCls}}" role="status">{{statusText}}</span>
+<button class="txt" data-write onClick="{{undo}}" disabled="{{noHist}}" title="Ctrl+Z">Undo</button>
+<button class="txt" data-write onClick="{{redo}}" disabled="{{noFut}}" title="Ctrl+Y">Redo</button>
+<button class="btn" data-write onClick="{{submit}}" disabled="{{noEdits}}" title="Ctrl+Enter">{{submitText}}</button>
+</div>
+</header>
+
+<div class="bar" style="padding:12px 48px 0;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:13.5px">
+<span>{{kNoun}} <b class="mono">{{kH1}}</b>{{kProv}}</span><span style="color:var(--mute)">·</span>
+<span>Budget <b class="mono">{{kBud}}</b></span><span style="color:var(--mute)">·</span>
+<span><b class="mono">{{kVar}}</b> {{kWord}} ({{kPct}}) <span class="{{kFavCls}}">{{kFav}}</span></span>
+<span style="margin-left:auto;display:flex;align-items:center;gap:10px">
+<sc-if value="{{unitOpen}}" hint-placeholder-val="{{true}}"><span style="color:var(--ink2)">Planning unit: in progress</span><button class="btn2" data-write onClick="{{sendReview}}" style="min-height:34px">Send for review</button></sc-if>
+<sc-if value="{{unitSubmitted}}" hint-placeholder-val="{{false}}"><span class="tag pend">Waiting for the Finance director</span></sc-if>
+</span>
+</div>
+
+<div class="bar" style="padding:10px 48px 0;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center">
+<div role="group" aria-label="Compare" style="display:flex"><button class="chip" onClick="{{toggleCompare}}" aria-pressed="{{compareOn}}">Compare to budget</button></div>
+<div role="group" aria-label="Rows" style="display:flex"><button class="chip" onClick="{{expandAll}}">Expand all</button><button class="chip" onClick="{{collapseAll}}">Collapse all</button></div>
+<div role="group" aria-label="Density" style="display:flex"><button class="chip" onClick="{{setDense}}" aria-pressed="{{denseOn}}">Compact</button><button class="chip" onClick="{{setComfy}}" aria-pressed="{{comfyOn}}">Comfortable</button></div>
+<div role="group" aria-label="Scale" style="display:flex"><button class="chip" onClick="{{setUnits}}" aria-pressed="{{unitsOn}}">Units</button><button class="chip" onClick="{{setK}}" aria-pressed="{{kOn}}">Thousands</button></div>
+<button class="chip" onClick="{{togglePanel}}">{{panelText}}</button>
+<details class="pop" style="margin-left:auto"><summary class="chip">Keyboard</summary><div class="popb" style="left:auto;right:0;min-width:360px;font-size:13px;line-height:1.9">
+<b>Move</b> arrows · Ctrl+arrows to the edge · Home, End · Page up, Page down<br>
+<b>Select</b> Shift+arrows or drag · Ctrl+A all<br>
+<b>Edit</b> type a number, or Enter / F2 · Enter keeps it and moves down · Tab moves right · Esc cancels<br>
+<b>Copy and paste</b> Ctrl+C · Ctrl+V pastes a range from Excel, with a preview first<br>
+<b>Fill</b> Ctrl+D fills the top row of the selection down<br>
+<b>Undo</b> Ctrl+Z · Redo Ctrl+Y · <b>Submit</b> Ctrl+Enter<br>
+<b>Rows</b> + and − expand and collapse a group · <b>i</b> shows or hides details · <b>x</b> explains the cell
+</div></details>
+</div>
+
+<sc-if value="{{hasPaste}}" hint-placeholder-val="{{false}}">
+<div class="bar" style="padding:10px 48px 0"><div class="pastep" role="dialog" aria-label="Paste preview">
+<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><b>{{pasteHead}}</b><span style="margin-left:auto"></span><button class="btn" data-write onClick="{{applyPaste}}">Apply</button><button class="txt" onClick="{{cancelPaste}}">Cancel</button></div>
+<ul style="margin:8px 0 0;padding:0 0 0 18px;font-size:13px;line-height:1.7">
+<sc-for list="{{pasteOk}}" as="p" hint-placeholder-count="2"><li>{{p.where}}: {{p.text}}</li></sc-for>
+<sc-for list="{{pasteBad}}" as="b" hint-placeholder-count="1"><li style="color:var(--red)">Refused · {{b.where}}: {{b.why}}</li></sc-for>
+</ul></div></div>
+</sc-if>
+
+<div class="wrap" style="display:flex;gap:16px;padding:12px 48px 32px;align-items:flex-start">
+<div class="gwrap" style="flex:1 1 auto;min-width:0">
+<table class="{{tableCls}}" role="grid" aria-label="{{gAria}}" aria-rowcount="{{nr}}" aria-colcount="{{nc}}" aria-multiselectable="true" tabIndex="0" ref="{{gridRef}}" aria-activedescendant="{{activeId}}" onKeyDown="{{onKeyDown}}" onPaste="{{onPaste}}" onMouseUp="{{upAll}}" onMouseLeave="{{upAll}}">
+<thead><tr role="row"><th scope="col" role="columnheader" class="h hl">Account</th>
+<sc-for list="{{headers}}" as="h" hint-placeholder-count="10"><th scope="col" role="columnheader" class="{{h.cls}}"><span class="ht">{{h.t}}</span><span class="hs">{{h.sub}}</span></th></sc-for>
+</tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="row" hint-placeholder-count="9">
+<tr role="row" aria-level="{{row.level}}" aria-expanded="{{row.expanded}}">
+<th scope="row" role="rowheader" class="{{row.headCls}}"><span class="ghi">
+<sc-if value="{{row.hasKids}}" hint-placeholder-val="{{true}}"><button class="chev" tabIndex="-1" onClick="{{row.toggle}}" aria-label="{{row.toggleLabel}}">{{row.chevron}}</button></sc-if>
+<sc-if value="{{row.leaf}}" hint-placeholder-val="{{false}}"><span style="width:22px;flex:none"></span></sc-if>
+<span>{{row.label}}</span>
+<sc-if value="{{row.hasSrc}}" hint-placeholder-val="{{false}}"><span class="srcb">from {{row.src}}</span></sc-if>
+</span></th>
+<sc-for list="{{row.cells}}" as="cell" hint-placeholder-count="10"><td role="gridcell" id="{{cell.id}}" class="{{cell.cls}}" aria-selected="{{cell.sel}}" aria-readonly="{{cell.ro}}" onMouseDown="{{cell.down}}" onMouseEnter="{{cell.enter}}" onDoubleClick="{{cell.dbl}}">
+<sc-if value="{{cell.notEditing}}" hint-placeholder-val="{{true}}"><span class="cv">{{cell.text}}</span><span class="mk">{{cell.mark}}</span></sc-if>
+<sc-if value="{{cell.editing}}" hint-placeholder-val="{{false}}"><input class="cin" aria-label="New amount" inputMode="decimal" autoFocus="{{yes}}" value="{{edText}}" onChange="{{onEd}}" onKeyDown="{{onEdKey}}" onFocus="{{edFocus}}"></sc-if>
+<sc-if value="{{cell.pend}}" hint-placeholder-val="{{false}}"><span class="pd" aria-hidden="true"></span></sc-if>
+<sc-if value="{{cell.note}}" hint-placeholder-val="{{false}}"><span class="cm" aria-hidden="true"></span></sc-if>
+<span class="sr">{{cell.desc}}</span>
+</td></sc-for>
+</tr>
+</sc-for>
+</tbody>
+</table>
+<div class="gfoot"><span>Rows 1–{{nRows}} of {{nRows}} · {{unitText}} · <span class="iflive">Live, tx 48,217</span><span class="ifpast">As of 2 Apr 09:14</span></span><span role="status" class="gmsg">{{msg}}</span><span style="margin-left:auto" class="mono">{{selStats}}</span></div>
+<div class="glegend"><span><i class="sw edit"></i>You can edit</span><span><i class="sw der"></i>Calculated or from another plan</span><span><i class="sw lock"></i>Actual, locked</span><span><i class="sw pend"></i>Your change, not submitted</span><span><i class="sw cmt"></i>Comment</span><span>▲ favourable · ▼ unfavourable</span><span><i>Italic</i> total includes unsubmitted changes</span><a href="Main.dc.html">All cell states</a></div>
+</div>
+
+<sc-if value="{{panelOn}}" hint-placeholder-val="{{true}}">
+<aside aria-label="Cell details" class="insp">
+<div style="padding:14px 16px;border-bottom:1px solid var(--rule)">
+<div class="lab">{{d.title}}</div>
+<div class="mono" style="font-size:24px;font-weight:500;margin:4px 0 6px">{{d.value}}</div>
+<span class="tag">{{d.badge}}</span>
+</div>
+<dl class="kv" style="padding:4px 16px 8px;font-size:13px"><sc-for list="{{d.lines}}" as="ln" hint-placeholder-count="3"><dt>{{ln.k}}</dt><dd>{{ln.v}}</dd></sc-for></dl>
+<sc-if value="{{d.hasNote}}" hint-placeholder-val="{{false}}"><div style="margin:0 16px 12px;padding:10px 12px;border:1px solid var(--rule2);font-size:13.5px;line-height:1.5"><div class="lab" style="margin-bottom:4px">Comment · Engineering finance</div>{{d.note}}</div></sc-if>
+<sc-if value="{{d.canSpread}}" hint-placeholder-val="{{false}}">
+<div style="margin:0 16px 12px;padding:12px;border:1px solid var(--ink);display:flex;flex-direction:column;gap:8px">
+<b style="font-size:13.5px">{{spLabel}}</b>
+<label class="lab" for="sp-t">{{spHelp}}</label>
+<input id="sp-t" class="mono" inputMode="decimal" value="{{d.spTotal}}" onChange="{{d.onSpTotal}}" style="min-height:36px;border:1px solid var(--rule2);padding:0 8px;font-size:14px">
+<label class="lab" for="sp-p">Profile</label>
+<select id="sp-p" onChange="{{d.onSpProf}}" style="min-height:36px;border:1px solid var(--rule2);font:inherit;font-size:13.5px"><option value="even">Even</option><option value="phase">{{spPhase}}</option></select>
+<button class="btn" data-write onClick="{{d.doSpread}}">Spread</button>
+<span style="font-size:12px;color:var(--mute)">Split by largest remainder, so the months add up to the total exactly.</span>
+</div>
+</sc-if>
+<div style="margin-top:auto;padding:10px 12px;border-top:1px solid var(--rule);display:flex;gap:4px;flex-wrap:wrap">
+<button class="txt" onClick="{{xp.open}}" title="x">Explain</button><button class="txt" data-write>Comment</button><button class="txt">History</button>
+</div>
+</aside>
+</sc-if>
+</div>
+
+<sc-if value="{{xp.on}}" hint-placeholder-val="{{false}}">
+<div class="xpw" onClick="{{xp.close}}"></div>
+<aside class="xpd" role="dialog" aria-label="Explain this number" onKeyDown="{{xp.key}}">
+<div style="display:flex;align-items:flex-start;gap:12px;padding:16px 18px;border-bottom:1px solid var(--rule)">
+<div style="min-width:0"><div class="lab">Explain · {{xp.title}}</div><div class="mono" style="font-size:24px;font-weight:500;margin-top:2px">{{xp.value}}</div></div>
+<button class="txt" style="margin-left:auto" onClick="{{xp.close}}" autoFocus="{{yes}}">Close</button>
+</div>
+<nav aria-label="Steps" style="display:flex;flex-wrap:wrap;gap:0;padding:12px 18px 0"><sc-for list="{{xp.steps}}" as="st" hint-placeholder-count="5"><button class="{{st.cls}}" onClick="{{st.pick}}"><span class="mono">{{st.n}}</span> {{st.t}}</button></sc-for></nav>
+<div style="padding:14px 18px;display:flex;flex-direction:column;gap:14px;overflow:auto">
+<sc-if value="{{xp.isCalc}}" hint-placeholder-val="{{false}}"><p style="margin:0;font-size:14.5px;line-height:1.5">Calculated on read: {{xp.calcText}}. Pick a cell it reads in the grid to follow it further.</p></sc-if>
+<sc-if value="{{xp.isRcv}}" hint-placeholder-val="{{false}}"><p style="margin:0;font-size:14.5px;line-height:1.5">{{xp.rcvText}}</p></sc-if>
+<sc-if value="{{xp.hasClaims}}" hint-placeholder-val="{{true}}">
+<table class="t"><caption class="lab" style="text-align:left;padding:0 0 6px">Claims behind the cell</caption>
+<thead><tr><th scope="col">Posted by</th><th scope="col">When</th><th scope="col">Kind</th><th scope="col" class="num">Amount</th></tr></thead>
+<tbody><sc-for list="{{xp.claims}}" as="cl" hint-placeholder-count="2"><tr><th scope="row" style="font-weight:400">{{cl.who}}</th><td>{{cl.when}}</td><td>{{cl.kind}}</td><td class="num">{{cl.amt}}</td></tr></sc-for>
+<sc-if value="{{xp.hasHidden}}" hint-placeholder-val="{{false}}"><tr><th scope="row" style="font-weight:400;color:var(--ink2)">{{xp.hidden}}</th><td></td><td>No drill</td><td class="num">{{xp.hidAmt}}</td></tr></sc-if>
+</tbody><tfoot><tr><th scope="row">Cell</th><td></td><td></td><td class="num">{{xp.total}}</td></tr></tfoot></table>
+</sc-if>
+<sc-if value="{{xp.showReq}}" hint-placeholder-val="{{false}}"><dl class="kv"><dt>Arrived by</dt><dd>{{xp.reqId}}</dd><dt>Staging</dt><dd>received, parsed, mapped, totals matched, posted</dd></dl></sc-if>
+<sc-if value="{{xp.showFile}}" hint-placeholder-val="{{false}}"><dl class="kv"><dt>Source file</dt><dd>{{xp.file}}</dd><dt>Row hash</dt><dd>sha256 9a1c…e04f</dd></dl></sc-if>
+<a class="txt" href="Variance.dc.html">Open the full explanation with the variance story</a>
+</div>
+</aside>
+</sc-if>
+
+<nav class="tabs" aria-label="Main" style="position:fixed;left:0;right:0;bottom:0;z-index:6;background:rgba(246,242,234,.97);border-top:1px solid var(--ink);padding:6px 6px calc(6px + env(safe-area-inset-bottom))">
+<a href="Home.dc.html" style="flex:1;position:relative;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-decoration:none;color:var(--ink2);font-size:12px;"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9h-5v-6h-6v6H4z"/></svg>Home</a>
+<a href="Approvals.dc.html" style="flex:1;position:relative;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-decoration:none;color:var(--ink2);font-size:12px;"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l3-8h10l3 8v6H4z M4 13h5l1 2h4l1-2h5"/></svg><span style="position:absolute;top:4px;margin-left:22px;font-size:10.5px;color:#FFFFFF;background:var(--red);border-radius:8px;padding:0 5px;line-height:15px">6</span>Inbox</a>
+<a href="Grid.dc.html" aria-current="page" style="flex:1;position:relative;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-decoration:none;color:var(--ink);font-size:12px;font-weight:600"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5h17v15h-17z M3.5 9.5h17 M9.5 4.5v15 M15 4.5v15"/></svg>Plan</a>
+<a href="Close.dc.html" style="flex:1;position:relative;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-decoration:none;color:var(--ink2);font-size:12px;"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M8 12l3 3 5-6"/></svg>Close</a>
+<details class="pop" style="flex:1;display:flex"><summary style="flex:1;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;color:var(--ink2)"><svg class="ico" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h.01 M12 12h.01 M19 12h.01"/></svg>More</summary><div class="popb mlist"><a href="Apps.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"/></svg>Applications</a><a href="Reports.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V11 M10 20V6 M15 20v-6 M20 20V9 M3 20.5h18"/></svg>Reports</a><a href="Publish.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4v13H7z M14 3.5v4h4 M10 13h5 M10 16.5h5"/></svg>Publish</a><a href="AI.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4 M12 17v4 M3 12h4 M17 12h4 M6.5 6.5l2.5 2.5 M15 15l2.5 2.5 M6.5 17.5L9 15 M15 9l2.5-2.5"/></svg>AI</a><a href="MasterData.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v4H9z M3 17h6v4H3z M15 17h6v4h-6z M12 7v5 M6 17v-5h12v5"/></svg>Structure</a><a href="Studio.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l-4 4 4 4 M16 8l4 4-4 4 M13.5 6l-3 12"/></svg>Studio</a><a href="DataIn.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10 M8 10l4 4 4-4 M4 16v4h16v-4"/></svg>Data in</a><a href="Admin.dc.html"><svg class="ico" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></svg>Admin</a></div></details>
+</nav>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const GRID = {"months": ["Jan", "Feb", "Mar", "Apr", "May", "Jun"], "actualN": 2, "year": "2027", "totalLabel": "H1", "budgetName": "Budget FY27, approved 12 Jan", "actualSource": "General ledger", "unit": "USD", "title": "Operating expenses", "crumb": "Planning \u00b7 Operating expenses", "sub": "Platform Engineering \u00b7 US Parent Inc \u00b7 Forecast 3+9 against Budget FY27 \u00b7 Jan\u2013Jun 2027", "aria": "Operating expenses, Forecast 3+9", "ben": -1, "kpiRow": "tot", "kpiNoun": "H1 forecast", "start": {"r": 6, "c": 2}, "order": ["tot", "pers", "sal", "ben", "fac", "rent", "travel", "other", "dep"], "rows": {"tot": {"label": "Total operating expenses", "lvl": 0, "kids": ["pers", "fac", "travel", "other", "dep"]}, "pers": {"label": "Personnel", "lvl": 1, "kids": ["sal", "ben"], "p": "tot"}, "sal": {"label": "Salaries", "lvl": 2, "kind": "rcv", "src": "Workforce", "contract": "wf_to_opex, same month", "p": "pers", "v": [98400, 98400, 100800, 100800, 109200, 109200], "b": 606000, "info": [{"k": "Rule there", "v": "Headcount \u00d7 average salary"}]}, "ben": {"label": "Benefits", "lvl": 2, "kind": "rcv", "src": "Workforce", "contract": "wf_to_opex, same month", "p": "pers", "v": [21648, 21648, 22176, 22176, 24024, 24024], "b": 134000, "info": [{"k": "Rule there", "v": "Salaries \u00d7 22%"}]}, "fac": {"label": "Facilities", "lvl": 1, "kids": ["rent"], "p": "tot"}, "rent": {"label": "Rent", "lvl": 2, "kind": "in", "p": "fac", "v": [18000, 18000, 18000, 18000, 18000, 18000], "b": 108000, "info": [{"k": "Entered by", "v": "Facilities team"}]}, "travel": {"label": "Travel and entertainment", "lvl": 1, "kind": "in", "p": "tot", "v": [6200, 6200, 7400, 7400, 6800, 6800], "b": 36000, "info": [{"k": "Entered by", "v": "Engineering finance"}]}, "other": {"label": "Other operating expenses", "lvl": 1, "kind": "in", "p": "tot", "v": [3100, 3100, 3100, 3100, 3100, 3100], "b": 18000, "note": {"3": "The design tool renewal moved here from May, so April is one-off and May stays flat."}, "info": [{"k": "Entered by", "v": "Engineering finance"}]}, "dep": {"label": "Depreciation", "lvl": 1, "kind": "rcv", "src": "Capex", "contract": "capex_to_opex, 36 months straight line", "p": "tot", "v": [4150, 4150, 4150, 4150, 4150, 4150], "b": 24900, "info": [{"k": "Asset", "v": "Build cluster, 149,400"}]}}};
+    const D = { collapsed: {}, act: GRID.start, anc: null, ed: null, edits: {}, saved: {}, hist: [], fut: [], compare: true, dense: true, scale: 'units', paste: null, msg: '', receipt: null, drag: false, unit: 'progress', spread: null, panel: true, xp: false, xpStep: 0 };
+    const s = Object.assign({}, D, this.state || {});
+    const G = GRID, M = G.months, R = G.rows, ORDER = G.order, AN = G.actualN;
+    const hiddenRow = (id) => { let p = R[id].p; while (p) { if (s.collapsed[p]) return true; p = R[p].p; } return false; };
+    const VIS = ORDER.filter((id) => !hiddenRow(id));
+    const NC = s.compare ? 10 : 7;
+    const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+    const act = { r: clamp(s.act.r, 0, VIS.length - 1), c: clamp(s.act.c, 0, NC - 1) };
+    const anc = s.anc ? { r: clamp(s.anc.r, 0, VIS.length - 1), c: clamp(s.anc.c, 0, NC - 1) } : act;
+    const r0 = Math.min(act.r, anc.r), r1 = Math.max(act.r, anc.r), c0 = Math.min(act.c, anc.c), c1 = Math.max(act.c, anc.c);
+    const inRange = (r, c) => r >= r0 && r <= r1 && c >= c0 && c <= c1;
+
+    const base = (id, c) => { const k = id + ':' + c; return s.saved[k] != null ? s.saved[k] : R[id].v[c]; };
+    const val = (id, c) => {
+      const r = R[id];
+      if (c === 6) {
+        const xs = [0, 1, 2, 3, 4, 5].map((i) => val(id, i));
+        if (r.h1 === 'avg') return xs.reduce((a, b) => a + b, 0) / 6;
+        if (r.h1 === 'last') return xs[5];
+        return xs.reduce((a, b) => a + b, 0);
+      }
+      if (r.kids) return r.kids.reduce((a, k) => a + val(k, c), 0);
+      if (r.f) { const x = val(r.f[1], c), y = typeof r.f[2] === 'number' ? r.f[2] : val(r.f[2], c); return r.f[0] === 'mul' ? x * y * (r.f[3] || 1) : x * y / 100; }
+      const k = id + ':' + c;
+      return s.edits[k] != null ? s.edits[k] : base(id, c);
+    };
+    const bud = (id) => { const r = R[id]; if (r.b === null) return null; if (r.b != null) return r.b; return r.kids ? r.kids.reduce((a, k) => { const x = bud(k); return x == null ? a : a + x; }, 0) : null; };
+    const ben = (id) => R[id].ben != null ? R[id].ben : G.ben;
+    const money = (id) => R[id].money !== false;
+    // cells whose shown value includes an unsubmitted edit: provisional until the receipt and re-read
+    const prov = {};
+    const markUp = (id, c) => { let x = id; while (x) { prov[x + ':' + c] = 1; prov[x + ':6'] = 1; prov[x + ':v'] = 1; x = R[x].p; } };
+    Object.keys(s.edits).forEach((k) => { const [id, c] = k.split(':'); markUp(id, c); ORDER.forEach((o) => { const f = R[o].f; if (f && (f[1] === id || f[2] === id)) markUp(o, c); }); });
+
+    const editable = (id, c) => !R[id].kids && R[id].kind === 'in' && c >= AN && c <= 5;
+    const why = (id, c) => {
+      const r = R[id];
+      if (c >= 7) return 'Budget and variance columns are calculated.';
+      if (c === 6) return r.kids || r.f ? G.totalLabel + ' is a total.' : G.totalLabel + ' is a total. Use Spread in the details panel to set it.';
+      if (r.kids) return r.label + ' is a total of the lines under it.';
+      if (c < AN) return M[c] + ' is an actual, locked when ' + M[c] + ' was closed. Planned months start in ' + M[AN] + '.';
+      if (r.kind === 'rcv') return r.label + ' comes from the ' + r.src + ' plan. Change it there.';
+      if (r.f) return r.label + ' is calculated: ' + r.ftext + '. Change the drivers instead.';
+      return '';
+    };
+    const fmtN = (n, id) => { const d = id ? (R[id].dec || 0) : 0; if (s.scale === 'k' && (!id || money(id))) return (n / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).replace('-', '−'); return n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).replace('-', '−'); };
+    const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmtN(Math.abs(n));
+    const parse = (t, id) => { const x = String(t).replace(/,/g, '').trim(); if (x === '') return null; const n = Number(x.replace(/^\((.*)\)$/, '-$1').replace('−', '-')); if (!isFinite(n)) return NaN; const d = id ? (R[id].dec || 0) : 0; const m = s.scale === 'k' && (!id || money(id)) ? 1000 : 1; return Math.round(n * m * Math.pow(10, d)) / Math.pow(10, d); };
+    const raw = (id, c) => {
+      if (c <= 6) return val(id, c);
+      const b = bud(id); if (b == null) return null;
+      const d = val(id, 6) - b;
+      if (c === 7) return b; if (c === 8) return d; return b ? d / Math.abs(b) * 100 : null;
+    };
+    const cellText = (id, c) => {
+      const x = raw(id, c);
+      if (x == null) return '';
+      if (c === 8) return (x > 0 ? '+' : x < 0 ? '−' : '') + fmtN(Math.abs(x), id);
+      if (c === 9) return (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(1) + '%';
+      return fmtN(x, id);
+    };
+    const focusGrid = () => setTimeout(() => { if (this.g && this.g.focus) this.g.focus(); }, 0);
+    const commitEdit = (dr, dc) => {
+      const e = s.ed; if (!e) return;
+      const id = VIS[e.r], n = parse(e.text, id), k = id + ':' + e.c;
+      const next = { ed: null, act: { r: clamp(e.r + dr, 0, VIS.length - 1), c: clamp(e.c + dc, 0, NC - 1) }, anc: null };
+      if (n === null || Number.isNaN(n)) { next.msg = n === null ? 'Left as it was: an empty cell is missing, not zero.' : '"' + e.text + '" is not a number, so nothing changed.'; this.setState(next); focusGrid(); return; }
+      const prev = s.edits[k];
+      if (n === base(id, e.c)) { const ed2 = Object.assign({}, s.edits); delete ed2[k]; next.edits = ed2; }
+      else { const ed2 = Object.assign({}, s.edits); ed2[k] = n; next.edits = ed2; }
+      next.hist = s.hist.concat([[{ k, prev, next: next.edits[k] }]]); next.fut = []; next.msg = '';
+      this.setState(next); focusGrid();
+    };
+    const startEdit = (r, c, text) => {
+      const id = VIS[r];
+      if (!editable(id, c)) { this.setState({ msg: why(id, c) }); return; }
+      this.setState({ ed: { r, c, text: text != null ? text : String(val(id, c) / (s.scale === 'k' && money(id) ? 1000 : 1)), fresh: text == null }, msg: '' });
+    };
+    const applyBatch = (batch, extra) => {
+      if (!batch.length) { this.setState(Object.assign({}, extra || {}, { paste: null })); return; }
+      const ed2 = Object.assign({}, s.edits);
+      batch.forEach((x) => { if (x.next == null) delete ed2[x.k]; else ed2[x.k] = x.next; });
+      this.setState(Object.assign({ edits: ed2, hist: s.hist.concat([batch]), fut: [] }, extra || {}));
+    };
+    const undo = () => {
+      if (!s.hist.length) return;
+      const h = s.hist.slice(), last = h.pop(), ed2 = Object.assign({}, s.edits);
+      last.slice().reverse().forEach((x) => { if (x.prev == null) delete ed2[x.k]; else ed2[x.k] = x.prev; });
+      this.setState({ edits: ed2, hist: h, fut: s.fut.concat([last]), msg: 'Undone.' });
+    };
+    const redo = () => {
+      if (!s.fut.length) return;
+      const f = s.fut.slice(), last = f.pop(), ed2 = Object.assign({}, s.edits);
+      last.forEach((x) => { if (x.next == null) delete ed2[x.k]; else ed2[x.k] = x.next; });
+      this.setState({ edits: ed2, fut: f, hist: s.hist.concat([last]), msg: 'Redone.' });
+    };
+    const nEdits = Object.keys(s.edits).length;
+    const submit = () => {
+      if (!nEdits) return;
+      this.setState({ saved: Object.assign({}, s.saved, s.edits), edits: {}, hist: [], fut: [], ed: null, paste: null,
+        receipt: (48218 + Object.keys(s.saved).length).toLocaleString('en-US'), msg: nEdits + (nEdits === 1 ? ' change' : ' changes') + ' submitted. The grid was read again at the receipt.' });
+    };
+    const rangeTSV = () => { const L = []; for (let r = r0; r <= r1; r++) { const row = []; for (let c = c0; c <= c1; c++) row.push(String(raw(VIS[r], c) ?? '')); L.push(row.join('\t')); } return L.join('\n'); };
+    const fillDown = () => {
+      if (r1 === r0) { this.setState({ msg: 'Select a range of two rows or more to fill down.' }); return; }
+      const batch = [], refused = [];
+      for (let c = c0; c <= c1; c++) { const top = raw(VIS[r0], c); for (let r = r0 + 1; r <= r1; r++) { const id = VIS[r], k = id + ':' + c; if (editable(id, c)) batch.push({ k, prev: s.edits[k], next: top }); else refused.push(R[id].label + ' ' + (M[c] || '')); } }
+      applyBatch(batch, { msg: 'Filled ' + batch.length + (refused.length ? '; skipped ' + refused.length + ' cells you can\u2019t edit.' : '.') });
+    };
+    const onPaste = (e) => {
+      if (s.ed) return;
+      e.preventDefault();
+      const text = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+      const lines = text.replace(/\r/g, '').replace(/\n$/, '').split('\n');
+      const ok = [], bad = [];
+      lines.forEach((ln, i) => ln.split('\t').forEach((t, j) => {
+        const r = act.r + i, c = act.c + j;
+        if (r >= VIS.length || c >= NC) { bad.push({ where: 'Row ' + (i + 1) + ', column ' + (j + 1), why: 'falls outside the grid' }); return; }
+        const id = VIS[r], where = R[id].label + ', ' + (M[c] || [G.totalLabel, 'Budget', 'Δ', 'Δ %'][c - 6]);
+        if (!editable(id, c)) { bad.push({ where, why: why(id, c) }); return; }
+        const n = parse(t, id);
+        if (n === null) { bad.push({ where, why: 'empty in the paste: left as it was' }); return; }
+        if (Number.isNaN(n)) { bad.push({ where, why: '"' + t + '" is not a number' }); return; }
+        ok.push({ k: id + ':' + c, prev: s.edits[id + ':' + c], next: n, where, text: fmtN(n, id) });
+      }));
+      this.setState({ paste: { ok, bad }, msg: '' });
+    };
+    const onKeyDown = (e) => {
+      if (s.ed) return;
+      const k = e.key, ctl = e.ctrlKey || e.metaKey;
+      const mv = (dr, dc) => { e.preventDefault(); const n = { r: clamp(act.r + dr, 0, VIS.length - 1), c: clamp(act.c + dc, 0, NC - 1) }; this.setState({ act: n, anc: e.shiftKey ? anc : null, msg: '' }); };
+      if (k === 'ArrowDown') return mv(ctl ? VIS.length : 1, 0);
+      if (k === 'ArrowUp') return mv(ctl ? -VIS.length : -1, 0);
+      if (k === 'ArrowRight') return mv(0, ctl ? NC : 1);
+      if (k === 'ArrowLeft') return mv(0, ctl ? -NC : -1);
+      if (k === 'Home') return mv(ctl ? -VIS.length : 0, -NC);
+      if (k === 'End') return mv(ctl ? VIS.length : 0, NC);
+      if (k === 'PageDown') return mv(10, 0);
+      if (k === 'PageUp') return mv(-10, 0);
+      if (k === 'Tab') return mv(0, e.shiftKey ? -1 : 1);
+      if (ctl && (k === 'z' || k === 'Z')) { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
+      if (ctl && (k === 'y' || k === 'Y')) { e.preventDefault(); return redo(); }
+      if (ctl && (k === 'c' || k === 'C')) { e.preventDefault(); try { navigator.clipboard.writeText(rangeTSV()); } catch (x) {} return this.setState({ msg: 'Copied ' + ((r1 - r0 + 1) * (c1 - c0 + 1)) + ' cells.' }); }
+      if (ctl && (k === 'd' || k === 'D')) { e.preventDefault(); return fillDown(); }
+      if (ctl && k === 'Enter') { e.preventDefault(); return submit(); }
+      if (ctl && (k === 'a' || k === 'A')) { e.preventDefault(); return this.setState({ anc: { r: 0, c: 0 }, act: { r: VIS.length - 1, c: NC - 1 } }); }
+      if (k === 'Enter' || k === 'F2') { e.preventDefault(); return startEdit(act.r, act.c); }
+      if (k === 'Escape') { e.preventDefault(); return this.setState({ anc: null, paste: null, msg: '' }); }
+      if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); return startEdit(act.r, act.c, ''); }
+      if (k === '+' || k === '-') { const id = VIS[act.r]; if (R[id].kids) { e.preventDefault(); const cl = Object.assign({}, s.collapsed); cl[id] = k === '-'; return this.setState({ collapsed: cl }); } }
+      if (k === 'i' && !ctl) { e.preventDefault(); return this.setState({ panel: !s.panel }); }
+      if (k === 'x' && !ctl) { e.preventDefault(); return this.setState({ xp: true, xpStep: 1 }); }
+      if (k.length === 1 && !ctl && !e.altKey && /[0-9.\-(]/.test(k)) { e.preventDefault(); return startEdit(act.r, act.c, k); }
+    };
+    const onEdKey = (e) => {
+      const k = e.key;
+      if (k === 'Enter') { e.preventDefault(); return commitEdit(e.shiftKey ? -1 : 1, 0); }
+      if (k === 'Tab') { e.preventDefault(); return commitEdit(0, e.shiftKey ? -1 : 1); }
+      if (k === 'Escape') { e.preventDefault(); this.setState({ ed: null, msg: 'Edit cancelled.' }); return focusGrid(); }
+      if (k === 'ArrowDown' || k === 'ArrowUp') { if (!s.ed.fresh) { e.preventDefault(); return commitEdit(k === 'ArrowDown' ? 1 : -1, 0); } }
+    };
+
+    const headers = [];
+    for (let c = 0; c < NC; c++) {
+      const t = c < 6 ? M[c] : [G.totalLabel, 'Budget', 'Δ vs budget', 'Δ %'][c - 6];
+      const sub = c < AN ? 'Actual' : c < 6 ? 'Forecast' : c === 6 ? 'Forecast' : c === 7 ? G.totalLabel : c === 8 ? 'forecast − budget' : 'of budget';
+      headers.push({ t, sub, cls: 'h' + (c === 6 ? ' bl' : '') + (c === 7 ? ' bl2' : '') });
+    }
+    const rows = VIS.map((id, r) => {
+      const R0 = R[id], grp = !!R0.kids, open = !s.collapsed[id];
+      const cells = [];
+      for (let c = 0; c < NC; c++) {
+        const ed = s.edits[id + ':' + c] != null, isAct = act.r === r && act.c === c, sel = inRange(r, c);
+        const pv = c <= 6 ? !!prov[id + ':' + c] : !!prov[id + ':v'];
+        const tier = c < AN ? 'lock' : editable(id, c) ? 'edit' : 'der';
+        const v = c === 8 ? raw(id, 8) : 0;
+        const fav = c === 8 && v && ben(id) ? (v * ben(id) > 0 ? 'fav' : 'unf') : '';
+        const cls = 'gc ' + tier + (grp ? ' grp' : '') + (R0.lvl === 0 ? ' top' : '') + (sel ? ' sel' : '') + (isAct ? ' act' : '') + (ed ? ' pend' : '') + (pv ? ' prov' : '') + (c === 6 ? ' bl' : '') + (c === 7 ? ' bl2' : '') + (fav ? ' ' + fav : '');
+        const desc = [tier === 'lock' ? 'actual, locked' : tier === 'edit' ? 'you can edit' : R0.kind === 'rcv' && c < 6 ? 'from the ' + R0.src + ' plan' : R0.f ? 'calculated: ' + R0.ftext : 'calculated', ed ? 'your change, not submitted' : '', pv ? 'provisional' : '', fav === 'fav' ? 'favourable' : fav === 'unf' ? 'unfavourable' : '', R0.note && R0.note[c] ? 'has a comment' : ''].filter(Boolean).join(', ');
+        const editing = !!(s.ed && s.ed.r === r && s.ed.c === c);
+        cells.push({ id: 'g-' + r + '-' + c, cls, text: cellText(id, c), desc, sel: sel ? 'true' : 'false', ro: editable(id, c) ? 'false' : 'true',
+          note: !!(R0.note && R0.note[c]), pend: ed, mark: fav === 'fav' ? '▲' : fav === 'unf' ? '▼' : '', editing, notEditing: !editing,
+          down: (e) => { if (s.ed) commitEdit(0, 0); this.setState({ act: { r, c }, anc: e.shiftKey ? anc : null, drag: true, msg: '' }); },
+          enter: () => { if (s.drag) this.setState({ act: { r, c }, anc }); },
+          dbl: () => startEdit(r, c) });
+      }
+      return { label: R0.label, src: R0.src || '', hasSrc: !!R0.src, hasKids: grp, leaf: !grp, open, chevron: open ? '▾' : '▸', level: String(R0.lvl + 1),
+        expanded: grp ? (open ? 'true' : 'false') : undefined, toggleLabel: (open ? 'Collapse ' : 'Expand ') + R0.label,
+        toggle: () => { const cl = Object.assign({}, s.collapsed); cl[id] = !cl[id]; this.setState({ collapsed: cl }); },
+        headCls: 'gh l' + R0.lvl, cells };
+    });
+
+    // selection statistics (status bar)
+    let sum = 0, cnt = 0;
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= Math.min(c1, 8); c++) { const x = raw(VIS[r], c); if (x != null && c !== 9) { sum += x; cnt++; } }
+    const aid = VIS[act.r], ar = R[aid], ac = act.c;
+    const when = ac < 6 ? M[ac] + ' ' + G.year : ac === 6 ? G.totalLabel + ' ' + G.year : G.totalLabel + ' ' + G.year + ' · ' + headers[ac].t;
+    let badge = 'You can edit this', lines = [];
+    if (ac >= 7) { badge = 'Calculated'; lines = [{ k: 'Budget', v: G.budgetName }, { k: 'Favourable when', v: ben(aid) > 0 ? 'higher than budget' : ben(aid) < 0 ? 'lower than budget' : 'no direction: plain change' }]; }
+    else if (ar.kids || ac === 6) { badge = 'Total'; lines = [{ k: 'Made of', v: ac === 6 ? (ar.h1 === 'avg' ? 'average of the six months' : ar.h1 === 'last' ? 'the last month' : 'the six months') : ar.kids.length + ' lines below' }]; }
+    else if (ac < AN) { badge = 'Actual · locked'; lines = [{ k: 'Source', v: G.actualSource + ', ' + M[ac] + ' close' }, { k: 'Locked', v: 'When ' + M[ac] + ' was closed' }]; }
+    else if (ar.kind === 'rcv') { badge = 'From the ' + ar.src + ' plan'; lines = (ar.info || []).concat([{ k: 'Contract', v: ar.contract || '' }]); }
+    else if (ar.f) { badge = 'Calculated'; lines = [{ k: 'Rule', v: ar.ftext }].concat(ar.info || []); }
+    else { lines = (ar.info || []).concat(ar.b != null ? [{ k: 'Budget a month', v: fmtN(ar.b / 6, aid) }] : []); }
+    const canSpread = !ar.kids && ar.kind === 'in' && !ar.h1 && ac === 6;
+    let fsum = 0; for (let i = AN; i < 6; i++) fsum += val(aid, i);
+    const sp = s.spread || { total: String(fsum), prof: 'even' };
+    const doSpread = () => {
+      const tot = parse(sp.total, aid); if (tot === null || Number.isNaN(tot)) return this.setState({ msg: 'Type the total for the forecast months first.' });
+      const n = 6 - AN, w = sp.prof === 'even' ? Array(n).fill(1) : Array(n).fill(0).map((_, i) => (i === 0 || i === n - 1) ? 2 : 3);
+      const W = w.reduce((a, b) => a + b, 0), parts = w.map((x) => Math.floor(tot * x / W)), rem = w.map((x, i) => tot * x / W - parts[i]);
+      let left = tot - parts.reduce((a, b) => a + b, 0);
+      rem.map((x, i) => [x, i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (left > 0) { parts[i]++; left--; } });
+      applyBatch(parts.map((v, i) => ({ k: aid + ':' + (i + AN), prev: s.edits[aid + ':' + (i + AN)], next: v })), { spread: null, msg: 'Spread ' + fmtN(tot, aid) + ' over ' + M[AN] + ' to ' + M[5] + '; the parts add up exactly.' });
+    };
+    const d = { title: ar.label + ' · ' + when, value: cellText(aid, ac), badge, lines, hasNote: !!(ar.note && ar.note[ac]), note: ar.note ? (ar.note[ac] || '') : '',
+      canSpread, spTotal: sp.total, spEven: sp.prof === 'even', spPhase: sp.prof === 'phase',
+      onSpTotal: (e) => this.setState({ spread: { total: e.target.value, prof: sp.prof } }),
+      onSpProf: (e) => this.setState({ spread: { total: sp.total, prof: e.target.value } }), doSpread };
+
+    // Explain drawer: the cell's claims, the request, staging and the file, over the grid (UX review 6.5)
+    const xv = val(aid, Math.min(ac, 6)), xid = aid + ':' + ac;
+    let xclaims = [], xkind = '', xhidden = null, xhidAmt = '', xsteps = ['Cell', 'Claims', 'Request', 'Staging', 'Source file'];
+    if (ac >= 6 || ar.kids || ar.f) { xkind = 'calc'; xsteps = ['Cell', 'How it is calculated', 'The cells it reads']; }
+    else if (ac < AN) {
+      xkind = 'actual';
+      if (!money(aid)) { xclaims = [{ who: 'HR roster load, ' + M[ac], when: M[ac] + ' close', kind: 'Actual, loaded', amt: cellText(aid, ac) }]; }
+      else {
+        const hid = (aid === 'sal' || aid === 'ben') ? Math.round(xv * 0.13) : 0, part = Math.round((xv - hid) * 0.7), part2 = xv - hid - part;
+        xclaims = [{ who: 'Load batch LB-2027-0' + (ac + 3) + ' (general ledger)', when: M[ac] + ' close', kind: 'Actual, loaded', amt: fmtN(part, aid) }, { who: 'Journal JE-' + (410 + ac) + ', accrual', when: M[ac] + ' close', kind: 'Actual, journal', amt: fmtN(part2, aid) }];
+        if (hid) { xhidden = 'Detail you\u2019re not cleared for (pay by person)'; xhidAmt = fmtN(hid, aid); }
+      }
+    } else if (ar.kind === 'rcv') { xkind = 'rcv'; xsteps = ['Cell', 'Contract', 'Source plan']; }
+    else { xkind = 'input'; xclaims = [{ who: (ar.info && ar.info[0] ? ar.info[0].v : 'Planner'), when: '12 Mar 13:58', kind: s.edits[xid] != null ? 'Your change, not submitted' : 'Input', amt: cellText(aid, ac) }]; }
+    const xp = { on: s.xp, title: ar.label + ' · ' + when, value: cellText(aid, Math.min(ac, 9)), steps: xsteps.map((t, i) => ({ t, n: String(i + 1), cls: 'xst' + (i === s.xpStep ? ' on' : ''), pick: () => this.setState({ xpStep: i }) })),
+      claims: xclaims, hasClaims: xclaims.length > 0 && s.xpStep <= 1, hidden: xhidden || '', hidAmt: xhidAmt, hasHidden: !!xhidden && s.xpStep <= 1,
+      isCalc: xkind === 'calc', isRcv: xkind === 'rcv', calcText: ar.f ? ar.ftext : ar.kids ? 'Sum of ' + ar.kids.map((k) => R[k].label).join(', ') : G.totalLabel + ' of ' + M[0] + ' to ' + M[5],
+      rcvText: ar.kind === 'rcv' ? 'Calculated on read from the ' + ar.src + ' plan through ' + (ar.contract || 'a contract') + '. Nothing is stored here, so there is no claim to show.' : '',
+      showReq: (xkind === 'actual' || xkind === 'input') && s.xpStep >= 2, showFile: (xkind === 'actual' || xkind === 'input') && s.xpStep >= 3,
+      reqId: xkind === 'actual' ? (money(aid) ? 'load LB-2027-0' + (ac + 3) : 'HR roster load')  : 'request 7c1e…' + (40 + ac), file: xkind === 'actual' && !money(aid) ? 'hr_roster_' + M[ac].toLowerCase() + '_2027.csv' : xkind === 'actual' ? 'gl_tb_' + M[ac].toLowerCase() + '_2027.csv' : 'opex_plan_' + M[ac].toLowerCase() + '.csv',
+      total: cellText(aid, Math.min(ac, 6)),
+      close: () => { this.setState({ xp: false }); focusGrid(); }, open: () => this.setState({ xp: true, xpStep: 1 }),
+      key: (e) => { if (e.key === 'Escape') { e.preventDefault(); this.setState({ xp: false }); focusGrid(); } } };
+    const KR = G.kpiRow, H = val(KR, 6), B = bud(KR), V = H - B, good = V * ben(KR) > 0;
+    return {
+      headers, rows, d, xp, nc: String(NC + 1), nr: String(VIS.length + 1),
+      gridRef: (el) => { this.g = el; }, onKeyDown, onPaste, upAll: () => { if (s.drag) this.setState({ drag: false }); },
+      activeId: 'g-' + act.r + '-' + act.c,
+      edText: s.ed ? s.ed.text : '', onEd: (e) => this.setState({ ed: Object.assign({}, s.ed, { text: e.target.value }) }), onEdKey,
+      edFocus: (e) => { const t = e.target; const n = t.value.length; if (s.ed && s.ed.fresh) t.select(); else t.setSelectionRange(n, n); }, yes: true,
+      msg: s.msg, hasMsg: !!s.msg,
+      paste: s.paste, hasPaste: !!s.paste, pasteOk: s.paste ? s.paste.ok : [], pasteBad: s.paste ? s.paste.bad : [],
+      pasteHead: s.paste ? s.paste.ok.length + ' of ' + (s.paste.ok.length + s.paste.bad.length) + ' pasted cells can be applied' : '',
+      applyPaste: () => applyBatch(s.paste.ok.map((x) => ({ k: x.k, prev: x.prev, next: x.next })), { paste: null, msg: 'Pasted ' + s.paste.ok.length + ' cells.' }),
+      cancelPaste: () => this.setState({ paste: null, msg: 'Paste cancelled.' }),
+      tableCls: 'g' + (s.dense ? ' dense' : ''), panelOn: s.panel, togglePanel: () => this.setState({ panel: !s.panel }), panelText: s.panel ? 'Hide details' : 'Show details',
+      compareOn: s.compare, toggleCompare: () => this.setState({ compare: !s.compare }),
+      denseOn: s.dense, setDense: () => this.setState({ dense: true }), setComfy: () => this.setState({ dense: false }), comfyOn: !s.dense,
+      unitsOn: s.scale === 'units', kOn: s.scale === 'k', setUnits: () => this.setState({ scale: 'units' }), setK: () => this.setState({ scale: 'k' }),
+      expandAll: () => this.setState({ collapsed: {} }), collapseAll: () => this.setState({ collapsed: { pers: true, fac: true } }),
+      noEdits: nEdits === 0, noHist: !s.hist.length, noFut: !s.fut.length, undo, redo, submit,
+      statusText: nEdits ? nEdits + (nEdits === 1 ? ' change not submitted · totals are provisional' : ' changes not submitted · totals are provisional') : (s.receipt ? 'Submitted · receipt tx ' + s.receipt : 'Everything submitted'),
+      statusCls: nEdits ? 'gst pendt' : 'gst',
+      submitText: nEdits ? 'Submit ' + nEdits + (nEdits === 1 ? ' change' : ' changes') : 'Submit changes',
+      kH1: fmtN(H, KR), kBud: fmtN(B, KR), kVar: fmtN(Math.abs(V), KR), kPct: Math.abs(V / B * 100).toFixed(1) + '%', kWord: V > 0 ? 'above budget' : 'below budget', kFav: good ? '▲ favourable' : '▼ unfavourable', kFavCls: good ? 'favw' : 'unfw', kProv: nEdits ? ' (provisional)' : '', kNoun: G.kpiNoun,
+      gTitle: G.title, gCrumb: G.crumb, gSub: G.sub, gAria: G.aria, nRows: String(VIS.length), spLabel: 'Spread ' + M[AN] + ' to ' + M[5], spHelp: 'Total for the ' + (6 - AN) + ' forecast months', spPhase: 'Middle-heavy: ' + (6 - AN === 4 ? '20, 30, 30, 20%' : 'ends lighter'),
+      selStats: 'Sum ' + fmtN(sum) + ' · Count ' + cnt + ' · Average ' + (cnt ? fmtN(sum / cnt) : ''),
+      unitText: s.scale === 'k' ? G.unit + ' thousands' : G.unit,
+      unitSubmitted: s.unit === 'review', unitOpen: s.unit !== 'review',
+      sendReview: () => { if (nEdits) return this.setState({ msg: 'Submit your ' + nEdits + ' changes before sending the unit for review.' }); this.setState({ unit: 'review', msg: 'Sent for review. The Finance director approves it; you can\u2019t approve your own unit.' }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

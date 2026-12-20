@@ -1,0 +1,179 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb">07 AI · agents, what each may propose, and how often people accept it</p>
+<h1 class="h1">AI proposes.<br>People decide<span class="dot">.</span></h1>
+<p class="lede">The engine computes every number. An agent may only propose lines or write words around the engine's table; the database checks its evidence and citations, and nothing is booked until a person who is not the agent approves it.</p>
+</div>
+<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+<a class="btn" href="Approvals.dc.html">2 waiting in your Inbox</a>
+</div>
+</header>
+
+<section class="bar" aria-label="AI at a glance" style="padding:32px 48px 0">
+<div class="kpis" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--ink)">
+<div style="padding:14px 16px 0 0"><span class="lab" style="font-size:10px;display:block;margin-bottom:8px">Waiting on a person</span><span class="kpi">2</span></div>
+<div style="padding:14px 16px 0;border-left:1px solid var(--rule)"><span class="lab" style="font-size:10px;display:block;margin-bottom:8px">Accepted as proposed · 90 days</span><span class="kpi">58<span style="color:var(--mute);font-size:.5em"> / 67</span></span></div>
+<div style="padding:14px 16px 0;border-left:1px solid var(--rule)"><span class="lab" style="font-size:10px;display:block;margin-bottom:8px">Texts the database refused · 30 days</span><span class="kpi">4</span></div>
+<div style="padding:14px 16px 0;border-left:1px solid var(--rule)"><span class="lab" style="font-size:10px;display:block;margin-bottom:8px">Writer behind the text</span><span style="font-size:20px;font-weight:600;letter-spacing:-.02em;display:block;margin-top:6px">Template</span><span class="mono" style="font-size:12px;color:var(--ink2)">no language model connected yet</span></div>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="p-h">
+<div class="sec-h"><span class="lab">§ 01</span><h2 id="p-h">The path every AI output takes</h2></div>
+<ol class="steps" style="list-style:none;padding:0;margin:0">
+<li class="st done"><span class="lab">1 · agent</span>Proposes lines or text</li>
+<li class="st done"><span class="lab">2 · database</span>Checks model, prompt hash, cited cells</li>
+<li class="st done"><span class="lab">3 · database</span>Runs locks, combinations, materiality</li>
+<li class="st now"><span class="lab">4 · a person</span>Approves, modifies or rejects</li>
+<li class="st"><span class="lab">5 · ledger</span>Only accepted lines are booked</li>
+</ol>
+</section>
+
+<div class="bar" style="padding:40px 48px 0;display:flex;flex-wrap:wrap" role="group" aria-label="View">
+<sc-for list="{{views}}" as="v" hint-placeholder-count="5"><button class="chip" onClick="{{v.pick}}" aria-pressed="{{v.on}}">{{v.label}} <span class="c">{{v.n}}</span></button></sc-for>
+</div>
+
+<div class="wrap" style="padding:16px 48px 0">
+
+<sc-if value="{{showAgents}}" hint-placeholder-val="{{true}}">
+<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)">
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:640px">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">Capabilities sit on each agent's responsibility links, like access · select a row</caption>
+<thead><tr><th scope="col" style="width:22%">Agent</th><th scope="col" style="width:30%">May</th><th scope="col" class="num" style="width:12%">Waiting</th><th scope="col" class="num" style="width:12%">As is</th><th scope="col" class="num" style="width:12%">Changed</th><th scope="col" class="num" style="width:12%">Rejected</th></tr></thead>
+<tbody>
+<sc-for list="{{agents}}" as="a" hint-placeholder-count="4">
+<tr class="{{a.rowCls}}"><th scope="row"><button class="rowbtn" style="min-height:44px;font-weight:500" onClick="{{a.pick}}" aria-pressed="{{a.cur}}">{{a.name}}</button></th><td style="font-size:13.5px">{{a.may}}</td><td class="num">{{a.wait}}</td><td class="num">{{a.asis}}</td><td class="num">{{a.chg}}</td><td class="num">{{a.rej}}</td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<div class="sheet" style="padding:20px 22px 22px" aria-live="polite">
+<p class="lab" style="margin:0 0 6px;color:var(--mute)">agent · {{ag.ver}}</p>
+<h3 style="margin:0 0 14px;font-size:24px;letter-spacing:-.03em">{{ag.name}}</h3>
+<dl class="kv">
+<dt>Capabilities</dt><dd>{{ag.caps}}</dd>
+<dt>Over</dt><dd>{{ag.over}}</dd>
+<dt>Clearance</dt><dd>{{ag.clr}}</dd>
+<dt>Never</dt><dd>approve · activate · apply · roll · certify</dd>
+</dl>
+<p class="lab" style="margin:18px 0 8px;color:var(--mute)">Latest rejection or change · reason given</p>
+<p style="margin:0;font-size:14.5px;line-height:1.5">{{ag.last}}</p>
+<div style="display:flex;gap:12px;margin-top:18px;flex-wrap:wrap"><a class="btn2" href="Admin.dc.html">Change capabilities</a><a class="txt" href="Approvals.dc.html">Its proposals</a></div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{showBuilder}}" hint-placeholder-val="{{false}}">
+<div class="cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:420px">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">Essbase source · loaded by Data team, never by an agent</caption>
+<thead><tr><th scope="col" style="width:46%">File</th><th scope="col" style="width:54%">SHA-256</th></tr></thead>
+<tbody>
+<tr><th scope="row" class="mono" style="font-size:13px">outline.csv</th><td class="mono" style="font-size:13px">3b71…09cd</td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">outline_previous.csv</th><td class="mono" style="font-size:13px">e204…7a1b</td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">calc.csc</th><td class="mono" style="font-size:13px">91fa…c3e0</td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">export_lev0.txt</th><td class="mono" style="font-size:13px">5c8d…12f4</td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">retrieve_ratio.txt</th><td class="mono" style="font-size:13px">7e02…b8a9</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Fingerprint</th><td class="mono" style="font-size:13px">a90c…44e2</td></tr></tfoot>
+</table>
+<table class="t" style="min-width:420px;margin-top:10px">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">What the pack adds · the default model is never edited</caption>
+<tbody>
+<tr><th scope="row">Accounts reused from the default</th><td class="num">11</td></tr>
+<tr><th scope="row">New accounts, ESB_ prefix</th><td class="num">46</td></tr>
+<tr><th scope="row">Rules from member formulas and calc</th><td class="num">23</td></tr>
+<tr><th scope="row">Attribute and UDA links</th><td class="num">7</td></tr>
+<tr><th scope="row">Renames (lineage) · moves (dated links)</th><td class="num">1 · 1</td></tr>
+</tbody>
+</table>
+</div>
+<div class="sheet" style="padding:20px 22px 22px" aria-live="polite">
+<p class="lab" style="margin:0 0 6px;color:var(--mute)">extension pack · proposed by the Essbase builder</p>
+<h3 style="margin:0 0 12px;font-size:24px;letter-spacing:-.03em">Reconciled by the database</h3>
+<p style="margin:0 0 14px;font-size:14.5px;line-height:1.5">The database parses the stored source and recomputes every cell through the pack's links, weights and signs. It runs again at submission, approval and activation; a figure the builder writes down is never enough.</p>
+<dl class="kv">
+<dt>Exported cells equal to the cent</dt><dd>3,672 of 3,672</dd>
+<dt>Rule cells equal</dt><dd>184 of 184</dd>
+<dt>Unmapped export cells</dt><dd>0</dd>
+<dt>Differences</dt><dd>0</dd>
+</dl>
+<p class="lab" style="margin:16px 0 8px;color:var(--mute)">Still a person's judgement</p>
+<p style="margin:0;font-size:14px;line-height:1.5;color:var(--ink2)">Cash flow categories, entity currencies, ownership, and any member the source does not cover.</p>
+<div style="display:flex;gap:12px;margin-top:18px;flex-wrap:wrap;align-items:center">
+<sc-if value="{{packWaiting}}" hint-placeholder-val="{{true}}"><button class="btn" data-write onClick="{{approvePack}}">Approve the pack</button><button class="btn2" data-write onClick="{{rejectPack}}">Reject with reason</button></sc-if>
+<sc-if value="{{packDone}}" hint-placeholder-val="{{false}}"><span class="{{packCls}}">{{packState}}</span><span style="font-size:14px;color:var(--ink2)">{{packNext}}</span></sc-if>
+<a class="txt" href="Apps.dc.html">Sandbox application</a>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{showJournals}}" hint-placeholder-val="{{false}}">
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:760px">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">Consolidation journals drafted from the engine · March 2027 · an agent never posts or approves them</caption>
+<thead><tr><th scope="col" style="width:30%">Kind</th><th scope="col" class="num" style="width:12%">Lines</th><th scope="col" class="num" style="width:18%">USD</th><th scope="col" style="width:20%">Checks</th><th scope="col" style="width:20%">State</th></tr></thead>
+<tbody>
+<tr><th scope="row">Intercompany eliminations</th><td class="num">84</td><td class="num">−3,060,000</td><td><span class="tag ok">5 of 5</span></td><td><span class="tag bad">Stale · redraft</span></td></tr>
+<tr><th scope="row">Translation and CTA</th><td class="num">41</td><td class="num">+218,400</td><td><span class="tag ok">5 of 5</span></td><td><span class="tag bad">Stale · redraft</span></td></tr>
+<tr><th scope="row">Non-controlling interest</th><td class="num">12</td><td class="num">−402,700</td><td><span class="tag ok">5 of 5</span></td><td><span class="tag">Draft</span></td></tr>
+<tr><th scope="row">Cash flow adjustments</th><td class="num">36</td><td class="num">0</td><td><span class="tag ok">5 of 5</span></td><td><span class="tag">Draft</span></td></tr>
+</tbody>
+</table>
+<div class="note" style="margin:8px 0 14px"><span class="tag bad">Stale</span><span>Two drafts were cut at commit 48,201; the trial balance has changed since, so the database refuses their approval. Drafting again takes about a second.</span></div>
+</div>
+</sc-if>
+
+<sc-if value="{{showGoal}}" hint-placeholder-val="{{false}}">
+<div class="cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+<div class="sheet" style="padding:20px 22px 22px">
+<p class="lab" style="margin:0 0 6px;color:var(--mute)">goal seek · one driver, through the same calculation · runs in the engine today, not yet through the gateway</p>
+<h3 style="margin:0 0 14px;font-size:24px;letter-spacing:-.03em">June cash at 2.0m</h3>
+<dl class="kv">
+<dt>Target cell</dt><dd>CF_Net · Group · Jun 2027</dd>
+<dt>Goal</dt><dd>2,000,000</dd>
+<dt>Driver</dt><dd>Price_Per_Unit · Edge Router · Q2</dd>
+<dt>Solved</dt><dd>125.00 in 4 steps</dd>
+<dt>Reaches</dt><dd>2,000,180</dd>
+</dl>
+<p style="margin:14px 0 0;font-size:14px;line-height:1.5;color:var(--ink2)">The result is a simulation until a person approves it as a proposal: it moves Revenue, then Cash receipts through rev_to_cash.</p>
+<div style="margin-top:16px"><a class="btn2" href="Approvals.dc.html">Open the proposal</a></div>
+</div>
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">Steps the solver took</caption>
+<thead><tr><th scope="col">Step</th><th scope="col" class="num">Price</th><th scope="col" class="num">June cash</th></tr></thead>
+<tbody>
+<tr><th scope="row">Start</th><td class="num">118.00</td><td class="num">1,612,400</td></tr>
+<tr><th scope="row">1</th><td class="num">122.40</td><td class="num">1,856,020</td></tr>
+<tr><th scope="row">2</th><td class="num">124.70</td><td class="num">1,983,700</td></tr>
+<tr><th scope="row">3</th><td class="num">124.99</td><td class="num">1,999,620</td></tr>
+<tr><th scope="row">4</th><td class="num">125.00</td><td class="num">2,000,180</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{showText}}" hint-placeholder-val="{{false}}">
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:760px">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">Explanations the database checked · it refuses text that does not match the engine's table</caption>
+<thead><tr><th scope="col" style="width:30%">About</th><th scope="col" style="width:22%">For</th><th scope="col" style="width:22%">Result</th><th scope="col" style="width:26%">Open</th></tr></thead>
+<tbody>
+<tr><th scope="row">Travel, April, +7,400</th><td>Platform Engineering</td><td><span class="tag ok">Passed</span></td><td><a href="Variance.dc.html">Read it in Explain</a></td></tr>
+<tr><th scope="row">Group revenue, Feb to Mar</th><td>Group reporting</td><td><span class="tag ok">Passed</span></td><td><a href="Variance.dc.html">Read it in Explain</a></td></tr>
+<tr><th scope="row">Europe opex, March</th><td>Europe controller</td><td><span class="tag bad">Refused · not_cleared</span></td><td style="font-size:13.5px">Named a pay line above the reader's clearance</td></tr>
+<tr><th scope="row">US revenue, March</th><td>Group reporting</td><td><span class="tag bad">Refused · figure_mismatch</span></td><td style="font-size:13.5px">Cited 1.37m where line L4 is 1.36m</td></tr>
+<tr><th scope="row">Capex, Q1</th><td>Finance director</td><td><span class="tag bad">Refused · material_step_not_cited</span></td><td style="font-size:13.5px">Left out the rate step, 31% of the change</td></tr>
+</tbody>
+</table>
+</div>
+</sc-if>
+
+</div>
+<div class="foot" style="height:64px"></div>

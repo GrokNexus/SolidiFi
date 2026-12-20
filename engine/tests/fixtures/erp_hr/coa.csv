@@ -1,0 +1,38 @@
+# SYNTHETIC test file: every company, person, name and number in it is made up
+account,description,type,summary,parent,intercompany
+9000,Trial balance,,Y,,N
+9100,Total assets,A,Y,9000,N
+9200,Total liabilities,L,Y,9000,N
+9300,Total equity,O,Y,9000,N
+9400,Total revenue,R,Y,9000,N
+9500,Total expenses,E,Y,9000,N
+9510,Personnel costs,E,Y,9500,N
+9520,Other operating costs,E,Y,9500,N
+9530,Finance and tax,E,Y,9500,N
+1000,Cash at bank,A,N,9100,N
+1010,Petty cash,A,N,9100,N
+1100,Trade debtors,A,N,9100,N
+1150,Intercompany receivable,A,N,9100,Y
+1200,Stock,A,N,9100,N
+1500,Plant and machinery,A,N,9100,N
+1550,Accumulated depreciation plant,A,N,9100,N
+1600,Investment in subsidiaries,A,N,9100,Y
+2000,Trade creditors,L,N,9200,N
+2050,Intercompany payable,L,N,9200,Y
+2100,Accrued wages and salaries,L,N,9200,N
+2500,Bank loan,L,N,9200,N
+3000,Share capital,O,N,9300,N
+3100,Retained earnings,O,N,9300,N
+4000,Product sales,R,N,9400,N
+4100,Service fees,R,N,9400,N
+4500,Intercompany management fees,R,N,9400,Y
+5000,Cost of goods sold,E,N,9520,N
+6000,Wages and salaries,E,N,9510,N
+6010,Employer taxes and benefits,E,N,9510,N
+6100,Office rent,E,N,9520,N
+6200,Travel and subsistence,E,N,9520,N
+6300,Depreciation charge,E,N,9520,N
+6500,Intercompany management charges,E,N,9520,Y
+6990,Sundry,E,N,9520,N
+7000,Bank interest,E,N,9530,N
+8000,Corporation tax,E,N,9530,N

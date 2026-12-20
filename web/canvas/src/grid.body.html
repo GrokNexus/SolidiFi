@@ -1,0 +1,131 @@
+<header class="hd" style="gap:12px 28px">
+<div style="min-width:0">
+<p class="lab crumb">{{gCrumb}}</p>
+<h1 class="h1">{{gTitle}}</h1>
+<p style="margin:4px 0 0;font-size:13.5px;color:var(--ink2)">{{gSub}} · {{unitText}} · <span class="iflive">live, tx 48,217</span><span class="ifpast">as of 2 Apr 09:14, read-only</span></p>
+</div>
+<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+<span class="{{statusCls}}" role="status">{{statusText}}</span>
+<button class="txt" data-write onClick="{{undo}}" disabled="{{noHist}}" title="Ctrl+Z">Undo</button>
+<button class="txt" data-write onClick="{{redo}}" disabled="{{noFut}}" title="Ctrl+Y">Redo</button>
+<button class="btn" data-write onClick="{{submit}}" disabled="{{noEdits}}" title="Ctrl+Enter">{{submitText}}</button>
+</div>
+</header>
+
+<div class="bar" style="padding:12px 48px 0;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:13.5px">
+<span>{{kNoun}} <b class="mono">{{kH1}}</b>{{kProv}}</span><span style="color:var(--mute)">·</span>
+<span>Budget <b class="mono">{{kBud}}</b></span><span style="color:var(--mute)">·</span>
+<span><b class="mono">{{kVar}}</b> {{kWord}} ({{kPct}}) <span class="{{kFavCls}}">{{kFav}}</span></span>
+<span style="margin-left:auto;display:flex;align-items:center;gap:10px">
+<sc-if value="{{unitOpen}}" hint-placeholder-val="{{true}}"><span style="color:var(--ink2)">Planning unit: in progress</span><button class="btn2" data-write onClick="{{sendReview}}" style="min-height:34px">Send for review</button></sc-if>
+<sc-if value="{{unitSubmitted}}" hint-placeholder-val="{{false}}"><span class="tag pend">Waiting for the Finance director</span></sc-if>
+</span>
+</div>
+
+<div class="bar" style="padding:10px 48px 0;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center">
+<div role="group" aria-label="Compare" style="display:flex"><button class="chip" onClick="{{toggleCompare}}" aria-pressed="{{compareOn}}">Compare to budget</button></div>
+<div role="group" aria-label="Rows" style="display:flex"><button class="chip" onClick="{{expandAll}}">Expand all</button><button class="chip" onClick="{{collapseAll}}">Collapse all</button></div>
+<div role="group" aria-label="Density" style="display:flex"><button class="chip" onClick="{{setDense}}" aria-pressed="{{denseOn}}">Compact</button><button class="chip" onClick="{{setComfy}}" aria-pressed="{{comfyOn}}">Comfortable</button></div>
+<div role="group" aria-label="Scale" style="display:flex"><button class="chip" onClick="{{setUnits}}" aria-pressed="{{unitsOn}}">Units</button><button class="chip" onClick="{{setK}}" aria-pressed="{{kOn}}">Thousands</button></div>
+<button class="chip" onClick="{{togglePanel}}">{{panelText}}</button>
+<details class="pop" style="margin-left:auto"><summary class="chip">Keyboard</summary><div class="popb" style="left:auto;right:0;min-width:360px;font-size:13px;line-height:1.9">
+<b>Move</b> arrows · Ctrl+arrows to the edge · Home, End · Page up, Page down<br>
+<b>Select</b> Shift+arrows or drag · Ctrl+A all<br>
+<b>Edit</b> type a number, or Enter / F2 · Enter keeps it and moves down · Tab moves right · Esc cancels<br>
+<b>Copy and paste</b> Ctrl+C · Ctrl+V pastes a range from Excel, with a preview first<br>
+<b>Fill</b> Ctrl+D fills the top row of the selection down<br>
+<b>Undo</b> Ctrl+Z · Redo Ctrl+Y · <b>Submit</b> Ctrl+Enter<br>
+<b>Rows</b> + and − expand and collapse a group · <b>i</b> shows or hides details · <b>x</b> explains the cell
+</div></details>
+</div>
+
+<sc-if value="{{hasPaste}}" hint-placeholder-val="{{false}}">
+<div class="bar" style="padding:10px 48px 0"><div class="pastep" role="dialog" aria-label="Paste preview">
+<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><b>{{pasteHead}}</b><span style="margin-left:auto"></span><button class="btn" data-write onClick="{{applyPaste}}">Apply</button><button class="txt" onClick="{{cancelPaste}}">Cancel</button></div>
+<ul style="margin:8px 0 0;padding:0 0 0 18px;font-size:13px;line-height:1.7">
+<sc-for list="{{pasteOk}}" as="p" hint-placeholder-count="2"><li>{{p.where}}: {{p.text}}</li></sc-for>
+<sc-for list="{{pasteBad}}" as="b" hint-placeholder-count="1"><li style="color:var(--red)">Refused · {{b.where}}: {{b.why}}</li></sc-for>
+</ul></div></div>
+</sc-if>
+
+<div class="wrap" style="display:flex;gap:16px;padding:12px 48px 32px;align-items:flex-start">
+<div class="gwrap" style="flex:1 1 auto;min-width:0">
+<table class="{{tableCls}}" role="grid" aria-label="{{gAria}}" aria-rowcount="{{nr}}" aria-colcount="{{nc}}" aria-multiselectable="true" tabIndex="0" ref="{{gridRef}}" aria-activedescendant="{{activeId}}" onKeyDown="{{onKeyDown}}" onPaste="{{onPaste}}" onMouseUp="{{upAll}}" onMouseLeave="{{upAll}}">
+<thead><tr role="row"><th scope="col" role="columnheader" class="h hl">Account</th>
+<sc-for list="{{headers}}" as="h" hint-placeholder-count="10"><th scope="col" role="columnheader" class="{{h.cls}}"><span class="ht">{{h.t}}</span><span class="hs">{{h.sub}}</span></th></sc-for>
+</tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="row" hint-placeholder-count="9">
+<tr role="row" aria-level="{{row.level}}" aria-expanded="{{row.expanded}}">
+<th scope="row" role="rowheader" class="{{row.headCls}}"><span class="ghi">
+<sc-if value="{{row.hasKids}}" hint-placeholder-val="{{true}}"><button class="chev" tabIndex="-1" onClick="{{row.toggle}}" aria-label="{{row.toggleLabel}}">{{row.chevron}}</button></sc-if>
+<sc-if value="{{row.leaf}}" hint-placeholder-val="{{false}}"><span style="width:22px;flex:none"></span></sc-if>
+<span>{{row.label}}</span>
+<sc-if value="{{row.hasSrc}}" hint-placeholder-val="{{false}}"><span class="srcb">from {{row.src}}</span></sc-if>
+</span></th>
+<sc-for list="{{row.cells}}" as="cell" hint-placeholder-count="10"><td role="gridcell" id="{{cell.id}}" class="{{cell.cls}}" aria-selected="{{cell.sel}}" aria-readonly="{{cell.ro}}" onMouseDown="{{cell.down}}" onMouseEnter="{{cell.enter}}" onDoubleClick="{{cell.dbl}}">
+<sc-if value="{{cell.notEditing}}" hint-placeholder-val="{{true}}"><span class="cv">{{cell.text}}</span><span class="mk">{{cell.mark}}</span></sc-if>
+<sc-if value="{{cell.editing}}" hint-placeholder-val="{{false}}"><input class="cin" aria-label="New amount" inputMode="decimal" autoFocus="{{yes}}" value="{{edText}}" onChange="{{onEd}}" onKeyDown="{{onEdKey}}" onFocus="{{edFocus}}"></sc-if>
+<sc-if value="{{cell.pend}}" hint-placeholder-val="{{false}}"><span class="pd" aria-hidden="true"></span></sc-if>
+<sc-if value="{{cell.note}}" hint-placeholder-val="{{false}}"><span class="cm" aria-hidden="true"></span></sc-if>
+<span class="sr">{{cell.desc}}</span>
+</td></sc-for>
+</tr>
+</sc-for>
+</tbody>
+</table>
+<div class="gfoot"><span>Rows 1–{{nRows}} of {{nRows}} · {{unitText}} · <span class="iflive">Live, tx 48,217</span><span class="ifpast">As of 2 Apr 09:14</span></span><span role="status" class="gmsg">{{msg}}</span><span style="margin-left:auto" class="mono">{{selStats}}</span></div>
+<div class="glegend"><span><i class="sw edit"></i>You can edit</span><span><i class="sw der"></i>Calculated or from another plan</span><span><i class="sw lock"></i>Actual, locked</span><span><i class="sw pend"></i>Your change, not submitted</span><span><i class="sw cmt"></i>Comment</span><span>▲ favourable · ▼ unfavourable</span><span><i>Italic</i> total includes unsubmitted changes</span><a href="Main.dc.html">All cell states</a></div>
+</div>
+
+<sc-if value="{{panelOn}}" hint-placeholder-val="{{true}}">
+<aside aria-label="Cell details" class="insp">
+<div style="padding:14px 16px;border-bottom:1px solid var(--rule)">
+<div class="lab">{{d.title}}</div>
+<div class="mono" style="font-size:24px;font-weight:500;margin:4px 0 6px">{{d.value}}</div>
+<span class="tag">{{d.badge}}</span>
+</div>
+<dl class="kv" style="padding:4px 16px 8px;font-size:13px"><sc-for list="{{d.lines}}" as="ln" hint-placeholder-count="3"><dt>{{ln.k}}</dt><dd>{{ln.v}}</dd></sc-for></dl>
+<sc-if value="{{d.hasNote}}" hint-placeholder-val="{{false}}"><div style="margin:0 16px 12px;padding:10px 12px;border:1px solid var(--rule2);font-size:13.5px;line-height:1.5"><div class="lab" style="margin-bottom:4px">Comment · Engineering finance</div>{{d.note}}</div></sc-if>
+<sc-if value="{{d.canSpread}}" hint-placeholder-val="{{false}}">
+<div style="margin:0 16px 12px;padding:12px;border:1px solid var(--ink);display:flex;flex-direction:column;gap:8px">
+<b style="font-size:13.5px">{{spLabel}}</b>
+<label class="lab" for="sp-t">{{spHelp}}</label>
+<input id="sp-t" class="mono" inputMode="decimal" value="{{d.spTotal}}" onChange="{{d.onSpTotal}}" style="min-height:36px;border:1px solid var(--rule2);padding:0 8px;font-size:14px">
+<label class="lab" for="sp-p">Profile</label>
+<select id="sp-p" onChange="{{d.onSpProf}}" style="min-height:36px;border:1px solid var(--rule2);font:inherit;font-size:13.5px"><option value="even">Even</option><option value="phase">{{spPhase}}</option></select>
+<button class="btn" data-write onClick="{{d.doSpread}}">Spread</button>
+<span style="font-size:12px;color:var(--mute)">Split by largest remainder, so the months add up to the total exactly.</span>
+</div>
+</sc-if>
+<div style="margin-top:auto;padding:10px 12px;border-top:1px solid var(--rule);display:flex;gap:4px;flex-wrap:wrap">
+<button class="txt" onClick="{{xp.open}}" title="x">Explain</button><button class="txt" data-write>Comment</button><button class="txt">History</button>
+</div>
+</aside>
+</sc-if>
+</div>
+
+<sc-if value="{{xp.on}}" hint-placeholder-val="{{false}}">
+<div class="xpw" onClick="{{xp.close}}"></div>
+<aside class="xpd" role="dialog" aria-label="Explain this number" onKeyDown="{{xp.key}}">
+<div style="display:flex;align-items:flex-start;gap:12px;padding:16px 18px;border-bottom:1px solid var(--rule)">
+<div style="min-width:0"><div class="lab">Explain · {{xp.title}}</div><div class="mono" style="font-size:24px;font-weight:500;margin-top:2px">{{xp.value}}</div></div>
+<button class="txt" style="margin-left:auto" onClick="{{xp.close}}" autoFocus="{{yes}}">Close</button>
+</div>
+<nav aria-label="Steps" style="display:flex;flex-wrap:wrap;gap:0;padding:12px 18px 0"><sc-for list="{{xp.steps}}" as="st" hint-placeholder-count="5"><button class="{{st.cls}}" onClick="{{st.pick}}"><span class="mono">{{st.n}}</span> {{st.t}}</button></sc-for></nav>
+<div style="padding:14px 18px;display:flex;flex-direction:column;gap:14px;overflow:auto">
+<sc-if value="{{xp.isCalc}}" hint-placeholder-val="{{false}}"><p style="margin:0;font-size:14.5px;line-height:1.5">Calculated on read: {{xp.calcText}}. Pick a cell it reads in the grid to follow it further.</p></sc-if>
+<sc-if value="{{xp.isRcv}}" hint-placeholder-val="{{false}}"><p style="margin:0;font-size:14.5px;line-height:1.5">{{xp.rcvText}}</p></sc-if>
+<sc-if value="{{xp.hasClaims}}" hint-placeholder-val="{{true}}">
+<table class="t"><caption class="lab" style="text-align:left;padding:0 0 6px">Claims behind the cell</caption>
+<thead><tr><th scope="col">Posted by</th><th scope="col">When</th><th scope="col">Kind</th><th scope="col" class="num">Amount</th></tr></thead>
+<tbody><sc-for list="{{xp.claims}}" as="cl" hint-placeholder-count="2"><tr><th scope="row" style="font-weight:400">{{cl.who}}</th><td>{{cl.when}}</td><td>{{cl.kind}}</td><td class="num">{{cl.amt}}</td></tr></sc-for>
+<sc-if value="{{xp.hasHidden}}" hint-placeholder-val="{{false}}"><tr><th scope="row" style="font-weight:400;color:var(--ink2)">{{xp.hidden}}</th><td></td><td>No drill</td><td class="num">{{xp.hidAmt}}</td></tr></sc-if>
+</tbody><tfoot><tr><th scope="row">Cell</th><td></td><td></td><td class="num">{{xp.total}}</td></tr></tfoot></table>
+</sc-if>
+<sc-if value="{{xp.showReq}}" hint-placeholder-val="{{false}}"><dl class="kv"><dt>Arrived by</dt><dd>{{xp.reqId}}</dd><dt>Staging</dt><dd>received, parsed, mapped, totals matched, posted</dd></dl></sc-if>
+<sc-if value="{{xp.showFile}}" hint-placeholder-val="{{false}}"><dl class="kv"><dt>Source file</dt><dd>{{xp.file}}</dd><dt>Row hash</dt><dd>sha256 9a1c…e04f</dd></dl></sc-if>
+<a class="txt" href="Variance.dc.html">Open the full explanation with the variance story</a>
+</div>
+</aside>
+</sc-if>

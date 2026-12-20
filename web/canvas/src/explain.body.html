@@ -1,0 +1,85 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb"><a href="Grid.dc.html">Operating expenses</a> · Travel and entertainment · Apr 2027 · Explain</p>
+<h1 class="h1">Where 7,400<br>comes from<span class="dot">.</span></h1>
+<p class="lede">Every number opens to the claims behind it, then to the load, the source rows and the file. This one is three claims and one line you aren&rsquo;t cleared to see in detail.</p>
+</div>
+<a class="btn2" href="Grid.dc.html">Back to the plan</a>
+</header>
+
+<section class="sec" aria-labelledby="ex1">
+<div class="sec-h"><span class="lab">§ 01</span><h2 id="ex1">The path to the source.</h2></div>
+<div class="steps" role="group" aria-label="Lineage">
+<sc-for list="{{steps}}" as="sp" hint-placeholder-count="5"><button class="{{sp.cls}}" onClick="{{sp.pick}}" aria-pressed="{{sp.on}}"><span class="lab">{{sp.n}}</span><span style="font-size:15px;font-weight:500">{{sp.t}}</span><span class="mono" style="font-size:11.5px;opacity:.8">{{sp.s}}</span></button></sc-for>
+</div>
+<div class="sheet" style="margin-top:-1px;padding:22px 24px">
+<p class="lab" style="margin:0 0 12px">{{panelTitle}}</p>
+
+<sc-if value="{{showClaims}}" hint-placeholder-val="{{true}}">
+<div class="tscroll"><table class="t" style="min-width:760px">
+<thead><tr><th scope="col" style="width:12%">Claim</th><th scope="col" style="width:12%">Source</th><th scope="col" style="width:14%">Origin</th><th scope="col" style="width:18%">Who</th><th scope="col" style="width:16%">When</th><th scope="col" style="width:14%">Request</th><th scope="col" class="num" style="width:14%">Amount</th></tr></thead>
+<tbody>
+<tr><th scope="row" class="mono" style="font-size:13px">c-88120</th><td><span class="tag">Input</span></td><td>Ledger</td><td>Engineering finance</td><td class="mono" style="font-size:13px">12 Mar 14:02</td><td class="mono" style="font-size:13px">r-5a1e</td><td class="num">6,200</td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">c-90455</th><td><span class="tag">Spread</span></td><td>Ledger</td><td>You</td><td class="mono" style="font-size:13px">5 Apr 09:40</td><td class="mono" style="font-size:13px">r-77c0</td><td class="num">900</td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">c-90501</th><td><span class="tag">Driver</span></td><td>Contract</td><td>Workforce plan</td><td class="mono" style="font-size:13px">5 Apr 09:41</td><td class="mono" style="font-size:13px">tx 48,210</td><td class="num">180</td></tr>
+<tr><th scope="row" style="font-weight:400;color:var(--ink2)">Detail you&rsquo;re not cleared for</th><td><span class="tag">Hidden</span></td><td style="color:var(--mute)">—</td><td style="color:var(--mute)">—</td><td style="color:var(--mute)">—</td><td style="color:var(--mute)">—</td><td class="num">120</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Cell total</th><td><br></td><td><br></td><td><br></td><td><br></td><td><br></td><td class="num">7,400</td></tr></tfoot>
+</table></div>
+<p style="font-size:13px;color:var(--ink2);margin:12px 0 0">The visible lines plus the hidden one add up to the cell. The hidden line has no drill.</p>
+</sc-if>
+
+<sc-if value="{{showLoad}}" hint-placeholder-val="{{false}}">
+<dl class="kv" style="max-width:620px">
+<dt>Request</dt><dd>r-5a1e · submit_form</dd><dt>Commit</dt><dd>tx 47,902 · sealed</dd><dt>Grid</dt><dd>opex_input v3</dd><dt>Receipt body hash</dt><dd>sha256 0b7e…44d9</dd>
+</dl>
+</sc-if>
+
+<sc-if value="{{showStaging}}" hint-placeholder-val="{{false}}">
+<div class="tscroll"><table class="t" style="min-width:640px">
+<thead><tr><th scope="col" style="width:16%">Step</th><th scope="col" style="width:44%">What happened</th><th scope="col" class="num" style="width:20%">Rows</th><th scope="col" class="num" style="width:20%">Amount</th></tr></thead>
+<tbody>
+<tr><th scope="row">Parsed</th><td>Planning upload, sheet Opex, row 41</td><td class="num">1</td><td class="num">6,200</td></tr>
+<tr><th scope="row">Mapped</th><td>T&amp;E → Travel_Expense, CC 410 → CC-410</td><td class="num">1</td><td class="num">6,200</td></tr>
+<tr><th scope="row">Checked</th><td>Combination CC-410 with US Parent Inc allowed</td><td class="num">1</td><td class="num">6,200</td></tr>
+</tbody>
+</table></div>
+</sc-if>
+
+<sc-if value="{{showFile}}" hint-placeholder-val="{{false}}">
+<pre class="code"><span class="ln">40</span>CostCentre,Account,Month,Amount
+<span class="ln">41</span>410,T&amp;E,2027-04,6200.00
+<span class="ln">42</span>410,Software,2027-04,3100.00</pre>
+<dl class="kv" style="max-width:620px;margin-top:12px">
+<dt>File</dt><dd>opex_plan_apr.csv</dd><dt>Uploaded</dt><dd>12 Mar 13:58 · Engineering finance</dd><dt>File hash</dt><dd>sha256 c61f…09ab</dd>
+</dl>
+</sc-if>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="ex2">
+<div class="sec-h"><span class="lab">§ 02</span><h2 id="ex2">Why travel is over budget.</h2><span class="tag">Variance agent · narrative check passed</span></div>
+<div class="cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+<div class="card" style="font-size:18px;line-height:1.6;letter-spacing:-.01em">
+Travel is 4,800 over budget for the half year. Most of it is two extra customer visits in April that the budget did not plan for
+<button class="tag" onClick="{{cite.L3}}" aria-pressed="{{on.L3}}" style="cursor:pointer;font-size:11px;{{st.L3}}">[L3]</button>.
+Onboarding trips for the two May hires add 1,200
+<button class="tag" onClick="{{cite.vol}}" aria-pressed="{{on.vol}}" style="cursor:pointer;font-size:11px;{{st.vol}}">[volume]</button>,
+and each trip costs a little more than budgeted
+<button class="tag" onClick="{{cite.T}}" aria-pressed="{{on.T}}" style="cursor:pointer;font-size:11px;{{st.T}}">[T]</button>.
+<span style="display:block;margin-top:14px;font-size:14.5px;color:var(--ink2)">Path: <a href="MasterData.dc.html" class="mono" style="font-size:13px">{Travel → CC-410 → Platform Engineering}</a></span>
+</div>
+<div class="tscroll"><table class="t">
+<caption class="lab" style="text-align:left;padding:0 0 8px;color:var(--mute)">Attribution · forecast H1 against budget H1</caption>
+<thead><tr><th scope="col" style="width:16%">Ref</th><th scope="col" style="width:54%">Driver</th><th scope="col" class="num" style="width:30%">Effect</th></tr></thead>
+<tbody>
+<tr><th scope="row" class="mono"  style="font-size:13px;{{row.L3}}">L3</th><td style="{{row.L3}}">Two customer visits in April, not in the budget</td><td class="num" style="{{row.L3}}">−3,100</td></tr>
+<tr><th scope="row" class="mono"  style="font-size:13px;{{row.vol}}">volume</th><td style="{{row.vol}}">Onboarding travel, 2 hires</td><td class="num" style="{{row.vol}}">−1,200</td></tr>
+<tr><th scope="row" class="mono"  style="font-size:13px;{{row.T}}">T</th><td style="{{row.T}}">Rate per trip above budget</td><td class="num" style="{{row.T}}">−500</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td>▼ Unfavourable: a cost above budget</td><td class="num" style="color:var(--red)">−4,800</td></tr></tfoot>
+</table></div>
+</div>
+</section>
+<div class="foot" style="height:56px"></div>

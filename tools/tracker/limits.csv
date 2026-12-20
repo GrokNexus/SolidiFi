@@ -1,0 +1,77 @@
+num,limit,area,state
+1,Pre-control corrections,Consolidation & close,Open
+2,Dividends under indirect ownership,Consolidation & close,Open
+3,Two consolidation engines merged into one,Consolidation & close,Closed
+4,Ring check took 82 to 110 s at 50k cost centres,Core ledger & master data,Closed
+5,Preview fingerprint scans claims,Core ledger & master data,Open
+6,Operator diff is conservative,Consolidation & close,Open
+7,"Record kinds drafted, written and read by the engine",Consolidation & close,Closed
+8,Plan grain heuristic,Planning & contracts,Open
+9,Graph database (Neo4j or AGE) not benchmarked,Core ledger & master data,Waits on you
+10,The flow-split read takes 15 to 19 s at 3.7M claims,Consolidation & close,Being fixed
+11,50k scale rerun on v3,Core ledger & master data,Closed
+12,"No accountant has reviewed the records, the dividend check or the cash flow",Consolidation & close,Waits on you
+13,Engine SQL assumed the app role existed,Core ledger & master data,Closed
+14,Five silent engine defects found by tests,Consolidation & close,Closed
+15,A bulk load needs ANALYZE,Core ledger & master data,Open
+16,t06 rerun on the final engine,Testing & quality,Closed
+17,AI layer gaps: no language model wired in,AI,Open
+18,PostgreSQL's JIT compiler is on by default and can cost more than the query,Core ledger & master data,Open
+19,AI guard checks the owner only; clearance changes not approval-controlled,AI,Open
+20,Scoped checks depend on definition_ref,Core ledger & master data,Open
+21,"'Claims' and 'plans' in a preview are shown, never judged",Core ledger & master data,Open
+22,Company packs' own narrowings are verified only where a test changes that type,Core ledger & master data,Open
+23,Apple-like's demand and supply plans are placeholders,Planning & contracts,Open
+24,Entity merge inside consolidation,Consolidation & close,Closed
+25,The default's close calendar and controls are a starting point I wrote,Consolidation & close,Open
+26,Plan grain for any pair of dimensions,Planning & contracts,Closed
+27,"Entity events, proportionate and GAAP views run on the platform engine path only",Consolidation & close,Open
+28,Generated data moves between runs,Core ledger & master data,Open
+29,Pillar Two is the core computation only,Consolidation & close,Open
+30,Hyperinflation limits,Consolidation & close,Open
+31,Functional currency change limits,Consolidation & close,Open
+32,"Vendor packs: no outside signature, no rollback",Core ledger & master data,Open
+33,Intercompany disputes: no notification or escalation,Consolidation & close,Open
+34,ESG is emissions only,Consolidation & close,Open
+35,ERP and HR onboarding is tested on my synthetic files only,Data integration,Open
+36,Some definitions that name an account read that account only,Core ledger & master data,Open
+37,Carve-out financial statements are not built,Consolidation & close,Open
+38,The ledger API covers numeric writes and reads only,Security & API,Open
+39,Some SQL functions still round half away from zero,Core ledger & master data,Open
+40,"Coordinate registry, per-cell grants and slice rules left out on purpose",Core ledger & master data,Open
+41,The period fence asks something of every writer,Core ledger & master data,Open
+42,A hidden-detail row is at the trial balance grain,Core ledger & master data,Open
+43,Lines are still resolved one at a time,Data integration,Open
+44,Access exceptions narrow the entity scope only,Security & API,Open
+45,Agent evidence is what the agent says it used,AI,Open
+46,Proposal checks are four kinds,AI,Open
+47,Capabilities are by entity subtree,AI,Open
+48,"Plan rules are derived, so a link type's meaning decides",Planning & contracts,Open
+49,A what-if is checked against the main line's links,Planning & contracts,Open
+50,Paths are chained only through booked dimensions left blank and through an equivalence,Planning & contracts,Open
+51,Granularity choices,Planning & contracts,Open
+52,ledger.valid_members tests every member of the dimension,Planning & contracts,Open
+53,"The database checks what stops a contract, not its amounts",Planning & contracts,Open
+54,Calculation on read for the plan is Python,Planning & contracts,Open
+55,The rule language is small on purpose,Planning & contracts,Open
+56,Actual months reach the plan models by account,Planning & contracts,Open
+57,The rolling forecast seeds by carrying forward,Planning & contracts,Open
+58,Goal seeking solves one driver cell for one target cell,Planning & contracts,Open
+59,Staging posts line by line,Data integration,Open
+60,"Promotion moves definitions, not link types, trees or master data",Publication & deployment,Open
+61,Certified publication writes text rows; Parquet needs pyarrow,Publication & deployment,Waits on you
+62,Grids have one column dimension and no hierarchy expansion,UI & grids,Open
+63,Headcount added into money totals; schema build raced itself,Testing & quality,Closed
+64,A bulk master-data load can stall on stale statistics,Core ledger & master data,Open
+65,Three tests failed at 05:43 and were reported as passing,Testing & quality,Closed
+66,The read is not cached,Testing & quality,Open
+67,The currency rule at a read checks the read's own scenario,Testing & quality,Open
+68,A token used in a transaction that rolls back can be used again,Security & API,Open
+69,A whole-group grid still takes seconds,UI & grids,Open
+70,The change feed wakes every listener of the cluster,Security & API,Open
+71,A spread over a dimension runs one month at a time,UI & grids,Open
+72,"Text, date and list cells have no workspace, proposal or approval path yet",UI & grids,Open
+73,Balance sheet lines have no direction unless a grid states one,UI & grids,Waits on you
+74,The due date is not yet readable through the ledger API,UI & grids,Open
+75,A grid's variance rows are judged per row,UI & grids,Open
+76,Decisions 92 to 94 are untested,Testing & quality,Waits on you

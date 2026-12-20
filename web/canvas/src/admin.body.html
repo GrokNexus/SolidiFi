@@ -1,0 +1,44 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb">11 Admin · Meridian Group tenant</p>
+<h1 class="h1">Admin<span class="dot">.</span></h1>
+<p class="lede">Who can see and change what comes from responsibility links, the same graph as the structure. Changes move dev → test → prod with a diff and an approval.</p>
+</div>
+</header>
+
+<section class="sec" aria-labelledby="ad1" style="padding-top:34px">
+<div class="sec-h"><span class="lab">§ 01</span><h2 id="ad1">Access.</h2><span class="tag">Security is a graph</span></div>
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:820px">
+<thead><tr><th scope="col" style="width:20%">Person or agent</th><th scope="col" style="width:20%">Answers for</th><th scope="col" style="width:16%">Link</th><th scope="col" style="width:14%">Clearance</th><th scope="col" style="width:30%">So they can</th></tr></thead>
+<tbody>
+<tr><th scope="row">Pentatope</th><td>Meridian Group</td><td class="mono" style="font-size:13px">entity_controller</td><td>Internal</td><td>Read all entities, write plans, submit</td></tr>
+<tr><th scope="row">Finance director</th><td>Meridian Group</td><td class="mono" style="font-size:13px">entity_controller</td><td>Personal</td><td>Approve plans, journals and change sets</td></tr>
+<tr><th scope="row">Engineering finance</th><td>CCG Platform Engineering</td><td class="mono" style="font-size:13px">cc_preparer</td><td>Internal</td><td>Write opex for its cost centres</td></tr>
+<tr><th scope="row">Planning agent</th><td>Meridian Group</td><td class="mono" style="font-size:13px">agent_capability</td><td>Internal</td><td>Explain and propose input; never approve</td></tr>
+<tr><th scope="row">Journal agent</th><td>US Parent Inc</td><td class="mono" style="font-size:13px">agent_capability</td><td>Internal</td><td>Propose journals for approval</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="ad2">
+<div class="sec-h"><span class="lab">§ 02</span><h2 id="ad2">Promotion.</h2></div>
+<div class="steps">
+<span class="st done"><span class="lab">dev</span><span style="font-size:15px;font-weight:500">14 changes</span><span class="mono" style="font-size:11px">built 3 Apr</span></span>
+<span class="st now"><span class="lab">test</span><span style="font-size:15px;font-weight:500">Reconcile passed</span><span class="mono" style="font-size:11px">waits for approval</span></span>
+<span class="st"><span class="lab">prod</span><span style="font-size:15px;font-weight:500">Not yet</span><span class="mono" style="font-size:11px">v2027.04</span></span>
+</div>
+<div class="card" style="margin-top:-1px"><dl class="kv"><dt>Definitions changed</dt><dd>9</dd><dt>Link types changed</dt><dd>2</dd><dt>Vendor pack</dt><dd>universal-default 3.2 → 3.3</dd><dt>Approver</dt><dd>Finance director</dd></dl></div>
+</section>
+
+<section class="sec" aria-labelledby="ad3">
+<div class="sec-h"><span class="lab">§ 03</span><h2 id="ad3">Health.</h2></div>
+<div class="cols" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+<div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="lab" style="font-size:10px">Go-live checks</span><span class="kpi" style="font-size:40px;color:var(--green)">12 / 12</span><span style="font-size:13.5px;color:var(--ink2)">Live since 1 Jan 2027</span></div>
+<div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="lab" style="font-size:10px">Audit chain</span><span class="kpi" style="font-size:40px;color:var(--green)">Intact</span><span style="font-size:13.5px;color:var(--ink2)">Verified to tx 48,217, sealed to 48,190</span></div>
+<div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="lab" style="font-size:10px">Gateway keys</span><span class="kpi" style="font-size:40px">2 active</span><span style="font-size:13.5px;color:var(--ink2)">Front end key rotated 1 Apr; tokens last 2 minutes</span></div>
+</div>
+</section>
+<div class="foot" style="height:56px"></div>

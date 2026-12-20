@@ -1,0 +1,2 @@
+.cell{position:relative;display:block;width:132px;height:40px;line-height:40px;box-sizing:border-box;padding:0 12px;text-align:right;border:1px solid var(--rule2);font-family:"Geist Mono",monospace;font-size:14px;background:#FBF9F4}
+.cell .gl{position:absolute;top:3px;left:6px;font-size:10px;line-height:1;color:var(--ink2)}

@@ -2,3 +2,6 @@
 *.sh text eol=lf
 db/build/** linguist-generated=true
 web/canvas/project/*.html linguist-generated=true
+# Test fixtures and data files keep their exact bytes (some tests hash the source files)
+*.csv -text
+engine/tests/fixtures/** -text

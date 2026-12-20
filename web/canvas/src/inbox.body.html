@@ -1,0 +1,150 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb">01 Inbox · Everything waiting on you, typed by what it is</p>
+<h1 class="h1">Inbox<span class="dot">.</span></h1>
+</div>
+<div role="group" aria-label="Filter by kind" style="display:flex;flex-wrap:wrap">
+<sc-for list="{{kinds}}" as="k" hint-placeholder-count="8"><button class="chip" onClick="{{k.pick}}" aria-pressed="{{k.on}}">{{k.label}} <span class="c">{{k.n}}</span></button></sc-for>
+</div>
+</header>
+
+<div class="wrap cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) 260px;padding:30px 48px 56px">
+
+<section aria-label="Items" style="min-width:0">
+<p class="lab" style="margin:0 0 6px;color:var(--mute)">{{countText}}</p>
+<div class="bulk" role="group" aria-label="Act on several">
+<p style="margin:0;font-size:13px;color:var(--ink2);flex:1 1 220px">{{bulk.text}}</p>
+<button class="txt" onClick="{{bulk.selPass}}">Select passing reviews</button>
+<button class="txt" onClick="{{bulk.clear}}">Clear</button>
+<button class="btn" data-write onClick="{{bulk.approve}}" disabled="{{bulk.cant}}">{{bulk.label}}</button>
+</div>
+<div style="border-bottom:1px solid var(--rule)" tabIndex="0" onKeyDown="{{bulk.onKey}}" aria-label="Inbox items. j and k move, x selects">
+<sc-for list="{{items}}" as="it" hint-placeholder-count="10">
+<div class="irow"><input type="checkbox" checked="{{it.chk}}" onChange="{{it.toggle}}" aria-label="{{it.chkLabel}}">
+<button class="rl" onClick="{{it.pick}}" aria-current="{{it.cur}}" style="grid-template-columns:1fr auto">
+<span style="display:flex;flex-direction:column;gap:5px;min-width:0">
+<span class="lab" style="font-size:10px;display:flex;align-items:center;gap:7px"><span class="dt" style="{{it.dot}}"></span>{{it.kind}}</span>
+<span class="tt" style="font-size:15.5px;line-height:1.35;letter-spacing:-.01em">{{it.title}}</span>
+<span style="font-size:13px;color:var(--mute)">{{it.sub}}</span>
+</span>
+<span class="mono" style="font-size:11.5px;align-self:start;padding-top:2px;{{it.dueStyle}}">{{it.due}}</span>
+</button></div>
+</sc-for>
+</div>
+</section>
+
+<section aria-label="Selected item" class="sheet" style="min-width:0;padding:24px 26px 22px;display:flex;flex-direction:column;gap:18px">
+<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
+<span class="tag ink">{{sel.kind}}</span>
+<span class="mono" style="font-size:11.5px;color:var(--ink2)">{{sel.ref}}</span>
+</div>
+<h2 style="margin:0;font-size:28px;line-height:1.1;letter-spacing:-.03em;font-weight:600">{{sel.title}}</h2>
+<p style="margin:0;font-size:15px;line-height:1.5;color:var(--ink2)">{{sel.body}}</p>
+
+<sc-if value="{{sel.isProposal}}" hint-placeholder-val="{{true}}">
+<div style="display:flex;flex-direction:column;gap:18px">
+<div class="tscroll"><table class="t" style="min-width:340px">
+<caption class="lab" style="text-align:left;padding:0 0 8px;color:var(--mute)">Lines it would book · Revenue · Forecast 3+9</caption>
+<thead><tr><th scope="col" style="width:34%">Account</th><th scope="col" style="width:24%">Product</th><th scope="col" style="width:18%">Period</th><th scope="col" class="num" style="width:24%">Amount</th></tr></thead>
+<tbody>
+<tr><th scope="row">Price per unit</th><td>Edge Router</td><td class="mono" style="font-size:13px">Apr–Jun</td><td class="num">125.00</td></tr>
+<tr><th scope="row">Revenue</th><td>Edge Router</td><td class="mono" style="font-size:13px">Apr–Jun</td><td class="num">+412,500</td></tr>
+<tr><th scope="row">Cash receipts</th><td>Edge Router</td><td class="mono" style="font-size:13px">May–Jul</td><td class="num">+412,500</td></tr>
+</tbody>
+</table></div>
+<dl class="kv">
+<dt>Author</dt><dd>Planning agent</dd>
+<dt>Model version</dt><dd>planner-2027.03</dd>
+<dt>Prompt hash</dt><dd>sha256 9c4e…a1f0</dd>
+<dt>Context hash</dt><dd>sha256 51d2…7be3</dd>
+<dt>Material</dt><dd style="color:var(--red)">Yes · over 250,000</dd>
+</dl>
+<div>
+<p class="lab" style="margin:0 0 8px;color:var(--mute)">Sources it cites · open in Explain</p>
+<div style="display:flex;flex-wrap:wrap;gap:8px">
+<a class="tag" href="Variance.dc.html" style="text-decoration:none">[L3] Q1 actual volume</a>
+<a class="tag" href="Variance.dc.html" style="text-decoration:none">[T] cash target Jun</a>
+<a class="tag" href="Variance.dc.html" style="text-decoration:none">[price] list Apr 2027</a>
+</div>
+</div>
+<div class="tscroll"><table class="t" style="min-width:320px">
+<caption class="lab" style="text-align:left;padding:0 0 8px;color:var(--mute)">Checks · when proposed and now</caption>
+<thead><tr><th scope="col" style="width:52%">Check</th><th scope="col" style="width:24%">Proposed</th><th scope="col" style="width:24%">Now</th></tr></thead>
+<tbody>
+<tr><th scope="row">Combinations the links allow</th><td><span class="tag ok">Pass</span></td><td><span class="tag ok">Pass</span></td></tr>
+<tr><th scope="row">Contracts reconcile</th><td><span class="tag ok">Pass</span></td><td><span class="tag ok">Pass</span></td></tr>
+<tr><th scope="row">Price within list ±10%</th><td><span class="tag ok">Pass</span></td><td><span class="tag bad">Fail · list moved</span></td></tr>
+</tbody>
+</table></div>
+<sc-if value="{{sel.open}}" hint-placeholder-val="{{true}}">
+<fieldset class="dec">
+<legend>Your decision</legend>
+<sc-for list="{{opts}}" as="o" hint-placeholder-count="4">
+<button class="{{o.cls}}" onClick="{{o.pick}}" aria-pressed="{{o.on}}" disabled="{{o.off}}"><b>{{o.label}}</b><span>{{o.note}}</span></button>
+</sc-for>
+<sc-if value="{{showModify}}" hint-placeholder-val="{{false}}">
+<div class="decf"><label class="lab" for="mp">Price per unit, Q2</label><input id="mp" class="mono" inputMode="decimal" value="{{modPrice}}" onChange="{{onModPrice}}">
+<span style="font-size:13px;color:var(--ink2)">{{modDiff}}</span></div>
+</sc-if>
+<sc-if value="{{needReason}}" hint-placeholder-val="{{false}}">
+<div class="decf"><label class="lab" for="rc">Reason</label>
+<select id="rc" value="{{reason}}" onChange="{{onReason}}"><sc-for list="{{reasons}}" as="r" hint-placeholder-count="4"><option value="{{r.v}}">{{r.t}}</option></sc-for></select>
+<label class="lab" for="cm">Comment for the record</label><input id="cm" value="{{comment}}" onChange="{{onComment}}" placeholder="Why, in a sentence"></div>
+</sc-if>
+<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:4px"><button class="btn" data-write onClick="{{record}}" disabled="{{cantRecord}}">Record decision</button><span style="font-size:12.5px;color:var(--mute)">{{recordHint}}</span></div>
+</fieldset>
+</sc-if>
+<sc-if value="{{sel.decided}}" hint-placeholder-val="{{false}}">
+<div class="note" style="border-color:var(--ink);background:var(--paper2)"><span class="mono" style="font-size:12px">{{sel.decision}}</span></div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{sel.isOther}}" hint-placeholder-val="{{false}}">
+<div style="display:flex;flex-direction:column;gap:14px">
+<dl class="kv"><sc-for list="{{sel.facts}}" as="f" hint-placeholder-count="4"><dt>{{f.k}}</dt><dd>{{f.v}}</dd></sc-for></dl>
+<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+<a class="btn" href="{{sel.href}}">{{sel.action}} →</a>
+<span style="font-size:13.5px;color:var(--ink2)">{{sel.waits}}</span>
+</div>
+</div>
+</sc-if>
+
+<div>
+<p class="lab" style="margin:6px 0 4px;color:var(--mute)">Timeline</p>
+<ol style="list-style:none;margin:0;padding:0">
+<sc-for list="{{sel.events}}" as="e" hint-placeholder-count="3"><li style="display:grid;grid-template-columns:96px 1fr;gap:12px;padding:9px 0;border-top:1px solid var(--rule);font-size:13.5px"><span class="mono" style="font-size:11.5px;color:var(--mute)">{{e.t}}</span><span>{{e.x}}</span></li></sc-for>
+</ol>
+</div>
+</section>
+
+<aside aria-label="Agents and disputes" style="display:flex;flex-direction:column;gap:28px;min-width:0">
+<div>
+<p class="lab" style="margin:0 0 10px">Agent accuracy · 90 days</p>
+<div class="tscroll"><table class="t">
+<thead><tr><th scope="col" style="width:46%">Agent</th><th scope="col" class="num" style="width:27%">As is</th><th scope="col" class="num" style="width:27%">Changed</th></tr></thead>
+<tbody>
+<tr><th scope="row">Planning</th><td class="num">18 / 22</td><td class="num">3</td></tr>
+<tr><th scope="row">Journal</th><td class="num">9 / 12</td><td class="num">2</td></tr>
+<tr><th scope="row">Variance</th><td class="num">31 / 33</td><td class="num">1</td></tr>
+</tbody>
+</table></div>
+<p style="font-size:12.5px;color:var(--mute);margin:8px 0 0;line-height:1.45">Accepted as proposed, out of all decided. Changed means approved with edits.</p>
+</div>
+<div>
+<p class="lab" style="margin:0 0 10px">Intercompany disputes · age</p>
+<div class="tscroll"><table class="t">
+<thead><tr><th scope="col" style="width:46%">Days open</th><th scope="col" class="num" style="width:27%">Items</th><th scope="col" class="num" style="width:27%">USD</th></tr></thead>
+<tbody>
+<tr><th scope="row">0–30</th><td class="num">4</td><td class="num">38,200</td></tr>
+<tr><th scope="row">31–60</th><td class="num">1</td><td class="num">12,400</td></tr>
+<tr><th scope="row">61–90</th><td class="num">0</td><td class="num">0</td></tr>
+<tr><th scope="row">Over 90</th><td class="num" style="color:var(--red)">1</td><td class="num" style="color:var(--red)">4,950</td></tr>
+</tbody>
+</table></div>
+</div>
+</aside>
+
+</div>
+<div class="foot" style="height:1px"></div>

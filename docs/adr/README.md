@@ -4,7 +4,7 @@ Two logs, two different jobs, never the same decision in both:
 
 | Kind of decision | Recorded in |
 |---|---|
-| Product and platform: what the ledger stores, how it consolidates, plans, secures, what AI may do | docs/design/platform-v3.md section 3 (decisions 1 to 91 so far, next number continues there) |
+| Product and platform: what the ledger stores, how it consolidates, plans, secures, what AI may do | docs/design/platform-v3.md section 3 (decisions 1 to 94 so far, next number continues there) |
 | Engineering: repo layout, CI, tooling, languages, frameworks, hosting, release process | here, one file per decision |
 
 An ADR that rests on a platform decision names its number instead of repeating it.

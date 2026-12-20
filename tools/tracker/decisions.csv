@@ -1,0 +1,109 @@
+num,decision,area,batch,status,note
+1,Storage follows version state; working values computed on read,Core ledger & master data,Dec 18 foundation,Partial,"stamping done; writing the Parquet export is in the snapshot prototype, not re-tested here"
+1a,"Snapshot stamped with the versions of rules, hierarchy, rates and ownership",Core ledger & master data,Dec 18 foundation,Done,
+2,"Consolidation entries: engine output while working, stored only in the snapshot",Consolidation & close,Dec 18 foundation,Done,
+3,Acquisition accounting is its own frozen record type,Consolidation & close,Dec 18 foundation,Done,
+3a,"Break checks on records: basis, price, line edit",Consolidation & close,Dec 18 foundation,Done,
+3b,Fixes are only recompute or redate,Consolidation & close,Dec 18 foundation,Done,
+3c,Step acquisition at fair value; a partial sale that keeps control goes to equity,Consolidation & close,Dec 18 foundation,Done,
+3d,Goodwill is checked net of the entity's other records (an impairment record reduces it),Consolidation & close,Dec 18 foundation,Done,found today: a lone impairment record was refused as negative goodwill
+4,IC eliminations use the sale month,Consolidation & close,Dec 18 foundation,Done,in engine
+4a,Dividends get IC_Diff_Dividend and a fifth break check,Consolidation & close,Dec 18 foundation,Done,
+5,"Cache invalidation by operator diff, not by entity or period",Core ledger & master data,Dec 18 foundation,Done,
+6,Postgres TB totals table fed by a write log merged every 0.5 s,Core ledger & master data,Dec 18 foundation,Done,
+6a,Totals obey the same row security as claims,Core ledger & master data,Dec 18 foundation,Done,found and fixed today: totals leaked sensitive rows before
+7,"Ownership is a dated, versioned, approved link with day-level dates, changed through change sets",Consolidation & close,Dec 18 foundation,Done,
+8,MDM is integral; everything connected at schema level,Core ledger & master data,Dec 18 foundation,Done,
+8a,The structure graph lives in Postgres as the single source,Core ledger & master data,Dec 18 foundation,Done,
+8b,"Neo4j or AGE only as an optional AI projection, if a benchmark justifies it",Core ledger & master data,Dec 18 foundation,Not yet,"neither is installed here, not benchmarked"
+9,Declared links compared with observed links,Core ledger & master data,Dec 18 foundation,Done,
+10,About 10 core semantics and one typed link table,Core ledger & master data,Dec 18 foundation,Done,
+11,Universal default that works on day one; extensions never edit the core,Core ledger & master data,Dec 18 foundation,Done,
+12,"Change sets for reorg, acquisition, disposal, reclass, with an impact preview",Core ledger & master data,Dec 18 foundation,Done,
+12a,Preview goes stale only when something it touches changes,Core ledger & master data,Dec 18 foundation,Done,was a weakness this morning
+13,CFA = cash flow adjustments; CTA = currency translation adjustments,Consolidation & close,Dec 18 foundation,Done,"fixed 2026-12-18: a fair-value uplift's depreciation was translated at one rate for the whole life, so its translation difference landed on the movement flow; o"
+14,Member lifecycle,Core ledger & master data,Dec 18 foundation,Done,
+14a,A book on claims (multi-GAAP),Core ledger & master data,Dec 18 foundation,Done,the GAAP adjustment layer is decision 43
+14b,Attribute sensitivity,Security & API,Dec 18 foundation,Done,
+14c,Security derived from links,Security & API,Dec 18 foundation,Done,
+15,The 20 platform scenarios,Core ledger & master data,Dec 18 foundation,Partial,"16 Done, 4 Partial, 0 Not yet (was 9, 6, 5 before decisions 40 to 52)"
+16,"Your scenarios: workforce chain, T&E misbooking, plan grain, process gaps, reports, AI requirements",Core ledger & master data,Dec 18 foundation,Done,"6 Done (the AI one moved from Partial: it now drafts the journals, decision 26)"
+17,As-was and as-is views of derived dimensions,Core ledger & master data,Dec 18 foundation,Done,was a weakness this morning
+18,Three core changes from the company builds absorbed into the default,Core ledger & master data,Dec 18 foundation,Done,
+19,"One consolidation engine, compiled from the link table",Consolidation & close,Dec 18 foundation,Done,
+20,"One design, changed in place",Core ledger & master data,Dec 18 foundation,Rule,
+21,Consolidated read runs inception to date; prior years close on read,Consolidation & close,Dec 18 foundation,Done,"fixed 2026-12-18: the window started at the fiscal year, so a record from last year was listed and skipped; opening cells were dated as acquisitions; an associa"
+22,Unrealised profit on stock bought from a group company,Consolidation & close,Dec 18 foundation,Done,"(fixed 2026-12-18: on a sale from inside a sub-group to outside it, the seller's NCI share at the sub-group was charged at the sub-group, where nothing is elimi"
+23,"Exact variance explanation: volume, structure, closing and average rate",AI,Dec 18 AI layer,Done,Step order fixed and stated; within one read window
+24,A narrative may only cite the attribution table,AI,Dec 18 AI layer,Done,no real model wired in
+25,Essbase-to-vNext config builder,AI,Dec 18 AI layer,Done,on a synthetic fixture; not tried on a real Essbase export
+26,Consolidation journals drafted from the engine as proposals,AI,Dec 18 AI layer,Done,Stale check is conservative
+27,An AI agent proposes and never writes the main line,AI,Dec 18 AI layer,Done,
+28,The database recomputes the builder reconciliation itself,AI,Dec 18 AI layer,Done,on a synthetic fixture
+29,Variance attribution follows the graph,AI,Dec 18 AI layer,Done,"Order inside the structure step is by effective date, then change set; another order moves amounts between structure steps, not out of structure"
+30,An explanation is checked for the person it is written for,AI,Dec 18 AI layer,Done,Checks the item's owner only; a clearance change is not itself approval-controlled
+31,A narrative cites the link path behind each structure and booking line,AI,Dec 18 AI layer,Done,A path whose route cannot be found falls back to the member and its new parent
+32,"The Essbase builder maps the outline's graph to links, not just its hierarchy",AI,Dec 18 AI layer,Done,on the synthetic fixture. Renames are found by same alias and parent; only Account renames and moves are converted
+33,What a change triggers is declared per semantic,Core ledger & master data,Dec 18 coverage gaps,Done,
+34,The dependency semantic is used,Core ledger & master data,Dec 18 coverage gaps,Done,
+35,The universal default carries profit centres and counterparty kinds,Core ledger & master data,Dec 18 coverage gaps,Done,
+36,Payroll and intercompany checks written as definitions of one engine,Core ledger & master data,Dec 18 coverage gaps,Done,
+37,Four-company examples built by extension only,Core ledger & master data,Dec 18 coverage gaps,Done,
+38,Graph navigation says what each hop means,Core ledger & master data,Dec 18 coverage gaps,Done,for the projection
+39,"Lineage is read, never booked",Core ledger & master data,Dec 18 coverage gaps,Done,for cost centres and any dimension read through a path; an entity merge inside consolidation (intercompany between the merged entities disappearing) is not buil
+40,"An entity merge is consolidated, not only read through lineage",Consolidation & close,Dec 18 open items,Done,
+41,Proportionate consolidation for joint operations,Consolidation & close,Dec 18 open items,Done,
+42,Every record kind runs on every company,Consolidation & close,Dec 18 open items,Done,
+43,GAAP adjustment books and GAAP views,Consolidation & close,Dec 18 open items,Done,
+44,Plan grain for any pair of dimensions,Planning & contracts,Dec 18 open items,Done,the suggested-level rule is still my heuristic
+45,Functional currency change and hyperinflation as entity events,Consolidation & close,Dec 18 open items,Done,with limits (section 12 items 30 and 31)
+46,Pillar Two per jurisdiction (core computation),Consolidation & close,Dec 18 open items,Partial,the core computation only (section 12 item 29)
+47,Intercompany disputes are work,Consolidation & close,Dec 18 open items,Done,
+48,Transfer pricing is a check,Consolidation & close,Dec 18 open items,Done,
+49,"Price, volume, mix split of revenue",Consolidation & close,Dec 18 open items,Done,
+50,"Emissions, scopes 1 to 3",Consolidation & close,Dec 18 open items,Partial,emissions scopes 1 to 3 only (section 12 item 34)
+51,Industry packs ship as vendor releases,Publication & deployment,Dec 18 open items,Done,
+52,Onboarding from ERP and HR files,Data integration,Dec 18 open items,Done,on synthetic files (section 12 item 35)
+53,Who is calling comes from the database login,Security & API,Dec 19 schema v6 review,Done,
+54,Writes through the API are retry-safe,Security & API,Dec 19 schema v6 review,Done,
+55,"Claims written only under a live, unsealed commit",Security & API,Dec 19 schema v6 review,Done,the sealed case is in the check but not separately tested
+56,Keys the v2 draft left out,Core ledger & master data,Dec 19 schema v6 review,Done,
+57,"A claim's sensitivity can be raised, never lowered",Security & API,Dec 19 schema v6 review,Done,
+58,One rounding rule: half to even,Core ledger & master data,Dec 19 schema v6 review,Done,
+59,A number read through the API carries the claims behind it,Core ledger & master data,Dec 19 schema v6 review,Done,for the API; the engine's consolidated reads do not return claim ids (the AI layer's tables cite steps and paths instead)
+60,A variance says whether it is good news,Core ledger & master data,Dec 19 schema v6 review,Done,
+61,"Actuals only by load or approved, balanced journal",Core ledger & master data,Dec 19 schema v6 review,Done,
+62,A fence between closing a period and posting into it,Core ledger & master data,Dec 19 schema v7 review,Done,
+63,Least privilege on the way in,Security & API,Dec 19 schema v7 review,Done,
+64,"Sensitivity hides the grain, never the money",Security & API,Dec 19 schema v7 review,Done,
+65,Drill-through to every claim behind a cell,Core ledger & master data,Dec 19 schema v7 review,Done,
+66,Allocate and post in one call,Core ledger & master data,Dec 19 schema v7 review,Done,
+67,Access exceptions on top of responsibility links,Security & API,Dec 19 schema v7 review,Done,
+68,One insert per submission,Core ledger & master data,Dec 19 schema v7 review,Done,lines are still resolved one at a time
+69,"Ten custom dimension slots, d1 to d10",Core ledger & master data,Dec 19 schema v7 review,Done,
+70,Evidence on every agent proposal,AI,Dec 19 AI proposals,Done,
+71,Every decision on a proposal records its outcome,AI,Dec 19 AI proposals,Done,
+72,"An agent's capabilities sit on its responsibility links, like access",AI,Dec 19 AI proposals,Done,
+73,Platform checks run when a proposal is made and when it is approved,AI,Dec 19 AI proposals,Done,
+74,Valid plan input combinations come from the links,Planning & contracts,Dec 19 plan combinations,Done,
+75,Cross-model contracts between five plan models,Planning & contracts,Dec 19 capability gaps,Done,
+76,"Typed rule language, compiled into the engine",Planning & contracts,Dec 19 capability gaps,Done,
+77,The rolling forecast as a process,Planning & contracts,Dec 19 capability gaps,Done,
+78,Goal seeking through the same calculation,Planning & contracts,Dec 19 capability gaps,Done,
+79,Staging and transformation between a file and the claims,Data integration,Dec 19 capability gaps,Done,
+80,Promotion between environments,Publication & deployment,Dec 19 capability gaps,Done,
+81,Certified publication as one flow,Publication & deployment,Dec 19 capability gaps,Done,Parquet not tested
+82,Percentage variance and close status,Consolidation & close,Dec 19 capability gaps,Done,
+83,Checks before go-live,Publication & deployment,Dec 19 capability gaps,Done,
+84,"Grids, server side",UI & grids,Dec 19 capability gaps,Done,
+85,The consolidated read applies the operator set-based,Consolidation & close,Dec 19 faster read,Done,
+86,Signed identity,Security & API,Dec 19 interface gaps,Done,
+87,Grids take several column dimensions,UI & grids,Dec 19 interface gaps,Done,
+88,"A ledger grid at the trial-balance grain reads the TB totals, not the claims (gap 4)",UI & grids,Dec 19 interface gaps,Done,
+89,A change feed (gap 3),Security & API,Dec 19 interface gaps,Done,
+90,Spread a parent cell to its children on the server (gap 5),UI & grids,Dec 19 interface gaps,Done,
+91,"Text, date and list cells through the ledger API (gap 6)",UI & grids,Dec 19 interface gaps,Done,
+92,Missing stays missing in a variance,UI & grids,Dec 20 UX review defects,"Built, untested",the new checks have not run (section 12 item 76)
+93,No default direction (UX review 8.2 item 2),UI & grids,Dec 20 UX review defects,"Built, untested","section 12 item 76; your choice of default stays open, item 73"
+94,Work items carry a due date (UX review 8.2 item 6),Consolidation & close,Dec 20 UX review defects,"Built, untested","section 12 item 76; no ledger.* read of work items yet, item 74"
+85,"Faster consolidated read: the operator applied in DuckDB, Postgres stays the record",Consolidation & close,Dec 19 faster read,Building,Built and exact in the work copy; 3.7M read 3.1 to 3.7 s against 11.4 to 12.7 s. Not yet copied into the project folder

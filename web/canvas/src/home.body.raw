@@ -1,0 +1,104 @@
+<section class="hero" style="padding:46px 56px 0">
+<div class="mctx lab" style="flex-wrap:wrap;gap:6px 14px;margin-bottom:22px;font-size:10.5px"><span>Forecast 3+9</span><span>·</span><span>As of live</span><span>·</span><span style="color:var(--red)">4 new commits</span></div>
+<p class="lab" style="margin:0 0 18px">Monday · 5 April 2027 · March close, day 3 of 5</p>
+<h1 class="h1">Six things<br><span style="position:relative;display:inline-block">need you<svg aria-hidden="true" viewBox="0 0 400 18" preserveAspectRatio="none" style="position:absolute;left:-4px;right:-10px;bottom:-14px;width:calc(100% + 14px);height:16px"><path d="M3 11C70 6.5 168 4.2 397 8.6" stroke="#C8401A" stroke-width="4" fill="none" stroke-linecap="round"/></svg></span><span style="color:var(--red)">.</span></h1>
+<div style="display:grid;grid-template-columns:minmax(0,640px) 1fr;gap:40px;margin-top:40px" class="cards">
+<p style="margin:0;font-size:clamp(18px,1.8vw,23px);line-height:1.45;letter-spacing:-.01em;color:var(--ink)">Two intercompany breaks hold the March consolidation. The forecast has <b style="color:var(--red);font-weight:600">34 of 50</b> cost centres in, and the Q1 pack opens once March is locked.</p>
+<div style="display:flex;flex-direction:column;gap:10px;align-self:end">
+<span class="lab" style="font-size:10.5px;color:var(--mute)">Agents · accepted as proposed, 90 days</span>
+<span style="display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--rule);padding-top:9px;font-size:14.5px"><span>Planning agent</span><span class="mono">18 / 22</span></span>
+<span style="display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--rule);padding-top:9px;font-size:14.5px"><span>Journal agent</span><span class="mono">09 / 12</span></span>
+</div>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="s1">
+<div><span class="lab" style="font-size:10.5px;color:var(--mute)">§ 01</span></div>
+<div style="min-width:0">
+<div style="display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:22px">
+<h2 id="s1">Needs you.</h2>
+<div role="group" aria-label="Filter" style="display:flex;gap:0;flex-wrap:wrap">
+<sc-for list="{{filters}}" as="f" hint-placeholder-count="4"><button class="chip" onClick="{{f.pick}}" aria-pressed="{{f.on}}" style="margin-left:-1px">{{f.label}}</button></sc-for>
+</div>
+</div>
+<div>
+<sc-for list="{{items}}" as="it" hint-placeholder-count="6">
+<a class="row" href="{{it.href}}">
+<span class="num mono" style="font-size:12px;color:var(--mute)">{{it.n}}</span>
+<span class="tg tag"><span class="dot" style="{{it.dot}}"></span>{{it.kind}}</span>
+<span class="t" style="font-size:16.5px;letter-spacing:-.01em;line-height:1.35">{{it.title}}<span style="display:block;font-size:13.5px;color:var(--mute);margin-top:2px">{{it.sub}}</span></span>
+<span class="due mono" style="font-size:12px;text-align:right;{{it.dueStyle}}">{{it.due}}</span>
+<span class="ar" aria-hidden="true">→</span>
+</a>
+</sc-for>
+</div>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="s2">
+<div><span class="lab" style="font-size:10.5px;color:var(--mute)">§ 02</span></div>
+<div style="min-width:0">
+<h2 id="s2" style="margin-bottom:26px">Where the numbers stand.</h2>
+<div class="cards" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px">
+
+<a class="card" href="Grid.dc.html">
+<span style="display:flex;justify-content:space-between"><span class="lab" style="font-size:10.5px">Opex · H1 2027</span><span class="mono" style="font-size:12px;color:var(--ink2)">Open →</span></span>
+<span style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-top:6px">
+<span class="big" style="position:relative;color:var(--ink)">−1.9%<svg aria-hidden="true" viewBox="0 0 220 90" preserveAspectRatio="none" style="position:absolute;left:-16px;top:-14px;width:calc(100% + 32px);height:calc(100% + 26px);overflow:visible"><path d="M24 12C82 -2 196 4 210 40C222 74 120 90 52 82C6 76 -6 46 20 20C42 2 120 0 170 10" stroke="#C8401A" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span>
+<span class="mono" style="font-size:12px;color:var(--ink2)">over budget</span>
+</span>
+<span style="display:flex;flex-direction:column;gap:6px;margin-top:auto">
+<span style="display:flex;justify-content:space-between;font-size:14px;border-top:1px solid var(--rule);padding-top:8px"><span style="color:var(--ink2)">Forecast</span><span class="mono">944,796</span></span>
+<span style="display:flex;justify-content:space-between;font-size:14px;border-top:1px solid var(--rule);padding-top:8px"><span style="color:var(--ink2)">Budget</span><span class="mono" style="text-decoration:line-through;text-decoration-color:var(--red)">926,900</span></span>
+</span>
+<span style="font-size:15.5px;font-weight:600;letter-spacing:-.01em">Personnel drives it: two hires in May.</span>
+</a>
+
+<a class="card" href="Close.dc.html">
+<span style="display:flex;justify-content:space-between"><span class="lab" style="font-size:10.5px">March close</span><span class="mono" style="font-size:12px;color:var(--ink2)">Open →</span></span>
+<span style="display:flex;align-items:baseline;gap:12px;margin-top:6px"><span class="big">Day 3</span><span class="mono" style="font-size:12px;color:var(--ink2)">of 5</span></span>
+<span aria-label="Close timeline: days 1 and 2 done, day 3 today, days 4 and 5 to go" style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:4px">
+<span style="height:10px;background:var(--ink)"></span><span style="height:10px;background:var(--ink)"></span>
+<span style="height:10px;background:var(--red)"></span><span style="height:10px;border:1px solid var(--ink)"></span><span style="height:10px;border:1px solid var(--ink)"></span>
+</span>
+<span class="mono" style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;font-size:10px;letter-spacing:.06em;color:var(--mute)"><span>GL</span><span>ACCR</span><span style="color:var(--red)">IC ←</span><span>FX</span><span>LOCK</span></span>
+<span style="display:flex;flex-direction:column;gap:6px;margin-top:auto">
+<span style="display:flex;justify-content:space-between;font-size:14px;border-top:1px solid var(--rule);padding-top:8px"><span style="color:var(--ink2)">Tasks done</span><span class="mono">31 / 44</span></span>
+<span style="display:flex;justify-content:space-between;font-size:14px;border-top:1px solid var(--rule);padding-top:8px"><span style="color:var(--ink2)">Breaks open</span><span class="mono" style="color:var(--red)">2</span></span>
+</span>
+<span style="font-size:15.5px;font-weight:600;letter-spacing:-.01em">Intercompany matching is the critical path.</span>
+</a>
+
+<a class="card" href="Grid.dc.html">
+<span style="display:flex;justify-content:space-between"><span class="lab" style="font-size:10.5px">Forecast 3+9</span><span class="mono" style="font-size:12px;color:var(--ink2)">Open →</span></span>
+<span style="display:flex;align-items:baseline;gap:12px;margin-top:6px"><span class="big">34</span><span class="mono" style="font-size:12px;color:var(--ink2)">of 50 cost centres in</span></span>
+<span role="img" aria-label="34 of 50 cost centres submitted" style="display:grid;grid-template-columns:repeat(25,1fr);gap:3px;margin-top:4px">
+<sc-for list="{{dots}}" as="d" hint-placeholder-count="50"><span style="{{d}}"></span></sc-for>
+</span>
+<span class="mono" style="font-size:10.5px;color:var(--mute)">1 square = 1 cost centre · red = late</span>
+<span style="display:flex;justify-content:space-between;font-size:14px;border-top:1px solid var(--rule);padding-top:8px;margin-top:auto"><span style="color:var(--ink2)">Due</span><span class="mono">Fri 9 Apr, 17:00</span></span>
+<span style="font-size:15.5px;font-weight:600;letter-spacing:-.01em">Four are late in Sales EMEA.</span>
+</a>
+
+</div>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="s3">
+<div><span class="lab" style="font-size:10.5px;color:var(--mute)">§ 03</span></div>
+<div style="min-width:0">
+<h2 id="s3" style="margin-bottom:22px">Go to.</h2>
+<div>
+<a class="app" href="Grid.dc.html"><span class="mono" style="font-size:12px;color:var(--mute)">02</span><span><span class="t" style="font-size:20px;font-weight:600;letter-spacing:-.02em">Planning</span><span style="display:block;font-size:14px;color:var(--ink2);margin-top:3px">Workforce, revenue, opex, capex and cash flow, joined by contracts</span></span><span class="mono" style="font-size:12px;color:var(--ink2)">Opex plan, 2 min ago →</span></a>
+<a class="app" href="Close.dc.html"><span class="mono" style="font-size:12px;color:var(--mute)">03</span><span><span class="t" style="font-size:20px;font-weight:600;letter-spacing:-.02em">Close and consolidation</span><span style="display:block;font-size:14px;color:var(--ink2);margin-top:3px">Tasks, intercompany, translation and the consolidated read</span></span><span class="mono" style="font-size:12px;color:var(--ink2)">March tasks, 1 h ago →</span></a>
+<a class="app" href="Publish.dc.html"><span class="mono" style="font-size:12px;color:var(--mute)">05</span><span><span class="t" style="font-size:20px;font-weight:600;letter-spacing:-.02em">Reporting</span><span style="display:block;font-size:14px;color:var(--ink2);margin-top:3px">Management pack, variance analysis, certified exports</span></span><span class="mono" style="font-size:12px;color:var(--ink2)">Q1 pack, yesterday →</span></a>
+<a class="app" href="MasterData.dc.html" style="border-bottom:1px solid var(--rule)"><span class="mono" style="font-size:12px;color:var(--mute)">06</span><span><span class="t" style="font-size:20px;font-weight:600;letter-spacing:-.02em">Structure</span><span style="display:block;font-size:14px;color:var(--ink2);margin-top:3px">Dimensions, hierarchies and change sets</span></span><span class="mono" style="font-size:12px;color:var(--ink2)">→</span></a>
+</div>
+</div>
+</section>
+
+<footer class="foot" style="padding:72px 56px 56px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap">
+<span class="lab" style="font-size:10.5px;color:var(--mute)">Every number on this page is read live from the ledger · commit 48,217</span>
+<span class="lab" style="font-size:10.5px;color:var(--mute)">Meridian EPM · tenant Meridian Group</span>
+</footer>
+

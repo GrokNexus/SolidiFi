@@ -1,0 +1,34 @@
+# SYNTHETIC test file: every company, person, name and number in it is made up
+employee_id,first_name,last_name,company,cost_centre,position_id,job_title,grade,fte,start_date,end_date,manager_id,location,annual_salary
+E1001,Avery,Ingram,100,1100,P1001,Manager Admin,G4,1,2019-06-01,,,Lakeport,111000.00
+E1002,Morgan,Bramley,100,1100,P1002,Specialist Admin,G1,1,2019-06-01,,E1001,Lakeport,104000.00
+E1003,Kai,Ellery,100,1100,P1003,Specialist Admin,G2,1,2019-06-01,,E1001,Lakeport,76000.00
+E1004,Jordan,Arden,100,1100,P1004,Specialist Admin,G3,1,2019-06-01,,E1001,Lakeport,154000.00
+E1005,Rowan,Fenwick,200,2100,P1005,Manager Manufacturing,G4,0.5,2019-06-01,,,Ridgefield,176000.00
+E1006,Rowan,Ingram,200,2100,P1006,Specialist Manufacturing,G3,0.5,2019-06-01,2026-03-31,E1005,Ridgefield,124000.00
+E1007,Casey,Bramley,200,2100,P1007,Specialist Manufacturing,G2,1,2019-06-01,,E1005,Ridgefield,122000.00
+E1008,Rowan,Kestrel,200,2100,P1008,Specialist Manufacturing,G3,1,2019-06-01,,E1005,Ridgefield,78000.00
+E1009,Morgan,Arden,200,2200,P1009,Manager Sales,G4,1,2019-06-01,,,Lakeport,109000.00
+E1010,Emery,Hartwell,200,2200,P1010,Specialist Sales,G2,1,2019-06-01,,E1009,Lakeport,81000.00
+E1011,Jordan,Corwin,200,2200,P1011,Specialist Sales,G1,1,2019-06-01,,E1009,Lakeport,72000.00
+E1012,Morgan,Ellery,200,2200,P1012,Specialist Sales,G1,1,2019-06-01,,E1009,Lakeport,71000.00
+E1013,Jordan,Ingram,200,2200,P1013,Specialist Sales,G1,1,2019-06-01,,E1009,Lakeport,126000.00
+E1014,Riley,Ingram,200,2300,P1014,Manager R&D,G4,1,2019-06-01,,,Ridgefield,146000.00
+E1015,Morgan,Kestrel,200,2300,P1015,Specialist R&D,G2,1,2019-06-01,,E1014,Ridgefield,177000.00
+E1016,Morgan,Ingram,200,2300,P1016,Specialist R&D,G3,1,2019-06-01,,E1014,Ridgefield,131000.00
+E1017,Rowan,Ingram,200,2300,P1017,Specialist R&D,G3,1,2019-06-01,,E1014,Ridgefield,160000.00
+E1018,Kai,Corwin,200,2300,P1018,Specialist R&D,G1,0.5,2019-06-01,,E1014,Ridgefield,80000.00
+E1019,Quinn,Ellery,300,3100,P1019,Manager Sales,G4,1,2019-06-01,,,Altdorf,134000.00
+E1020,Riley,Ingram,300,3100,P1020,Specialist Sales,G1,1,2019-06-01,,E1019,Altdorf,63000.00
+E1021,Harper,Galloway,300,3100,P1021,Specialist Sales,G3,1,2019-06-01,,E1019,Altdorf,68000.00
+E1022,Riley,Ellery,300,3100,P1022,Specialist Sales,G2,1,2019-06-01,,E1019,Altdorf,163000.00
+E1023,Riley,Corwin,300,3100,P1023,Specialist Sales,G1,1,2019-06-01,,E1019,Altdorf,60000.00
+E1024,Morgan,Fenwick,300,3200,P1024,Manager R&D,G4,1,2019-06-01,,,Altdorf,143000.00
+E1025,Casey,Dunmore,300,3200,P1025,Specialist R&D,G1,1,2019-06-01,,E1024,Altdorf,137000.00
+E1026,Casey,Arden,300,3200,P1026,Specialist R&D,G1,1,2019-06-01,,E1024,Altdorf,65000.00
+E1027,Quinn,Fenwick,400,4100,P1027,Manager Sales,G4,1,2019-06-01,,,Kingsbridge,69000.00
+E1028,Casey,Arden,400,4100,P1028,Specialist Sales,G1,1,2019-06-01,,E1027,Kingsbridge,91000.00
+E1029,Jordan,Hartwell,400,4100,P1029,Specialist Sales,G1,1,2019-06-01,,E1027,Kingsbridge,132000.00
+E1030,Reese,Corwin,400,4100,P1030,Specialist Sales,G3,0.5,2019-06-01,,E1027,Kingsbridge,134000.00
+E1031,Rowan,Ingram,400,4100,P1031,Specialist Sales,G2,1,2019-06-01,,E1027,Kingsbridge,83000.00
+E1032,Sasha,Ingram,300,3200,P1032,Specialist R&D,G2,1,2026-04-01,,E1024,Altdorf,72000.00

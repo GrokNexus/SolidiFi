@@ -1,0 +1,24 @@
+<header class="hd">
+<div style="min-width:0">
+<p class="lab crumb">Close · Intercompany</p>
+<h1 class="h1">Intercompany matching</h1>
+<p class="lede">Each pair is one entity's receivable against the other's payable for March. Pairs inside the tolerance of 500 match on their own; the rest need a match with a reason or a dispute sent to the other side.</p>
+</div>
+</header>
+<div class="wrap" style="padding:20px 48px 0">
+<p style="margin:0;font-size:15px">{{summary}}</p>
+<div role="group" aria-label="Show" style="display:flex;flex-wrap:wrap;margin-top:12px"><sc-for list="{{filters}}" as="f" hint-placeholder-count="3"><button class="chip" onClick="{{f.pick}}" aria-pressed="{{f.on}}">{{f.label}} <span class="c">{{f.n}}</span></button></sc-for></div>
+</div>
+<div class="wrap" style="padding:8px 48px 48px">
+<div class="pair lab" style="border-top:0"><span>Seller side</span><span>Buyer side</span><span>Difference · state</span></div>
+<sc-for list="{{pairs}}" as="p" hint-placeholder-count="5">
+<div class="pair">
+<span><b style="font-weight:500">{{p.a}}</b><br><span class="mono">{{p.aAmt}}</span> <span style="color:var(--ink2)">{{p.aAcct}}</span></span>
+<span><b style="font-weight:500">{{p.b}}</b><br><span class="mono">{{p.bAmt}}</span> <span style="color:var(--ink2)">{{p.bAcct}}</span></span>
+<span style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="mono">{{p.diff}}</span><span class="{{p.tagCls}}">{{p.state}}</span>
+<sc-if value="{{p.open}}" hint-placeholder-val="{{true}}"><span style="display:flex;gap:6px"><button class="btn2" data-write onClick="{{p.match}}">Match with reason</button><button class="txt" data-write onClick="{{p.dispute}}">Dispute</button></span></sc-if></span>
+<sc-if value="{{p.why}}" hint-placeholder-val="{{true}}"><span style="grid-column:1/-1;font-size:13px;color:var(--ink2)">{{p.whyText}}</span></sc-if>
+</div>
+</sc-for>
+<p class="note" style="margin-top:18px;font-size:13px;color:var(--ink2)">Eliminations use the month of the sale, so a difference that is only timing clears when the buyer books it. Consolidation reads matched and disputed pairs alike; a disputed pair is eliminated at the seller's amount and the difference goes to IC difference.</p>
+</div>
