@@ -1,0 +1,22 @@
+test,covers,result,seconds,files,run
+t01,"Day one on the universal default, no configuration",Pass,8.2,1,Dec 19 11:41 UTC
+t02,"Four companies built by extension (Anthropic-like, Apple-like, Meta-like, oil and gas)",Pass,52.3,4,Dec 19 11:41 UTC
+t03,"Reorg, acquisition, disposal and reclass change sets",Pass,54.8,5,Dec 19 11:41 UTC
+t04,"Integrity, lifecycle and security",Pass,6.9,1,Dec 19 11:41 UTC
+t05,"Scale: 50k cost centres, planted misbookings",Pass,204.2,1,Dec 19 11:41 UTC
+t06,Regression against the consolidation benchmark,Pass,7.6,1,Dec 19 11:41 UTC
+t07,"v3 records, snapshots, TB totals, as-was views",Pass,20.1,1,Dec 19 11:41 UTC
+t08 L,Flow split and cash flow at 3.7M claims,Pass,301.0,1,Dec 19 11:41 UTC
+t08 S M,"Flow split and cash flow, small and medium",Pass,89.0,1,Dec 19 11:41 UTC
+t09,"Prior years, opening balances, restatement",Pass,51.3,1,Dec 19 11:41 UTC
+t10,Unrealised profit on group stock,Pass,4.2,1,Dec 19 11:41 UTC
+t11,"AI layer: attribution, narratives, Essbase builder, journals",Pass,48.5,1,Dec 19 11:41 UTC
+t12,"Coverage gaps: triggers, calendar, lineage",Pass,79.8,1,Dec 19 11:41 UTC
+t13,"Open items: merger, multi-GAAP, Pillar Two, ERP and HR, 10 more",Pass,307.8,14,Dec 19 11:41 UTC
+t14,Ledger API (schema v6 items),Pass,17.9,1,Dec 19 11:41 UTC
+t15,"Schema v7 items: fence, privilege, drill-through",Pass,10.9,1,Dec 19 11:41 UTC
+t16,"AI proposals: evidence, outcomes, capabilities",Pass,6.6,1,Dec 19 11:41 UTC
+t17,Valid plan input combinations,Pass,38.0,1,Dec 19 11:41 UTC
+t17 scale,Plan combinations at 50k cost centres,Pass,379.6,1,Dec 19 11:41 UTC
+t18,"Capability gaps: contracts, rules, forecast, promotion, grids",Pass,63.4,1,Dec 19 11:41 UTC
+t19,,Pass,10.6,1,Dec 19 11:41 UTC

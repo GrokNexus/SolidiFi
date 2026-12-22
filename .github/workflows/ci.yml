@@ -1,0 +1,74 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-rules:
+    name: repo rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: repo rules and decision-to-test check
+        run: make check
+      - name: lint (real errors only)
+        run: make deps-dev && make lint
+      - name: hooks on real input
+        run: python3 scripts/test_hooks.py
+
+  engine-tests:
+    name: schema and functional tests (t01 to t19)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: postgres client
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: dependencies
+        run: make deps
+      - name: import and run_all on a stand-in
+        run: sh scripts/test_import.sh
+      - name: build and load the schema
+        run: make db
+      - name: functional tests
+        run: make test
+      - name: keep the results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            engine/results/
+            /tmp/ul-runs/
+            db/build/schema-v3.sql
+          if-no-files-found: ignore

@@ -1,0 +1,27 @@
+num,item,check,flag,status
+1,Translation,Average rate by month is acceptable for the group; which equity lines are historical,Plain,Waiting for a reviewer
+2,Translation,Matches IAS 21.47 for every acquiree,Plain,Waiting for a reviewer
+3,CTA,NCI's share of CTA is right under indirect ownership,Plain,Waiting for a reviewer
+4,Year-end close,That putting NCI income through retained earnings and taking NCI equity as a share of net assets gives the same equity split as a booked close,Plain,Waiting for a reviewer
+5,Opening balances,Opening equals last year's signed-off close,Plain,Waiting for a reviewer
+6,Restatement,"Whether unlocked prior years should be allowed at all, and who may lock",Plain,Waiting for a reviewer
+7,Acquisition,Consideration includes contingent and deferred parts (the record takes one figure); NCI choice per deal,May be wrong,Waiting for a reviewer
+8,Fair-value uplift,First-month convention; one life per acquisition (not per asset class); tax rate source,May be wrong,Waiting for a reviewer
+9,Step acquisition,Gain sign and amount; which OCI recycles and which goes to retained earnings,May be wrong,Waiting for a reviewer
+10,Impairment,Impairment is never reversed (the platform has no reversal record),Judgement,Waiting for a reviewer
+11,"Ownership change, control kept",That nothing goes to P&L,Judgement,Waiting for a reviewer
+12,Loss of control,Gain formula; that only the investor's share of CTA recycles,Plain,Waiting for a reviewer
+13,Intercompany,"Who clears an IC difference, and by when",May be wrong,Waiting for a reviewer
+14,Dividends,Dividends paid up a chain of part-owned companies are not checked,Plain,Waiting for a reviewer
+15,Unrealised profit,"Latest margin on all stock, not margin by purchase layer (FIFO). Material if margins move",Plain,Waiting for a reviewer
+16,"Unrealised profit, NCI",Upstream allocation is the policy you want,Plain,Waiting for a reviewer
+17,"Unrealised profit, gaps",Deferred tax on unrealised profit is usually required; who must claim margins,May be wrong,Waiting for a reviewer
+18,Cash flow,Classification of dividends paid to NCI and interest; that rounding units are acceptable,Judgement,Waiting for a reviewer
+19,Rounding,"A total is the sum of rounded lines, not a rounded sum",Plain,Waiting for a reviewer
+20,Not modelled,Which of these your first customers need,Plain,Waiting for a reviewer
+21,Entity merge,Whether the reserve should go to retained earnings; that one cross rate on the date is acceptable,May be wrong,Waiting for a reviewer
+22,Proportionate consolidation,That the joint arrangements so marked are joint operations under IFRS 11,Judgement,Waiting for a reviewer
+23,Change of functional currency,The change date and rate,Judgement,Waiting for a reviewer
+24,Hyperinflation,Which accounts are monetary (an attribute on the default accounts); the index,May be wrong,Waiting for a reviewer
+25,Pillar Two,Every simplification in section 12 item 29,May be wrong,Waiting for a reviewer
+26,"Closing a period, and totals with hidden detail (decisions 62 and 64)","That a close in your process is one lock per scenario and period (entity locks are finer), and that showing an entity's salaries total at trial balance grain is acceptabl",Plain,Waiting for a reviewer

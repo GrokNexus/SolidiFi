@@ -1,0 +1,530 @@
+{
+ "Home.dc.html": {
+  "src": "home",
+  "title": "Home",
+  "menu": "Home",
+  "mtitle": "Home",
+  "tab": "Home",
+  "h": 2100,
+  "css_file": "home",
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Plan",
+    "Forecast 3+9",
+    "Jan–Dec 2027"
+   ],
+   "hide": true
+  },
+  "reg": "ed"
+ },
+ "Approvals.dc.html": {
+  "src": "inbox",
+  "title": "Inbox",
+  "menu": "Inbox",
+  "mtitle": "Inbox",
+  "back": "Home.dc.html",
+  "tab": "Inbox",
+  "h": 1900,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "All models",
+    "Forecast 3+9 and Actual",
+    "Mar–Apr 2027"
+   ],
+   "hide": true
+  },
+  "css_file": "work"
+ },
+ "Grid.dc.html": {
+  "src": "grid",
+  "title": "Opex plan",
+  "menu": "Planning",
+  "sub": "Operating expenses",
+  "mtitle": "Operating expenses",
+  "back": "Home.dc.html",
+  "tab": "Plan",
+  "h": 1100,
+  "css_file": "grid",
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Opex",
+    "Forecast 3+9 vs Budget",
+    "Jan–Jun 2027"
+   ],
+   "hide": true,
+   "entity": "US Parent Inc"
+  },
+  "grid": "opex"
+ },
+ "Variance.dc.html": {
+  "src": "explain",
+  "title": "Explain",
+  "menu": "Planning",
+  "sub": "Operating expenses",
+  "mtitle": "Explain",
+  "back": "Grid.dc.html",
+  "tab": "Plan",
+  "h": 1500,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Opex",
+    "Forecast 3+9",
+    "Apr 2027"
+   ],
+   "hide": true,
+   "entity": "US Parent Inc"
+  }
+ },
+ "Close.dc.html": {
+  "src": "close",
+  "title": "March close",
+  "menu": "Close",
+  "sub": "Close tasks",
+  "mtitle": "March close",
+  "back": "Home.dc.html",
+  "tab": "Close",
+  "h": 1320,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Close",
+    "Actual",
+    "Mar 2027"
+   ],
+   "hide": true
+  }
+ },
+ "Consolidation.dc.html": {
+  "src": "consol",
+  "title": "Consolidation",
+  "menu": "Close",
+  "sub": "Consolidation",
+  "mtitle": "Consolidation",
+  "back": "Close.dc.html",
+  "tab": "Close",
+  "h": 1380,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Close",
+    "Actual",
+    "Mar 2027"
+   ],
+   "hide": true
+  }
+ },
+ "Publish.dc.html": {
+  "src": "publish",
+  "title": "Publish",
+  "menu": "Publish",
+  "mtitle": "Q1 pack",
+  "back": "Home.dc.html",
+  "tab": "Publish",
+  "h": 1380,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Close and Plan",
+    "Actual and Forecast 3+9",
+    "Q1 2027"
+   ],
+   "hide": true
+  },
+  "reg": "ed"
+ },
+ "MasterData.dc.html": {
+  "src": "structure",
+  "title": "Structure",
+  "menu": "Structure",
+  "mtitle": "Change set CS-112",
+  "back": "Home.dc.html",
+  "h": 1700,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "All models",
+    "Cost centres",
+    "From 1 Apr 2027"
+   ],
+   "keys": [
+    "App",
+    "Model",
+    "Dimension",
+    "Effective"
+   ],
+   "hide": true,
+   "pov": [
+    [
+     "Dimension",
+     [
+      "Cost centres",
+      "Accounts",
+      "Entities",
+      "Positions"
+     ]
+    ],
+    [
+     "Effective",
+     [
+      "From 1 Apr 2027",
+      "Today"
+     ]
+    ]
+   ]
+  },
+  "css_file": "work"
+ },
+ "Studio.dc.html": {
+  "src": "studio",
+  "title": "Studio",
+  "menu": "Studio",
+  "mtitle": "Studio",
+  "back": "Home.dc.html",
+  "h": 1400,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "All models",
+    "Definitions",
+    "Active and draft"
+   ],
+   "keys": [
+    "App",
+    "Model",
+    "Show",
+    "State"
+   ],
+   "hide": true,
+   "pov": [
+    [
+     "Model",
+     [
+      "All models",
+      "Opex",
+      "Revenue",
+      "Workforce"
+     ]
+    ],
+    [
+     "Status",
+     [
+      "Active and draft",
+      "Active",
+      "Draft"
+     ]
+    ]
+   ]
+  },
+  "css_file": "work"
+ },
+ "DataIn.dc.html": {
+  "src": "datain",
+  "title": "Data in",
+  "menu": "Data in",
+  "mtitle": "Data in",
+  "back": "Home.dc.html",
+  "h": 1460,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Close",
+    "Actual",
+    "Mar 2027"
+   ],
+   "hide": true
+  }
+ },
+ "Admin.dc.html": {
+  "src": "admin",
+  "title": "Admin",
+  "menu": "Admin",
+  "mtitle": "Admin",
+  "back": "Home.dc.html",
+  "h": 1420,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Tenant",
+    "Meridian Group",
+    "prod"
+   ],
+   "nonews": true,
+   "keys": [
+    "App",
+    "Area",
+    "Tenant",
+    "Environment"
+   ],
+   "hide": true,
+   "pov": [
+    [
+     "Environment",
+     [
+      "prod",
+      "test",
+      "dev"
+     ]
+    ],
+    [
+     "Tenant",
+     [
+      "Meridian Group"
+     ]
+    ]
+   ]
+  }
+ },
+ "Main.dc.html": {
+  "src": "ds",
+  "title": "Design system",
+  "menu": "",
+  "mtitle": "Design system",
+  "back": "Home.dc.html",
+  "h": 3700,
+  "css_file": "ds",
+  "ctx": {
+   "what": [
+    "Universal Ledger",
+    "Design system",
+    "v2027.04",
+    "Paper and ink"
+   ],
+   "nonews": true,
+   "hide": true,
+   "nopov": true
+  },
+  "reg": "ed"
+ },
+ "Apps.dc.html": {
+  "src": "apps",
+  "title": "Applications",
+  "menu": "Applications",
+  "mtitle": "Meridian EPM",
+  "back": "Home.dc.html",
+  "h": 2250,
+  "css_file": "apps",
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "All models",
+    "Forecast 3+9 and Actual",
+    "FY2027"
+   ],
+   "hide": true
+  }
+ },
+ "Reports.dc.html": {
+  "src": "reports",
+  "title": "Reports",
+  "menu": "Reports",
+  "mtitle": "Q1 statements",
+  "back": "Home.dc.html",
+  "tab": "Reports",
+  "h": 1250,
+  "css_file": "reports",
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Close and Plan",
+    "Actual vs Budget",
+    "Q1 2027"
+   ],
+   "hide": true
+  }
+ },
+ "AI.dc.html": {
+  "src": "ai",
+  "title": "AI",
+  "menu": "AI",
+  "mtitle": "AI",
+  "back": "Home.dc.html",
+  "h": 1700,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "All models",
+    "Agents and proposals",
+    "Last 90 days"
+   ],
+   "keys": [
+    "App",
+    "Model",
+    "Show",
+    "Period"
+   ],
+   "hide": true,
+   "pov": [
+    [
+     "Agent",
+     [
+      "All agents",
+      "Planning",
+      "Journal",
+      "Variance",
+      "Essbase builder"
+     ]
+    ],
+    [
+     "Period",
+     [
+      "Last 90 days",
+      "Last 30 days"
+     ]
+    ]
+   ]
+  },
+  "reg": "ed"
+ },
+ "Workforce.dc.html": {
+  "src": "grid",
+  "title": "Workforce",
+  "menu": "Planning",
+  "sub": "Workforce",
+  "mtitle": "Workforce",
+  "back": "Home.dc.html",
+  "tab": "Plan",
+  "h": 1100,
+  "css_file": "grid",
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Opex",
+    "Forecast 3+9 vs Budget",
+    "Jan–Jun 2027"
+   ],
+   "hide": true,
+   "entity": "US Parent Inc"
+  },
+  "grid": "workforce"
+ },
+ "Revenue.dc.html": {
+  "src": "grid",
+  "title": "Revenue",
+  "menu": "Planning",
+  "sub": "Revenue",
+  "mtitle": "Revenue",
+  "back": "Home.dc.html",
+  "tab": "Plan",
+  "h": 1100,
+  "css_file": "grid",
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Opex",
+    "Forecast 3+9 vs Budget",
+    "Jan–Jun 2027"
+   ],
+   "hide": true,
+   "entity": "US Parent Inc"
+  },
+  "grid": "revenue"
+ },
+ "Capex.dc.html": {
+  "src": "grid",
+  "title": "Capital spending",
+  "menu": "Planning",
+  "sub": "Capital spending",
+  "mtitle": "Capital spending",
+  "back": "Home.dc.html",
+  "tab": "Plan",
+  "h": 1100,
+  "css_file": "grid",
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Opex",
+    "Forecast 3+9 vs Budget",
+    "Jan–Jun 2027"
+   ],
+   "hide": true,
+   "entity": "US Parent Inc"
+  },
+  "grid": "capex"
+ },
+ "CashFlow.dc.html": {
+  "src": "grid",
+  "title": "Cash flow",
+  "menu": "Planning",
+  "sub": "Cash flow",
+  "mtitle": "Cash flow",
+  "back": "Home.dc.html",
+  "tab": "Plan",
+  "h": 1100,
+  "css_file": "grid",
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Opex",
+    "Forecast 3+9 vs Budget",
+    "Jan–Jun 2027"
+   ],
+   "hide": true,
+   "entity": "Meridian Group"
+  },
+  "grid": "cashflow"
+ },
+ "Journals.dc.html": {
+  "src": "journals",
+  "title": "Journals",
+  "menu": "Close",
+  "sub": "Journals",
+  "mtitle": "Journals",
+  "back": "Close.dc.html",
+  "tab": "Close",
+  "h": 1200,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Close",
+    "Actual",
+    "Mar 2027"
+   ],
+   "hide": true
+  },
+  "css_file": "work"
+ },
+ "Intercompany.dc.html": {
+  "src": "ic",
+  "title": "Intercompany matching",
+  "menu": "Close",
+  "sub": "Intercompany",
+  "mtitle": "Intercompany matching",
+  "back": "Close.dc.html",
+  "tab": "Close",
+  "h": 1200,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Close",
+    "Actual",
+    "Mar 2027"
+   ],
+   "hide": true
+  },
+  "css_file": "work"
+ },
+ "FxRates.dc.html": {
+  "src": "fx",
+  "title": "FX rates",
+  "menu": "Close",
+  "sub": "FX rates",
+  "mtitle": "FX rates",
+  "back": "Close.dc.html",
+  "tab": "Close",
+  "h": 1200,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Close",
+    "Actual",
+    "Mar 2027"
+   ],
+   "hide": true
+  },
+  "css_file": "work"
+ }
+}

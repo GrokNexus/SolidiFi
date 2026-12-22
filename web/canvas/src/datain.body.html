@@ -1,0 +1,60 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb">10 Data in · Loads · Actual · March 2027</p>
+<h1 class="h1">Data in<span class="dot">.</span></h1>
+<p class="lede">Each file is staged, mapped and checked before it becomes claims, with a control total at every step. A load whose totals don&rsquo;t reconcile never reaches the ledger.</p>
+</div>
+</header>
+
+<section class="sec" aria-labelledby="di1" style="padding-top:34px">
+<div class="sec-h"><span class="lab">§ 01</span><h2 id="di1">Batches this month.</h2></div>
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:860px">
+<thead><tr><th scope="col" style="width:12%">Batch</th><th scope="col" style="width:26%">Source</th><th scope="col" style="width:14%">Entity</th><th scope="col" class="num" style="width:12%">Rows</th><th scope="col" class="num" style="width:18%">Control total</th><th scope="col" style="width:18%">State</th></tr></thead>
+<tbody>
+<tr><th scope="row" class="mono" style="font-size:13px">LB-0331</th><td>GL extract, mar_tb_us.csv</td><td>US Parent Inc</td><td class="num">12,480</td><td class="num">0.00</td><td><span class="tag ok">Loaded</span></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">LB-0332</th><td>GL extract, mar_tb_de.csv</td><td>Germany Holding</td><td class="num">6,912</td><td class="num">0.00</td><td><span class="tag ok">Loaded</span></td></tr>
+<tr class="sel"><th scope="row" class="mono" style="font-size:13px">LB-0334</th><td>GL extract, mar_tb_jp.csv</td><td>Japan KK</td><td class="num">3,204</td><td class="num">0.00</td><td><span class="tag bad">2 unmapped</span></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">LB-0335</th><td>Payroll, mar_hr.json</td><td>All</td><td class="num">640</td><td class="num">4,212,880.00</td><td><span class="tag">Staged</span></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="di2">
+<div class="sec-h"><span class="lab">§ 02</span><h2 id="di2">LB-0334, step by step.</h2><span class="tag bad">Stopped at mapping</span></div>
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:720px">
+<thead><tr><th scope="col" style="width:16%">Step</th><th scope="col" style="width:38%">What it checks</th><th scope="col" class="num" style="width:14%">Rows</th><th scope="col" class="num" style="width:18%">Total, JPY</th><th scope="col" style="width:14%">State</th></tr></thead>
+<tbody>
+<tr><th scope="row">Received</th><td>File hash sha256 3f0a…be71</td><td class="num">3,204</td><td class="num">0</td><td><span class="tag ok">Done</span></td></tr>
+<tr><th scope="row">Parsed</th><td>Columns and types as declared</td><td class="num">3,204</td><td class="num">0</td><td><span class="tag ok">Done</span></td></tr>
+<tr><th scope="row">Mapped</th><td>Source accounts to Meridian accounts</td><td class="num">3,202</td><td class="num">−1,840,000</td><td><span class="tag bad">2 rows</span></td></tr>
+<tr><th scope="row">Validated</th><td>Combinations, periods, locks</td><td class="num"><br></td><td class="num"><br></td><td><span class="tag">Waiting</span></td></tr>
+<tr><th scope="row">Loaded</th><td>Claims written under one commit</td><td class="num"><br></td><td class="num"><br></td><td><span class="tag">Waiting</span></td></tr>
+</tbody>
+</table>
+</div>
+<div class="cols" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);margin-top:22px">
+<div class="card tscroll">
+<table class="t" style="min-width:420px">
+<caption class="lab" style="text-align:left;padding:0 0 8px;color:var(--mute)">Unmapped source accounts</caption>
+<thead><tr><th scope="col" style="width:22%">Source</th><th scope="col" style="width:34%">Name in the file</th><th scope="col" class="num" style="width:20%">JPY</th><th scope="col" style="width:24%">Map to</th></tr></thead>
+<tbody>
+<tr><th scope="row" class="mono" style="font-size:13px">6415</th><td>出張費 (travel)</td><td class="num">1,240,000</td><td><button class="txt" data-write style="min-height:36px">Travel_Expense</button></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">6490</th><td>雑費 (sundry)</td><td class="num">600,000</td><td><button class="txt" data-write style="min-height:36px">Choose</button></td></tr>
+</tbody>
+</table>
+<p style="font-size:13px;color:var(--ink2);margin:10px 0 0">Only accounts the links allow for Japan KK are offered.</p>
+</div>
+<div class="card" style="display:flex;flex-direction:column;gap:10px">
+<p class="lab" style="margin:0;font-size:10px">Reconcile · file against ledger</p>
+<dl class="kv">
+<dt>File total</dt><dd>0</dd><dt>Mapped so far</dt><dd>−1,840,000</dd><dt>Ledger after load</dt><dd style="color:var(--mute)">not loaded</dd><dt>Difference</dt><dd style="color:var(--red)">1,840,000</dd>
+</dl>
+<p style="font-size:13px;color:var(--ink2);margin:0">The difference is the two unmapped rows. Map both and the load goes on by itself.</p>
+</div>
+</div>
+</section>
+<div class="foot" style="height:56px"></div>

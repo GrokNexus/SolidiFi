@@ -1,0 +1,44 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb">09 Studio · Definitions · Meridian EPM</p>
+<h1 class="h1">Studio<span class="dot">.</span></h1>
+<p class="lede">Every screen, form, rule and check is a versioned definition. A draft changes nothing until a person activates it, and the impact shows before that.</p>
+</div>
+<div role="group" aria-label="Filter by kind" style="display:flex;flex-wrap:wrap">
+<sc-for list="{{kinds}}" as="k" hint-placeholder-count="6"><button class="chip" onClick="{{k.pick}}" aria-pressed="{{k.on}}">{{k.label}}</button></sc-for>
+</div>
+</header>
+
+<div class="wrap cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);padding:30px 48px 0">
+<section aria-label="Definitions" style="min-width:0;border-bottom:1px solid var(--rule)">
+<sc-for list="{{defs}}" as="d" hint-placeholder-count="7">
+<button class="rl" onClick="{{d.pick}}" aria-current="{{d.cur}}" style="grid-template-columns:86px 1fr auto">
+<span class="lab" style="font-size:10px">{{d.kind}}</span>
+<span style="display:flex;flex-direction:column;gap:3px;min-width:0"><span class="tt mono" style="font-size:14px">{{d.code}}</span><span style="font-size:13px;color:var(--mute)">{{d.what}}</span></span>
+<span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><span class="{{d.tagCls}}">{{d.status}}</span><span class="mono" style="font-size:11px;color:var(--mute)">v{{d.v}}</span></span>
+</button>
+</sc-for>
+</section>
+
+<section aria-label="Selected definition" class="sheet" style="min-width:0;padding:22px 24px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><span class="tag ink">{{sel.kind}}</span><span class="mono" style="font-size:11.5px;color:var(--ink2)">{{sel.code}} · v{{sel.v}}</span></div>
+<h2 style="margin:0;font-size:26px;line-height:1.1;letter-spacing:-.03em;font-weight:600">{{sel.what}}</h2>
+<sc-if value="{{sel.editable}}" hint-placeholder-val="{{true}}"><label class="lab" for="src" style="color:var(--mute)">Source · draft v{{sel.v}} · {{sel.author}}</label><textarea id="src" class="code" spellcheck="false" value="{{sel.src}}" onChange="{{edit}}" aria-describedby="comp"></textarea></sc-if>
+<sc-if value="{{sel.readonly}}" hint-placeholder-val="{{false}}"><pre class="code" style="min-height:0">{{sel.src}}</pre></sc-if>
+<div id="comp" class="{{sel.compCls}}" role="status"><span class="mono" style="font-size:12.5px">{{sel.comp}}</span></div>
+<div role="tablist" aria-label="Draft tools" style="display:flex;flex-wrap:wrap"><sc-for list="{{tools}}" as="t" hint-placeholder-count="3"><button class="chip" role="tab" aria-selected="{{t.on}}" aria-pressed="{{t.on}}" onClick="{{t.pick}}">{{t.label}}</button></sc-for></div>
+<sc-if value="{{view.diff}}" hint-placeholder-val="{{true}}"><pre class="diff" aria-label="Changes against the active version"><sc-for list="{{diff}}" as="dl" hint-placeholder-count="5"><span class="{{dl.cls}}">{{dl.text}}</span>
+</sc-for></pre></sc-if>
+<sc-if value="{{view.test}}" hint-placeholder-val="{{false}}"><div><p style="margin:0 0 6px;font-size:13.5px;color:var(--ink2)">{{testNote}}</p><dl class="kv"><sc-for list="{{test}}" as="l" hint-placeholder-count="3"><dt>{{l.k}}</dt><dd>{{l.v}}</dd></sc-for></dl></div></sc-if>
+<div>
+<p class="lab" style="margin:0 0 6px;color:var(--mute)">Impact: what uses this definition</p>
+<dl class="kv"><sc-for list="{{sel.impact}}" as="l" hint-placeholder-count="3"><dt>{{l.k}}</dt><dd>{{l.v}}</dd></sc-for></dl>
+</div>
+<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--ink);padding-top:16px">
+<sc-if value="{{sel.isDraft}}" hint-placeholder-val="{{true}}"><button class="btn" data-write onClick="{{activate}}" disabled="{{sel.noActivate}}">Activate v{{sel.v}}</button></sc-if>
+<span style="font-size:13.5px;color:var(--ink2)">{{sel.note}}</span>
+</div>
+</section>
+</div>
+<div class="foot" style="height:56px"></div>

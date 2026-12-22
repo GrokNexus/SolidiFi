@@ -1,0 +1,34 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb">05 Reports · Meridian Group · consolidated · USD thousands</p>
+<h1 class="h1">Q1 2027<span class="dot">.</span></h1>
+<p class="lede">{{lede}}</p>
+</div>
+<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+<a class="btn2" data-write href="Publish.dc.html">Add to Q1 pack</a>
+</div>
+</header>
+
+<div class="bar" style="padding:32px 48px 0;display:flex;flex-wrap:wrap;gap:14px 28px;align-items:center">
+<div style="display:flex;flex-wrap:wrap" role="group" aria-label="Statement"><sc-for list="{{stmts}}" as="v" hint-placeholder-count="3"><button class="chip" onClick="{{v.pick}}" aria-pressed="{{v.on}}">{{v.label}}</button></sc-for></div>
+<div style="display:flex;flex-wrap:wrap" role="group" aria-label="Compare with"><sc-for list="{{bases}}" as="b" hint-placeholder-count="2"><button class="chip" onClick="{{b.pick}}" aria-pressed="{{b.on}}">vs {{b.label}}</button></sc-for></div>
+</div>
+
+<div class="wrap" style="padding:16px 48px 0">
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t rep" style="min-width:820px">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">AC actual · {{bk}} {{bkName}} · Δ actual minus {{bkName}} · <span class="iflive">read live at commit 48,217</span><span class="ifpast">read as of commit 48,190, 2 Apr 09:14</span> · March leaves out Japan until its rate is approved</caption>
+<thead><tr><th scope="col" style="width:30%">Line</th><th scope="col" class="num" style="width:13%">AC</th><th scope="col" class="num" style="width:13%">{{bk}}</th><th scope="col" class="num" style="width:12%">Δ</th><th scope="col" class="num" style="width:9%">Δ %</th><th scope="col" style="width:23%">Δ, drawn</th></tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="10">
+<tr class="{{r.cls}}"><th scope="row" style="{{r.ind}}">{{r.name}}</th><td class="num">{{r.ac}}</td><td class="num">{{r.bk}}</td><td class="num">{{r.d}}</td><td class="num">{{r.p}}</td>
+<td><span style="display:flex;align-items:center;gap:8px"><span aria-hidden="true" style="width:120px;height:12px;position:relative;border-left:1px solid var(--ink);flex:none"><span style="{{r.bar}}"></span></span><span class="mono" style="font-size:11px;color:var(--ink2)">{{r.dir}}</span></span></td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<p class="lab" style="margin:14px 0 0;color:var(--mute);line-height:1.7">{{legend}}</p>
+<div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:18px"><a class="btn2" href="Variance.dc.html">Explain a line</a><a class="txt" href="Consolidation.dc.html">Consolidation by entity</a></div>
+</div>
+<div class="foot" style="height:64px"></div>

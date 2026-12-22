@@ -1,0 +1,15 @@
+# SYNTHETIC test file: every company, person, name and number in it is made up
+cost_centre,name,company,parent,department,location
+CC_ALL,All cost centres,,,,
+G100,Holdings,,CC_ALL,,
+G200,Products,,CC_ALL,,
+G300,Europa,,CC_ALL,,
+G400,Britannia,,G300,,
+1100,Group finance,100,G100,Admin,Lakeport
+2100,Production,200,G200,Manufacturing,Ridgefield
+2200,Sales Americas,200,G200,Sales,Lakeport
+2300,Engineering,200,G200,R&D,Ridgefield
+3100,Sales Europe,300,G300,Sales,Altdorf
+3200,Engineering Europe,300,G300,R&D,Altdorf
+4100,Sales UK,400,G400,Sales,Kingsbridge
+4200,Support UK,400,G400,Operations,Kingsbridge

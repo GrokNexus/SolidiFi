@@ -1,0 +1,29 @@
+name: Work item
+description: A piece of a roadmap milestone
+labels: [roadmap]
+body:
+  - type: input
+    id: milestone
+    attributes:
+      label: Milestone (ROADMAP.md), e.g. M1.3
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Done means
+      description: What a person can see or a test can prove when this is finished
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: Design it rests on
+      description: Decision numbers and sections of platform-v3.md; anything that must change there first
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [schema (db/), engine (engine/), gateway (api/), grid and screens (web/), docs, CI]
+    validations:
+      required: true

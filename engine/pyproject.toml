@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "solidifi-engine"
+version = "0.3.0"
+description = "Universal Ledger engine: reads claims, links, ownership, rates and frozen records from PostgreSQL and calculates on read."
+requires-python = ">=3.11"
+# The v3 engine runs on these three. duckdb is the in-process consolidated read (decision 85); numpy is imported by
+# ulp/engine.py and ulp/consolidation.py (found 2026-12-22 when CI, which has no numpy preinstalled, could not import them).
+dependencies = [
+  "psycopg[binary]>=3.1",
+  "duckdb>=1.0",
+  "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+# pyarrow: Parquet export (platform-v3.md section 12, waiting on a yes to install). Not needed for the tests.
+parquet = ["pyarrow>=15"]
+dev = ["ruff>=0.5"]
+
+[tool.setuptools]
+# The v3 code keeps its three top-level packages as they were, so every test runs unchanged.
+# Moving to a src/ layout under one package name is a ROADMAP item (M0.4), done once, in place.
+packages = ["ulp", "packs"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+extend-exclude = ["tests/regression_ref"]
+
+[tool.ruff.lint]
+# Start with real errors only (undefined names, syntax); style rules come later, file by file.
+select = ["E9", "F63", "F7", "F82"]

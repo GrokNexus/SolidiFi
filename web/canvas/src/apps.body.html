@@ -1,0 +1,108 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb">02 Applications · Meridian EPM · one claim store, six models</p>
+<h1 class="h1">Meridian EPM<span class="dot">.</span></h1>
+<p class="lede">One application: the Close model for actuals and consolidation, and five planning models joined by six contracts. Pick a model to open it, or a contract to see where every amount went.</p>
+</div>
+<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center" role="group" aria-label="Application">
+<sc-for list="{{apps}}" as="a" hint-placeholder-count="2"><button class="chip" onClick="{{a.pick}}" aria-pressed="{{a.on}}">{{a.label}} <span class="c">{{a.env}}</span></button></sc-for>
+</div>
+</header>
+
+<sc-if value="{{isMain}}" hint-placeholder-val="{{true}}">
+<section class="sec" aria-labelledby="m-h">
+<div class="sec-h"><span class="lab">§ 01</span><h2 id="m-h">Models</h2><span class="lab">Each model holds only what it declares</span></div>
+<div class="mgrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px">
+<sc-for list="{{models}}" as="m" hint-placeholder-count="6">
+<a class="card mcard" href="{{m.href}}" aria-label="{{m.aria}}">
+<span style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><span class="lab" style="font-size:10.5px">{{m.kind}}</span><span class="{{m.tagCls}}">{{m.state}}</span></span>
+<span style="display:block;font-size:24px;font-weight:600;letter-spacing:-.03em;margin:14px 0 4px">{{m.name}}</span>
+<span style="display:block;font-size:14px;color:var(--ink2);line-height:1.4;min-height:40px">{{m.what}}</span>
+<span class="mdl" style="display:grid;grid-template-columns:repeat(3,1fr);margin-top:16px;border-top:1px solid var(--rule)">
+<span style="padding:10px 0 0"><span class="lab" style="font-size:10px;display:block">Input</span><span class="mono" style="font-size:18px">{{m.inp}}</span></span>
+<span style="padding:10px 0 0 10px;border-left:1px solid var(--rule)"><span class="lab" style="font-size:10px;display:block">Calc</span><span class="mono" style="font-size:18px">{{m.calc}}</span></span>
+<span style="padding:10px 0 0 10px;border-left:1px solid var(--rule)"><span class="lab" style="font-size:10px;display:block">Received</span><span class="mono" style="font-size:18px">{{m.recv}}</span></span>
+</span>
+<span class="mono" style="display:block;font-size:12px;color:var(--ink2);margin-top:14px">Grain: {{m.grain}} · {{m.open}}</span>
+</a>
+</sc-for>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="f-h">
+<div class="sec-h"><span class="lab">§ 02</span><h2 id="f-h">How the models connect</h2><span class="lab">A model reads only what it holds; the rest arrives by contract, never copied</span></div>
+<pre class="code" aria-label="Model flow, as text" style="font-size:13px;line-height:1.75">  WORKFORCE  Headcount x Avg_Salary ─► Salaries, Benefits
+     │ wf_to_opex · position → cost centre · same month
+     ▼
+  OPEX       Rent, Travel, Other + received Salaries, Benefits, Depreciation
+     │ opex_to_cash_payroll · same month    opex_to_cash_suppliers · a month later
+     ▼
+  CASH FLOW ◄── rev_to_cash · 60% after 1 month, 40% after 2 ◄── REVENUE  Units x Price
+     ▲
+     └── capex_to_cash · same month ◄── CAPEX  PPE by project
+                                          └─ capex_to_opex · 36 months straight line ─► OPEX
+
+  CLOSE      actuals by load or approved journal ─► replace forecast months as each month locks</pre>
+</section>
+
+<section class="sec" aria-labelledby="c-h">
+<div class="sec-h"><span class="lab">§ 03</span><h2 id="c-h">Contracts</h2><span class="lab">Forecast 3+9 · FY2027 · USD</span></div>
+<div class="cols" style="grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)">
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:620px">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">Every amount is placed, after the window, replaced by actuals, or unplaced · select a row</caption>
+<thead><tr><th scope="col" style="width:30%">Contract</th><th scope="col" style="width:26%">From → to</th><th scope="col" class="num" style="width:20%">Source</th><th scope="col" style="width:10%">Ver.</th><th scope="col" style="width:14%">State</th></tr></thead>
+<tbody>
+<sc-for list="{{contracts}}" as="c" hint-placeholder-count="6">
+<tr class="{{c.rowCls}}"><th scope="row"><button class="rowbtn mono" style="font-size:13px;min-height:44px" onClick="{{c.pick}}" aria-pressed="{{c.cur}}">{{c.code}}</button></th><td>{{c.route}}</td><td class="num">{{c.src}}</td><td class="mono" style="font-size:13px">v{{c.v}}</td><td><span class="{{c.tagCls}}">{{c.state}}</span></td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<div class="sheet" style="padding:20px 22px 22px" aria-live="polite">
+<p class="lab" style="margin:0 0 6px;color:var(--mute)">contract · v{{sel.v}} · {{sel.route}}</p>
+<h3 class="mono" style="margin:0 0 6px;font-size:20px;font-weight:500">{{sel.code}}</h3>
+<p style="margin:0 0 14px;font-size:14.5px;line-height:1.45">{{sel.what}}</p>
+<pre class="code" style="font-size:12.5px">{{sel.def}}</pre>
+<dl class="kv" style="margin-top:16px">
+<sc-for list="{{sel.lines}}" as="l" hint-placeholder-count="5"><dt>{{l.k}}</dt><dd>{{l.v}}</dd></sc-for>
+</dl>
+<sc-if value="{{sel.broken}}" hint-placeholder-val="{{false}}">
+<div class="note" style="margin-top:14px"><span class="tag bad">Break</span><span>{{sel.why}} Approval of Forecast 3+9 is blocked until it is placed. <a href="MasterData.dc.html">Fix the link in Structure</a></span></div>
+</sc-if>
+<sc-if value="{{sel.ok}}" hint-placeholder-val="{{true}}">
+<p class="lab" style="margin:14px 0 0;color:var(--green)">Adds up to the source, to the dollar</p>
+</sc-if>
+</div>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="v-h">
+<div class="sec-h"><span class="lab">§ 04</span><h2 id="v-h">Scenarios and workspaces</h2><span class="lab">What you can read, and what you can still change</span></div>
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:760px">
+<thead><tr><th scope="col" style="width:24%">Scenario or workspace</th><th scope="col" style="width:16%">Kind</th><th scope="col" style="width:18%">State</th><th scope="col" style="width:24%">Pinned to</th><th scope="col" style="width:18%">Open</th></tr></thead>
+<tbody>
+<tr><th scope="row">Actual</th><td>Close model</td><td><span class="tag">Jan–Feb locked</span></td><td class="mono" style="font-size:13px">March closing · day 3</td><td><a href="Close.dc.html">March close</a></td></tr>
+<tr><th scope="row">Budget 2027</th><td>Plan version</td><td><span class="tag ok">Approved</span></td><td class="mono" style="font-size:13px">snapshot v3 · rules 4e1a…</td><td><a href="Publish.dc.html">Snapshot</a></td></tr>
+<tr><th scope="row">Forecast 3+9</th><td>Plan version</td><td><span class="tag ink">Working</span></td><td class="mono" style="font-size:13px">live · rolls to 4+8 at lock</td><td><a href="Grid.dc.html">Opex plan</a></td></tr>
+<tr><th scope="row">Hiring freeze H2</th><td>Your workspace</td><td><span class="tag">Draft</span></td><td class="mono" style="font-size:13px">base commit 48,190</td><td><a href="Grid.dc.html">Open in grid</a></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{isSandbox}}" hint-placeholder-val="{{false}}">
+<section class="sec">
+<div class="sheet" style="padding:24px 26px;max-width:760px">
+<p class="lab" style="margin:0 0 8px;color:var(--mute)">Sandbox · test environment</p>
+<h2 style="margin:0 0 10px;font-size:28px;letter-spacing:-.03em">Essbase import</h2>
+<p style="margin:0 0 16px;font-size:15px;line-height:1.5">A copy of the default model plus the extension pack the Essbase builder proposed. It exists to prove the pack reconciles before anyone approves it; nothing here reaches Meridian EPM until a person applies the pack.</p>
+<dl class="kv"><dt>Source fingerprint</dt><dd>sha256 a90c…44e2</dd><dt>Cells reconciled</dt><dd>3,672 of 3,672</dd><dt>Rule cells</dt><dd>184 of 184</dd><dt>Differences</dt><dd>0</dd></dl>
+<div style="display:flex;gap:14px;margin-top:20px;flex-wrap:wrap"><a class="btn" href="AI.dc.html">Review the pack in AI</a><a class="btn2" href="Admin.dc.html">Promotion</a></div>
+</div>
+</section>
+</sc-if>
+<div class="foot" style="height:64px"></div>

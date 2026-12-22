@@ -1,0 +1,100 @@
+<header class="hd" style="padding:40px 48px 0;display:flex;flex-wrap:wrap;gap:24px 40px;align-items:flex-end;justify-content:space-between">
+<div style="min-width:0">
+<div class="mctx lab" style="flex-wrap:wrap;gap:6px 12px;margin-bottom:14px;font-size:10.5px"><span>Forecast 3+9</span><span>·</span><span>As of live</span><span>·</span><span style="color:var(--red)">4 new commits</span></div>
+<p class="lab" style="margin:0 0 14px">§ 02 Planning · Platform Engineering · US Parent Inc · USD</p>
+<h1 style="margin:0;font-size:clamp(38px,5.6vw,76px);line-height:.95;letter-spacing:-.045em;font-weight:600">Operating expenses<span style="color:var(--red)">.</span></h1>
+</div>
+<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+<span style="{{statusStyle}}">{{statusText}}</span>
+<button class="txt" onClick="{{undo}}" disabled="{{noEdits}}">Undo</button>
+<a href="Approvals.dc.html" class="txt" style="display:inline-flex;align-items:center">Send for review</a>
+<button onClick="{{save}}" disabled="{{noEdits}}" style="{{submitStyle}}">{{submitText}} →</button>
+</div>
+</header>
+
+<section aria-label="Half-year totals" class="bar" style="padding:34px 48px 0">
+<div class="kpis" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--ink);border-bottom:1px solid var(--rule)">
+<div style="padding:18px 20px 20px 0;display:flex;flex-direction:column;gap:10px"><span class="lab" style="font-size:10.5px">Forecast · H1</span><span class="kpi">{{kH1}}</span></div>
+<div style="padding:18px 20px 20px;border-left:1px solid var(--rule);display:flex;flex-direction:column;gap:10px"><span class="lab" style="font-size:10.5px">Budget · H1</span><span class="kpi" style="color:var(--ink2)">{{kBud}}</span></div>
+<div style="padding:18px 20px 20px;border-left:1px solid var(--rule);display:flex;flex-direction:column;gap:10px"><span class="lab" style="font-size:10.5px">Variance</span><span class="kpi" style="{{kVarStyle}}">{{kVar}}</span></div>
+<div style="padding:18px 20px 20px;border-left:1px solid var(--rule);display:flex;flex-direction:column;gap:10px"><span class="lab" style="font-size:10.5px">Of budget</span>
+<span style="position:relative;align-self:flex-start"><span class="kpi" style="{{kVarStyle}}">{{kPct}}</span><svg aria-hidden="true" viewBox="0 0 200 80" preserveAspectRatio="none" style="position:absolute;left:-14px;top:-12px;width:calc(100% + 28px);height:calc(100% + 22px);overflow:visible"><path d="M22 10C76 -3 182 3 194 36C204 66 110 82 48 74C6 68 -6 42 18 18C38 2 110 0 156 8" stroke="#C8401A" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg></span>
+<span class="mono" style="font-size:11.5px;color:var(--ink2)">{{kWord}}</span></div>
+</div>
+</section>
+
+<div class="bar" style="padding:26px 48px 0;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center">
+<div role="group" aria-label="View" style="display:flex">
+<button class="chip" onClick="{{toggleCompare}}" aria-pressed="{{compareOn}}" style="{{compareStyle}}">Compare to budget</button>
+<button class="chip" onClick="{{expandAll}}">Expand all</button>
+<button class="chip" onClick="{{collapseAll}}">Collapse all</button>
+</div>
+<span class="mono" style="margin-left:auto;display:flex;gap:18px;flex-wrap:wrap;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)">
+<span style="display:flex;align-items:center;gap:7px"><span style="width:12px;height:12px;border:1px solid var(--ink)"></span>You enter</span>
+<span style="display:flex;align-items:center;gap:7px"><span style="width:12px;height:12px;border:1px solid var(--ink);position:relative;overflow:hidden"><span style="position:absolute;top:0;right:0;border-top:6px solid var(--ink2);border-left:6px solid transparent"></span></span>From another plan</span>
+<span style="display:flex;align-items:center;gap:7px"><span style="width:12px;height:12px;border:1px solid var(--mute);background:var(--paper2)"></span>Actual</span>
+<span style="display:flex;align-items:center;gap:7px"><span style="width:12px;height:12px;border:1px solid var(--red);background:#F9E3D6"></span>Not submitted</span>
+</span>
+</div>
+
+<div class="wrap" style="display:flex;flex-wrap:wrap;gap:24px;padding:18px 48px 48px;align-items:flex-start">
+
+<div class="gwrap sheet" style="flex:999 1 560px;min-width:0;overflow:auto;max-height:620px">
+<table class="g" style="min-width:{{tableMin}}">
+<thead><tr><th scope="col" style="padding-left:16px;min-width:240px"><span class="lab" style="font-size:10.5px">Account</span></th>
+<sc-for list="{{headers}}" as="h" hint-placeholder-count="7"><th scope="col" style="{{h.style}}"><span style="display:flex;flex-direction:column;align-items:flex-end;gap:3px"><span style="font-family:Geist,system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--ink)">{{h.t}}</span><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--mute)">{{h.sub}}</span></span></th></sc-for>
+</tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="row" hint-placeholder-count="9">
+<tr>
+<th scope="row" style="{{row.headStyle}}"><span style="display:flex;align-items:center;gap:2px">
+<sc-if value="{{row.hasKids}}" hint-placeholder-val="{{true}}"><button class="chev" onClick="{{row.toggle}}" aria-expanded="{{row.open}}" aria-label="{{row.toggleLabel}}">{{row.chevron}}</button></sc-if>
+<sc-if value="{{row.leaf}}" hint-placeholder-val="{{false}}"><span style="width:28px;flex:none"></span></sc-if>
+<span>{{row.label}}</span>
+<sc-if value="{{row.hasSrc}}" hint-placeholder-val="{{false}}"><span class="mono" style="margin-left:10px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2);border:1px solid #CFC6B5;padding:1px 6px">↳ {{row.src}}</span></sc-if>
+</span></th>
+<sc-for list="{{row.cells}}" as="cell" hint-placeholder-count="7"><td style="{{cell.style}}">
+<sc-if value="{{cell.mark}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="position:absolute;top:0;right:0;border-top:7px solid #4A443B;border-left:7px solid transparent"></span></sc-if>
+<sc-if value="{{cell.note}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="position:absolute;top:0;left:0;border-top:7px solid #C8401A;border-right:7px solid transparent"></span></sc-if>
+<button class="cb" onClick="{{cell.pick}}" aria-label="{{cell.aria}}">{{cell.text}}</button>
+</td></sc-for>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+
+<aside aria-label="Cell details" class="sheet" style="flex:1 1 300px;max-width:380px;min-width:0;display:flex;flex-direction:column;border-color:#CFC6B5">
+<div style="padding:20px 22px 18px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--rule)">
+<span class="lab" style="font-size:10.5px">{{d.title}}</span>
+<span style="font-size:44px;line-height:1;font-weight:600;letter-spacing:-.045em;font-variant-numeric:tabular-nums">{{d.value}}</span>
+<span style="{{d.badgeStyle}}">{{d.badge}}</span>
+</div>
+<sc-if value="{{d.editable}}" hint-placeholder-val="{{false}}">
+<div style="padding:16px 22px;display:flex;flex-direction:column;gap:9px;border-bottom:1px solid var(--rule)">
+<label for="amt" class="lab" style="font-size:10.5px;color:var(--ink)">Change amount</label>
+<div style="display:flex">
+<input id="amt" inputMode="decimal" value="{{d.draft}}" onChange="{{d.onDraft}}" class="mono" style="flex:1;min-width:0;min-height:46px;border:1px solid var(--ink);border-right:0;background:#FFFFFF;padding:0 12px;font-size:16px;font-variant-numeric:tabular-nums;border-radius:0">
+<button onClick="{{d.apply}}" style="min-height:46px;padding:0 18px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);font:inherit;font-size:14px;font-weight:500;cursor:pointer;border-radius:0">Apply</button>
+</div>
+<span style="font-size:13px;color:var(--ink2)">Totals and the cash flow plan move as you apply.</span>
+</div>
+</sc-if>
+<dl style="margin:0;padding:6px 22px 14px;display:grid;grid-template-columns:auto 1fr;font-size:14px">
+<sc-for list="{{d.lines}}" as="ln" hint-placeholder-count="3"><dt style="color:var(--ink2);padding:10px 0;border-bottom:1px solid var(--rule)">{{ln.k}}</dt><dd class="mono" style="margin:0;text-align:right;padding:10px 0;border-bottom:1px solid var(--rule);font-size:13.5px">{{ln.v}}</dd></sc-for>
+</dl>
+<sc-if value="{{d.hasNote}}" hint-placeholder-val="{{false}}">
+<div style="margin:0 22px 16px;padding:12px 14px;border:1px solid var(--red);background:#F9EEE6;display:flex;flex-direction:column;gap:5px">
+<span class="lab" style="font-size:10px;color:var(--red)">Comment · Engineering finance</span>
+<span style="font-size:14px;line-height:1.5">{{d.note}}</span>
+</div>
+</sc-if>
+<div style="margin-top:auto;padding:12px 16px;border-top:1px solid var(--rule);display:flex;gap:6px;flex-wrap:wrap">
+<button class="txt">Add comment</button>
+<button class="txt">History</button>
+<button class="txt">Where it comes from</button>
+</div>
+</aside>
+
+</div>
+

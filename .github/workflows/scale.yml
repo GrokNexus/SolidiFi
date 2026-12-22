@@ -1,0 +1,44 @@
+name: scale
+
+# The scale runs (t05; t08 at S, M and L; t17 at 50k cost centres and 1.2M plan claims) take up to an hour each,
+# so they run only when started by hand.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - run: make deps
+      - run: make scale
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scale-results
+          path: |
+            engine/results/
+            /tmp/ul-runs/
+          if-no-files-found: ignore

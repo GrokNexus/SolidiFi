@@ -1,0 +1,481 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<style>
+.ut [hidden]{display:none!important}
+.ut{display:flex;flex-direction:column;gap:var(--cds-gap-lg);font-family:var(--font-anthropic-sans);color:var(--color-fg)}
+.ut-title{font-family:var(--font-anthropic-serif);font-weight:400;font-size:var(--cds-font-size-title);margin:0}
+.ut-lede{margin:var(--cds-gap-xs) 0 0;color:var(--color-fg-muted);font-size:var(--cds-font-size-body);max-width:70ch}
+.ut-lede b{color:var(--color-fg);font-weight:var(--cds-font-weight-medium);font-variant-numeric:tabular-nums}
+.ut-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--cds-gap-md)}
+.ut-tile{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-md) var(--cds-pad-lg);border-top:3px solid var(--ut-accent,var(--color-border-line));min-width:0}
+.ut-tile p{margin:0}
+.ut-k{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.ut-big{font-family:var(--font-anthropic-serif);font-weight:400;font-size:var(--cds-font-size-title);font-variant-numeric:tabular-nums;line-height:1.2;margin:var(--cds-gap-xs) 0 0}
+.ut-of{font-size:var(--cds-font-size-body);color:var(--color-fg-muted);font-family:var(--font-anthropic-sans)}
+.t-wait{--ut-accent:var(--color-warn)}.t-prog{--ut-accent:var(--ut-blue)}.t-dec{--ut-accent:var(--color-ok)}.t-test{--ut-accent:var(--color-ok)}
+.ut{--ut-blue:#2F5BEA}
+.ut-path{display:flex;flex-direction:column;gap:var(--cds-gap-sm)}
+.ut-h2{font-size:var(--cds-font-size-heading);font-weight:var(--cds-font-weight-medium);margin:0}
+.ut-hint{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);margin:0}
+.ut-gates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--cds-gap-md)}
+.ut-gate{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-md);display:flex;flex-direction:column;gap:var(--cds-gap-xs);min-width:0}
+.ut-gate .pill{align-self:flex-start}
+.ut-gate .g-item{font-weight:var(--cds-font-weight-medium)}
+.ut-gate .g-next{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.ut-tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--color-border-line);position:sticky;top:0;z-index:3;background:var(--color-bg);-webkit-overflow-scrolling:touch}
+.ut-tabs::-webkit-scrollbar{display:none}
+.ut-tab{flex:0 0 auto;appearance:none;border:0;background:none;color:var(--color-fg-muted);font:inherit;font-size:var(--cds-font-size-body);padding:10px 14px;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer;white-space:nowrap}
+.ut-tab[aria-selected="true"]{color:var(--color-fg);border-bottom-color:var(--color-fg);font-weight:var(--cds-font-weight-medium)}
+.ut-tab:focus-visible,.ut-chip:focus-visible{outline:2px solid var(--ut-blue);outline-offset:2px}
+.ut-sec{display:flex;flex-direction:column;gap:var(--cds-gap-md)}
+.ut-sec-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--cds-gap-sm)}
+.ut-tools{display:flex;flex-wrap:wrap;gap:var(--cds-gap-sm);align-items:center;min-width:0;max-width:100%}
+.ut-chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.ut-chips::-webkit-scrollbar{display:none}
+.ut-chip{flex:0 0 auto;appearance:none;font:inherit;font-size:var(--cds-font-size-caption);border:1px solid var(--color-border-line);background:var(--color-panel);color:var(--color-fg);border-radius:999px;padding:5px 12px;cursor:pointer;white-space:nowrap}
+.ut-chip[aria-pressed="true"]{background:var(--color-fg);color:var(--color-bg);border-color:var(--color-fg)}
+.ut-search{font:inherit;font-size:var(--cds-font-size-body);border:1px solid var(--color-border-line);background:var(--color-panel);color:var(--color-fg);border-radius:var(--cds-radius);padding:6px 10px;min-width:0;width:220px;max-width:100%}
+.ut-card{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);overflow:clip}
+.ut-t{width:100%;border-collapse:collapse;font-size:var(--cds-font-size-body)}
+.ut-t th{position:sticky;top:44px;background:var(--color-panel);z-index:1;text-align:left;font-size:var(--cds-font-size-caption);font-weight:var(--cds-font-weight-medium);color:var(--color-fg-muted);padding:10px 12px;border-bottom:1px solid var(--color-border-line);white-space:nowrap}
+.ut-t td{padding:10px 12px;border-bottom:1px solid var(--color-border-line);vertical-align:top}
+.ut-t tbody tr:last-child td{border-bottom:0}
+.ut-t tr.g td{background:color-mix(in srgb,var(--color-fg) 4%,var(--color-panel));font-size:var(--cds-font-size-caption);font-weight:var(--cds-font-weight-medium);color:var(--color-fg);padding:8px 12px;letter-spacing:.02em}
+.ut-t tr.g .gn{color:var(--color-fg-muted);font-weight:400;margin-left:6px}
+.ut-t .m{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.ut-t .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ut-t .nw{white-space:nowrap}
+.ut-t .main{font-weight:var(--cds-font-weight-medium)}
+.ut-empty td{color:var(--color-fg-muted);text-align:center;padding:24px}
+.pill{display:inline-block;font-size:var(--cds-font-size-caption);line-height:1.3;padding:2px 9px;border-radius:999px;white-space:nowrap;border:1px solid transparent;--c:var(--color-fg-muted);color:var(--c);background:color-mix(in srgb,var(--c) 13%,transparent)}
+.p-wait{--c:var(--color-warn)}.p-prog{--c:var(--ut-blue)}.p-done{--c:var(--color-ok)}.p-bad{--c:var(--color-bad)}
+.p-open{--c:var(--color-fg);background:transparent;border-color:var(--color-border-line)}
+.p-mute{--c:var(--color-fg-muted)}
+.who{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.who i{width:8px;height:8px;border-radius:50%;background:var(--c,var(--color-fg-muted));display:inline-block}
+.w-you{--c:var(--color-warn)}.w-cl{--c:var(--ut-blue)}
+.rate{display:flex;align-items:center;gap:8px;min-width:150px}
+.rate .bar{position:relative;flex:1;height:8px;border-radius:4px;background:color-mix(in srgb,var(--color-fg) 9%,transparent);min-width:70px}
+.rate .now{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--ut-blue)}
+.rate .was{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--color-fg-muted)}
+.rate .eight{position:absolute;top:-5px;bottom:-5px;width:0;border-left:1px dashed var(--color-fg-muted);left:80%}
+.rate .v{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:var(--cds-font-size-caption)}
+.ut-foot{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.ut-foot summary{cursor:pointer}
+@media (max-width:900px){
+  .ut-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ut-gates{grid-template-columns:1fr}
+  .ut-card{background:none;border:0;overflow:visible}
+  .ut-t,.ut-t tbody{display:block}
+  .ut-t thead{display:none}
+  .ut-t tr{display:block;background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:10px 12px;margin-bottom:8px}
+  .ut-t tr.g{background:none;border:0;padding:12px 2px 2px;margin:0}
+  .ut-t tr.g td{display:block;background:none;padding:0;font-size:var(--cds-font-size-body)}
+  .ut-t tr.g td::before{display:none}
+  .ut-t td{display:flex;gap:10px;border:0;padding:3px 0;align-items:baseline}
+  .ut-t td::before{content:attr(data-label);flex:0 0 84px;font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+  .ut-t td.main{display:block;font-size:var(--cds-font-size-body);padding-bottom:6px}
+  .ut-t td.main::before,.ut-t td.idx::before{display:none}
+  .ut-t td.idx{display:block;padding:0 0 2px}
+  .ut-t td:empty{display:none}
+  .ut-t td.n{text-align:left}
+  .ut-t .ut-empty td{display:block}
+  .ut-tools{width:100%}
+  .ut-chips{flex:1 1 100%;min-width:0}
+  .ut-search{width:100%}
+  .rate{min-width:0;flex:1}
+}
+@media (prefers-reduced-motion:no-preference){.ut-tab,.ut-chip{transition:color var(--cds-dur-slow) var(--cds-ease-out),background var(--cds-dur-slow) var(--cds-ease-out)}}
+@media print{.ut-tabs,.ut-tools{display:none}.ut-t th{position:static}}
+</style>
+
+<div class="ut">
+<header id="top">
+  <h1 class="ut-title">Universal Ledger tracker</h1>
+  <p class="ut-lede" data-read lang="en"><b data-draw="sWait" data-source="summary" data-field="waits" data-row="0">—</b> items wait on you, <b data-draw="sProg" data-source="summary" data-field="in_progress" data-row="0">—</b> are in progress, and <b data-draw="sTest" data-source="summary" data-field="tests_pass" data-row="0">—</b> of <b data-draw="sTestT" data-source="summary" data-field="tests_total" data-row="0">—</b> test runs pass. The platform is rated <b data-draw="sRate" data-source="summary" data-field="platform_rating" data-row="0">—</b> out of 10; three things stand between it and 8.5.</p>
+</header>
+
+<section class="ut-tiles" id="tiles">
+  <div class="ut-tile t-wait" id="tile-wait" data-embeddable>
+    <p class="ut-k">Waits on you</p>
+    <p class="ut-big dash-skeleton" data-draw="kWait" data-source="summary" data-field="waits" data-row="0">—</p>
+  </div>
+  <div class="ut-tile t-prog" id="tile-prog" data-embeddable>
+    <p class="ut-k">In progress</p>
+    <p class="ut-big dash-skeleton" data-draw="kProg" data-source="summary" data-field="in_progress" data-row="0">—</p>
+  </div>
+  <div class="ut-tile t-dec" id="tile-dec" data-embeddable>
+    <p class="ut-k">Decisions built</p>
+    <p class="ut-big"><span class="dash-skeleton" data-draw="kDec" data-source="summary" data-field="dec_done" data-row="0">—</span> <span class="ut-of">of <span data-draw="kDecT" data-source="summary" data-field="dec_total" data-row="0">—</span></span></p>
+  </div>
+  <div class="ut-tile t-test" id="tile-test" data-embeddable>
+    <p class="ut-k">Test runs passing</p>
+    <p class="ut-big"><span class="dash-skeleton" data-draw="kTest" data-source="summary" data-field="tests_pass" data-row="0">—</span> <span class="ut-of">of <span data-draw="kTestT" data-source="summary" data-field="tests_total" data-row="0">—</span></span></p>
+  </div>
+</section>
+
+<section class="ut-path" id="path" data-embeddable>
+  <h2 class="ut-h2">The path to 8.5</h2>
+  <div class="ut-gates" data-draw="gates" data-source="work"></div>
+</section>
+
+<nav class="ut-tabs" role="tablist" aria-label="Tracker views">
+  <button class="ut-tab" role="tab" data-tab="work" aria-selected="true">Work</button>
+  <button class="ut-tab" role="tab" data-tab="subsystems" aria-selected="false">Subsystems</button>
+  <button class="ut-tab" role="tab" data-tab="decisions" aria-selected="false">Decisions</button>
+  <button class="ut-tab" role="tab" data-tab="limits" aria-selected="false">Open limits</button>
+  <button class="ut-tab" role="tab" data-tab="tests" aria-selected="false">Tests</button>
+  <button class="ut-tab" role="tab" data-tab="scenarios" aria-selected="false">Scenarios</button>
+  <button class="ut-tab" role="tab" data-tab="review" aria-selected="false">Accountant review</button>
+</nav>
+
+<section class="ut-sec" id="work" data-panel="work">
+  <div class="ut-sec-head">
+    <p class="ut-hint">Every workstream, grouped by area. Waiting items come first in each group.</p>
+    <div class="ut-tools">
+      <div class="ut-chips" data-for="work">
+        <button class="ut-chip" data-v="" aria-pressed="true">All</button>
+        <button class="ut-chip" data-v="Waits on you" aria-pressed="false">Waits on you</button>
+        <button class="ut-chip" data-v="In progress" aria-pressed="false">In progress</button>
+        <button class="ut-chip" data-v="Open" aria-pressed="false">Open</button>
+        <button class="ut-chip" data-v="Done" aria-pressed="false">Done</button>
+        <button class="ut-chip" data-v="Parked" aria-pressed="false">Parked</button>
+      </div>
+      <input class="ut-search" type="search" data-for="work" placeholder="Search work" aria-label="Search work">
+    </div>
+  </div>
+  <div class="ut-card" id="work-table">
+    <table class="ut-t" data-source="work" data-row-key="id">
+      <thead><tr><th data-field="item">Item</th><th data-field="status">Status</th><th data-field="owner">Owner</th><th data-field="rating" class="n">Rating</th><th data-field="next_step">Next step</th><th data-field="blocker">Blocked by</th><th data-field="where">Detail in</th><th data-field="updated">Updated</th></tr></thead>
+      <tbody data-draw="tWork"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="ut-sec" id="subsystems" data-panel="subsystems" hidden>
+  <div class="ut-sec-head">
+    <p class="ut-hint">Ratings out of 10. The bar is the rating now, the tick is where it stood before the capability build, the dashed line is 8.</p>
+  </div>
+  <div class="ut-card">
+    <table class="ut-t" data-source="subsystems" data-row-key="subsystem">
+      <thead><tr><th data-field="subsystem">Subsystem</th><th data-field="now">Rating now</th><th data-field="holds_back">What holds it back</th><th data-field="built">What it has</th></tr></thead>
+      <tbody data-draw="tSub"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="ut-sec" id="decisions" data-panel="decisions" hidden>
+  <div class="ut-sec-head">
+    <p class="ut-hint">Every settled decision in the one design, grouped by when it was built.</p>
+    <div class="ut-tools">
+      <div class="ut-chips" data-for="decisions">
+        <button class="ut-chip" data-v="" aria-pressed="true">All</button>
+        <button class="ut-chip" data-v="Building" aria-pressed="false">Building</button>
+        <button class="ut-chip" data-v="Partial" aria-pressed="false">Partial</button>
+        <button class="ut-chip" data-v="Not yet" aria-pressed="false">Not yet</button>
+        <button class="ut-chip" data-v="Done" aria-pressed="false">Done</button>
+      </div>
+      <input class="ut-search" type="search" data-for="decisions" placeholder="Search decisions" aria-label="Search decisions">
+    </div>
+  </div>
+  <div class="ut-card">
+    <table class="ut-t" data-source="decisions" data-row-key="num">
+      <thead><tr><th data-field="num" class="n">#</th><th data-field="decision">Decision</th><th data-field="status">Status</th><th data-field="area">Area</th><th data-field="note">Note</th></tr></thead>
+      <tbody data-draw="tDec"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="ut-sec" id="limits" data-panel="limits" hidden>
+  <div class="ut-sec-head">
+    <p class="ut-hint">Known weaknesses and gaps in the design, grouped by area.</p>
+    <div class="ut-tools">
+      <div class="ut-chips" data-for="limits">
+        <button class="ut-chip" data-v="!Closed" aria-pressed="true">Not closed</button>
+        <button class="ut-chip" data-v="Waits on you" aria-pressed="false">Waits on you</button>
+        <button class="ut-chip" data-v="Being fixed" aria-pressed="false">Being fixed</button>
+        <button class="ut-chip" data-v="Closed" aria-pressed="false">Closed</button>
+        <button class="ut-chip" data-v="" aria-pressed="false">All</button>
+      </div>
+      <input class="ut-search" type="search" data-for="limits" placeholder="Search limits" aria-label="Search limits">
+    </div>
+  </div>
+  <div class="ut-card">
+    <table class="ut-t" data-source="limits" data-row-key="num">
+      <thead><tr><th data-field="num" class="n">#</th><th data-field="limit">Limit</th><th data-field="state">State</th></tr></thead>
+      <tbody data-draw="tLim"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="ut-sec" id="tests" data-panel="tests" hidden>
+  <div class="ut-sec-head">
+    <p class="ut-hint">The last full run on the project copy, each test on its own fresh database, judged by its result files.</p>
+  </div>
+  <div class="ut-card">
+    <table class="ut-t" data-source="tests" data-row-key="test">
+      <thead><tr><th data-field="test">Test</th><th data-field="covers">What it covers</th><th data-field="result">Result</th><th data-field="seconds" class="n">Seconds</th><th data-field="run">Run</th></tr></thead>
+      <tbody data-draw="tTest"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="ut-sec" id="scenarios" data-panel="scenarios" hidden>
+  <div class="ut-sec-head">
+    <p class="ut-hint">The 20 platform scenarios the design has to carry.</p>
+    <div class="ut-tools">
+      <div class="ut-chips" data-for="scenarios">
+        <button class="ut-chip" data-v="" aria-pressed="true">All</button>
+        <button class="ut-chip" data-v="Partial" aria-pressed="false">Partial</button>
+        <button class="ut-chip" data-v="Done" aria-pressed="false">Done</button>
+      </div>
+    </div>
+  </div>
+  <div class="ut-card">
+    <table class="ut-t" data-source="scenarios" data-row-key="num">
+      <thead><tr><th data-field="num" class="n">#</th><th data-field="scenario">Scenario</th><th data-field="status">Status</th><th data-field="note">Proof or what is missing</th></tr></thead>
+      <tbody data-draw="tSc"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="ut-sec" id="review" data-panel="review" hidden>
+  <div class="ut-sec-head">
+    <p class="ut-hint">The 26 consolidation treatments in the review pack. Nothing moves here until a reviewer is chosen.</p>
+    <div class="ut-tools">
+      <div class="ut-chips" data-for="review">
+        <button class="ut-chip" data-v="" aria-pressed="true">All</button>
+        <button class="ut-chip" data-v="May be wrong" aria-pressed="false">May be wrong</button>
+        <button class="ut-chip" data-v="Judgement" aria-pressed="false">Judgement</button>
+        <button class="ut-chip" data-v="Plain" aria-pressed="false">Plain</button>
+      </div>
+    </div>
+  </div>
+  <div class="ut-card">
+    <table class="ut-t" data-source="review" data-row-key="num">
+      <thead><tr><th data-field="num" class="n">#</th><th data-field="item">Treatment</th><th data-field="flag">Flag</th><th data-field="check">What to check</th><th data-field="status">Status</th></tr></thead>
+      <tbody data-draw="tRev"></tbody>
+    </table>
+  </div>
+</section>
+
+<details class="ut-foot" id="notes"><summary>Where this comes from</summary>
+<p data-read lang="en">Compiled from the one design (platform-v3.md: decision log, section 9 scenarios, section 12 limits, section 13 review items, section 18.2 ratings), the last full test run (results/run_all.json), the review pack, conversation.md and the work threads in this channel. Ratings are design judgements, not benchmarks. The tracker is updated in place as work moves.</p>
+</details>
+</div>
+
+<script>
+window.UT = {q: {}, f: {work: '', decisions: '', limits: '!Closed', scenarios: '', review: ''}};
+const UT = window.UT;
+UT.pill = (v) => {
+  const m = {'Waits on you':'p-wait','In progress':'p-prog','Building':'p-prog','Being fixed':'p-prog','Done':'p-done','Pass':'p-done','Closed':'p-mute','Open':'p-open','Partial':'p-wait','Not yet':'p-bad','Fail':'p-bad','May be wrong':'p-bad','Judgement':'p-wait','Plain':'p-open','Parked':'p-mute','Rule':'p-open','Waiting for a reviewer':'p-mute'};
+  const s = document.createElement('span'); s.className = 'pill ' + (m[v] || 'p-open'); s.textContent = v; return s;
+};
+UT.rank = {'Waits on you':0,'In progress':1,'Being fixed':1,'Building':1,'Open':2,'Partial':2,'Not yet':2,'Parked':3,'Done':4,'Closed':5};
+UT.match = (r, tab, fields, field) => {
+  const f = UT.f[tab] || '', q = (UT.q[tab] || '').trim().toLowerCase();
+  if (f) { if (f[0] === '!' ? r[field] === f.slice(1) : r[field] !== f) return false; }
+  if (q && !fields.some(k => String(r[k] ?? '').toLowerCase().includes(q))) return false;
+  return true;
+};
+UT.msg = (tb, n, text) => { const tr = tb.insertRow(); tr.className = 'ut-empty'; const td = tr.insertCell(); td.colSpan = n; td.textContent = text; };
+UT.status = (tb, s, n, what) => {
+  tb.replaceChildren();
+  if (s.status === 'ok') return true;
+  UT.msg(tb, n, s.status === 'error' ? 'The ' + what + ' list could not be read.' : s.status === 'loading' ? 'Loading…' : '—');
+  return false;
+};
+UT.cell = (tr, label, cls) => { const td = tr.insertCell(); td.dataset.label = label; if (cls) td.className = cls; return td; };
+UT.group = (tb, name, count, n) => { const tr = tb.insertRow(); tr.className = 'g'; const td = tr.insertCell(); td.colSpan = n; td.textContent = name; const c = document.createElement('span'); c.className = 'gn'; c.textContent = count; td.append(c); };
+
+dash.calc('summary', {
+  title: 'Tracker counts',
+  description: 'Counts across the work list, decisions, tests and limits',
+  inputs: ['work', 'decisions', 'tests', 'limits'],
+  fn: (work, decisions, tests, limits) => {
+    if (!work.length) return [];
+    const plat = work.find(r => r.id === 'W01');
+    return [{
+      waits: work.filter(r => r.status === 'Waits on you').length,
+      in_progress: work.filter(r => r.status === 'In progress').length,
+      dec_done: decisions.filter(r => r.status === 'Done').length,
+      dec_total: decisions.length,
+      tests_pass: tests.filter(r => r.result === 'Pass').length,
+      tests_total: tests.length,
+      limits_open: limits.filter(r => r.state !== 'Closed').length,
+      platform_rating: plat ? plat.rating : ''
+    }];
+  }
+});
+const field = (f) => (el) => {
+  const s = dash.data('summary');
+  if (s.status !== 'loading') el.classList.remove('dash-skeleton');
+  if (s.status !== 'ok' || !s.data || !s.data.length) { el.textContent = '—'; return; }
+  el.textContent = s.data[0][f];
+};
+[['sWait','waits'],['sProg','in_progress'],['sTest','tests_pass'],['sTestT','tests_total'],['sRate','platform_rating'],['kWait','waits'],['kProg','in_progress'],['kDec','dec_done'],['kDecT','dec_total'],['kTest','tests_pass'],['kTestT','tests_total']].forEach(([n, f]) => dash.draw(n, field(f)));
+
+dash.draw('gates', (el) => {
+  const s = dash.data('work');
+  el.replaceChildren();
+  if (s.status !== 'ok') { el.textContent = s.status === 'error' ? 'The work list could not be read.' : '—'; return; }
+  for (const r of s.data.filter(r => r.gate === 'yes')) {
+    const d = document.createElement('div'); d.className = 'ut-gate';
+    const t = document.createElement('div'); t.className = 'g-item'; t.textContent = r.item;
+    t.dataset.source = 'work'; t.dataset.field = 'item'; t.dataset.where = 'id=' + r.id;
+    const p = UT.pill(r.status);
+    const n = document.createElement('div'); n.className = 'g-next'; n.textContent = (r.owner === 'Pentatope' ? 'You: ' : 'Claude: ') + r.next_step;
+    d.append(p, t, n); el.append(d);
+  }
+});
+
+const areaOrder = ['Platform','Consolidation & close','Planning & contracts','Core ledger & master data','Data integration','Security & API','AI','Publication & deployment','UI & grids','Testing & quality','Docs'];
+dash.draw('tWork', (tb) => {
+  const s = dash.data('work');
+  if (!UT.status(tb, s, 8, 'work')) return;
+  const rows = s.data.filter(r => UT.match(r, 'work', ['item','next_step','blocker','where','owner','area'], 'status'));
+  if (!rows.length) { UT.msg(tb, 8, 'Nothing matches.'); return; }
+  const groups = d3.group(rows, r => r.area);
+  const keys = [...groups.keys()].sort((a, b) => (areaOrder.indexOf(a) + 99) % 99 - (areaOrder.indexOf(b) + 99) % 99);
+  for (const a of keys) {
+    const g = groups.get(a).slice().sort((x, y) => (UT.rank[x.status] ?? 9) - (UT.rank[y.status] ?? 9));
+    UT.group(tb, a, g.length, 8);
+    for (const r of g) {
+      const tr = tb.insertRow(); tr.dataset.key = r.id;
+      UT.cell(tr, 'Item', 'main').textContent = r.item;
+      UT.cell(tr, 'Status').append(UT.pill(r.status));
+      const o = UT.cell(tr, 'Owner'); const w = document.createElement('span'); w.className = 'who ' + (r.owner === 'Pentatope' ? 'w-you' : 'w-cl'); w.append(document.createElement('i'), r.owner === 'Pentatope' ? 'You' : r.owner); o.append(w);
+      UT.cell(tr, 'Rating', 'n').textContent = r.rating ? r.rating : '';
+      UT.cell(tr, 'Next step').textContent = r.next_step;
+      UT.cell(tr, 'Blocked by', 'm').textContent = r.blocker;
+      UT.cell(tr, 'Detail in', 'm').textContent = r.where;
+      UT.cell(tr, 'Updated', 'm nw').textContent = r.updated;
+    }
+  }
+});
+
+dash.draw('tSub', (tb) => {
+  const s = dash.data('subsystems');
+  if (!UT.status(tb, s, 4, 'subsystem')) return;
+  const rows = s.data.slice().sort((a, b) => +b.now - +a.now);
+  for (const r of rows) {
+    const tr = tb.insertRow(); tr.dataset.key = r.subsystem;
+    UT.cell(tr, 'Subsystem', 'main').textContent = r.subsystem;
+    const c = UT.cell(tr, 'Rating');
+    const box = document.createElement('div'); box.className = 'rate';
+    const bar = document.createElement('div'); bar.className = 'bar';
+    const now = document.createElement('div'); now.className = 'now'; now.style.width = (+r.now * 10) + '%';
+    const was = document.createElement('div'); was.className = 'was'; was.style.left = 'calc(' + (+r.before * 10) + '% - 1px)';
+    const e8 = document.createElement('div'); e8.className = 'eight';
+    bar.append(now, e8, was);
+    const v = document.createElement('span'); v.className = 'v'; v.textContent = (+r.before === +r.now ? '' : r.before + ' → ') + r.now;
+    box.append(bar, v); c.append(box);
+    UT.cell(tr, 'Holds back').textContent = r.holds_back;
+    UT.cell(tr, 'Has', 'm').textContent = r.built;
+  }
+});
+
+dash.draw('tDec', (tb) => {
+  const s = dash.data('decisions');
+  if (!UT.status(tb, s, 5, 'decision')) return;
+  const rows = s.data.filter(r => UT.match(r, 'decisions', ['num','decision','area','note','batch'], 'status'));
+  if (!rows.length) { UT.msg(tb, 5, 'Nothing matches.'); return; }
+  const groups = d3.group(rows, r => r.batch);
+  for (const [b, g] of [...groups].reverse()) {
+    UT.group(tb, b, g.length + (g.length === 1 ? ' decision' : ' decisions'), 5);
+    for (const r of g) {
+      const tr = tb.insertRow(); tr.dataset.key = r.num;
+      UT.cell(tr, '#', 'n m idx').textContent = r.num;
+      UT.cell(tr, 'Decision', 'main').textContent = r.decision;
+      UT.cell(tr, 'Status').append(UT.pill(r.status));
+      UT.cell(tr, 'Area', 'm').textContent = r.area;
+      UT.cell(tr, 'Note', 'm').textContent = r.note;
+    }
+  }
+});
+
+dash.draw('tLim', (tb) => {
+  const s = dash.data('limits');
+  if (!UT.status(tb, s, 3, 'limits')) return;
+  const rows = s.data.filter(r => UT.match(r, 'limits', ['num','limit','area'], 'state'));
+  if (!rows.length) { UT.msg(tb, 3, 'Nothing matches.'); return; }
+  const groups = d3.group(rows, r => r.area);
+  const keys = [...groups.keys()].sort((a, b) => (areaOrder.indexOf(a) + 99) % 99 - (areaOrder.indexOf(b) + 99) % 99);
+  for (const a of keys) {
+    const g = groups.get(a).slice().sort((x, y) => (UT.rank[x.state] ?? 9) - (UT.rank[y.state] ?? 9) || +x.num - +y.num);
+    UT.group(tb, a, g.length, 3);
+    for (const r of g) {
+      const tr = tb.insertRow(); tr.dataset.key = r.num;
+      UT.cell(tr, '#', 'n m idx').textContent = r.num;
+      UT.cell(tr, 'Limit', 'main').textContent = r.limit;
+      UT.cell(tr, 'State').append(UT.pill(r.state));
+    }
+  }
+});
+
+dash.draw('tTest', (tb) => {
+  const s = dash.data('tests');
+  if (!UT.status(tb, s, 5, 'test')) return;
+  for (const r of s.data) {
+    const tr = tb.insertRow(); tr.dataset.key = r.test;
+    UT.cell(tr, 'Test', 'nw main').textContent = r.test;
+    UT.cell(tr, 'Covers').textContent = r.covers;
+    UT.cell(tr, 'Result').append(UT.pill(r.result));
+    UT.cell(tr, 'Seconds', 'n').textContent = d3.format(',.1f')(+r.seconds);
+    UT.cell(tr, 'Run', 'm nw').textContent = r.run;
+  }
+});
+
+dash.draw('tSc', (tb) => {
+  const s = dash.data('scenarios');
+  if (!UT.status(tb, s, 4, 'scenario')) return;
+  const rows = s.data.filter(r => UT.match(r, 'scenarios', ['scenario','note'], 'status')).sort((x, y) => (UT.rank[x.status] ?? 9) - (UT.rank[y.status] ?? 9) || +x.num - +y.num);
+  if (!rows.length) { UT.msg(tb, 4, 'Nothing matches.'); return; }
+  for (const r of rows) {
+    const tr = tb.insertRow(); tr.dataset.key = r.num;
+    UT.cell(tr, '#', 'n m idx').textContent = r.num;
+    UT.cell(tr, 'Scenario', 'main').textContent = r.scenario;
+    UT.cell(tr, 'Status').append(UT.pill(r.status));
+    UT.cell(tr, 'Note', 'm').textContent = r.note;
+  }
+});
+
+dash.draw('tRev', (tb) => {
+  const s = dash.data('review');
+  if (!UT.status(tb, s, 5, 'review')) return;
+  const fr = {'May be wrong':0,'Judgement':1,'Plain':2};
+  const rows = s.data.filter(r => UT.match(r, 'review', ['item','check'], 'flag')).sort((x, y) => fr[x.flag] - fr[y.flag] || +x.num - +y.num);
+  if (!rows.length) { UT.msg(tb, 5, 'Nothing matches.'); return; }
+  for (const r of rows) {
+    const tr = tb.insertRow(); tr.dataset.key = r.num;
+    UT.cell(tr, '#', 'n m idx').textContent = r.num;
+    UT.cell(tr, 'Treatment', 'main').textContent = r.item;
+    UT.cell(tr, 'Flag').append(UT.pill(r.flag));
+    UT.cell(tr, 'Check').textContent = r.check;
+    UT.cell(tr, 'Status', 'm').textContent = r.status;
+  }
+});
+
+const drawFor = {work: 'tWork', decisions: 'tDec', limits: 'tLim', scenarios: 'tSc', review: 'tRev'};
+document.querySelectorAll('.ut-chips').forEach((box) => {
+  const tab = box.dataset.for;
+  box.querySelectorAll('.ut-chip').forEach((b) => b.addEventListener('click', () => {
+    UT.f[tab] = b.dataset.v;
+    box.querySelectorAll('.ut-chip').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+    dash.draw(drawFor[tab]);
+  }));
+});
+document.querySelectorAll('.ut-search').forEach((inp) => inp.addEventListener('input', () => { UT.q[inp.dataset.for] = inp.value; dash.draw(drawFor[inp.dataset.for]); }));
+
+const tabs = [...document.querySelectorAll('.ut-tab')];
+UT.show = (id, link) => {
+  if (!document.querySelector('[data-panel="' + id + '"]')) return;
+  document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== id; });
+  tabs.forEach((t) => t.setAttribute('aria-selected', t.dataset.tab === id ? 'true' : 'false'));
+  if (link) dash.setLink(id);
+};
+tabs.forEach((t) => t.addEventListener('click', () => UT.show(t.dataset.tab, true)));
+UT.show((location.hash || '#work').slice(1), false);
+window.addEventListener('beforeprint', () => document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = false; }));
+window.addEventListener('afterprint', () => UT.show((tabs.find((t) => t.getAttribute('aria-selected') === 'true') || tabs[0]).dataset.tab, false));
+</script>

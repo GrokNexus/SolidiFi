@@ -1,0 +1,21 @@
+name: Design decision
+description: A question the design must settle before work can go on
+labels: [decision]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: The question
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options, with what each costs
+    validations:
+      required: true
+  - type: textarea
+    id: record
+    attributes:
+      label: Where the answer will be recorded
+      description: Product and platform decisions go in platform-v3.md section 3; engineering decisions (repo, CI, tooling) in docs/adr/

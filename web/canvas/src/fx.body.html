@@ -1,0 +1,23 @@
+<header class="hd">
+<div style="min-width:0">
+<p class="lab crumb">Close · FX rates</p>
+<h1 class="h1">FX rates, March 2027</h1>
+<p class="lede">Rates to US dollars for the March close. A rate is used only once someone other than the person who entered it approves it. Japan's translation waits on the JPY rate.</p>
+</div>
+</header>
+<div class="wrap" style="padding:20px 48px 48px">
+<div class="tscroll sheet"><table class="t" style="min-width:680px">
+<thead><tr><th scope="col">Currency</th><th scope="col" class="num">Closing rate</th><th scope="col" class="num">Average rate</th><th scope="col">Source</th><th scope="col">State</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
+<tbody>
+<sc-for list="{{rates}}" as="r" hint-placeholder-count="4"><tr>
+<th scope="row" style="font-weight:500">{{r.ccy}}</th>
+<td class="num"><sc-if value="{{r.edit}}" hint-placeholder-val="{{false}}"><input class="jin mono" inputMode="decimal" value="{{r.close}}" onChange="{{r.onClose}}" aria-label="Closing rate {{r.ccy}}" style="text-align:right;max-width:120px"></sc-if><sc-if value="{{r.view}}" hint-placeholder-val="{{true}}">{{r.close}}</sc-if></td>
+<td class="num"><sc-if value="{{r.edit}}" hint-placeholder-val="{{false}}"><input class="jin mono" inputMode="decimal" value="{{r.avg}}" onChange="{{r.onAvg}}" aria-label="Average rate {{r.ccy}}" style="text-align:right;max-width:120px"></sc-if><sc-if value="{{r.view}}" hint-placeholder-val="{{true}}">{{r.avg}}</sc-if></td>
+<td style="font-size:13px;color:var(--ink2)">{{r.src}}</td>
+<td><span class="{{r.tagCls}}">{{r.state}}</span></td>
+<td><sc-if value="{{r.canEnter}}" hint-placeholder-val="{{false}}"><button class="btn2" data-write onClick="{{r.enter}}">Enter rate</button></sc-if><sc-if value="{{r.canSubmit}}" hint-placeholder-val="{{false}}"><button class="btn" data-write onClick="{{r.submit}}" disabled="{{r.bad}}">Submit</button></sc-if><sc-if value="{{r.canApprove}}" hint-placeholder-val="{{false}}"><button class="btn2" data-write disabled="{{r.approveOff}}" title="Approved by the Treasury lead, not by the person who entered it">Approve</button></sc-if></td>
+</tr></sc-for>
+</tbody></table></div>
+<p role="status" style="margin:14px 0 0;font-size:14px">{{msg}}</p>
+<p class="note" style="margin-top:10px;font-size:13px;color:var(--ink2)">The check compares a new rate with February's. A move over 5% needs a comment before it can be submitted. Approved rates are part of the March snapshot and can't be changed after the lock.</p>
+</div>

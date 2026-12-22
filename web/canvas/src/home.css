@@ -1,0 +1,28 @@
+.hh1{font-size:clamp(44px,7.2vw,104px);line-height:.95;letter-spacing:-.045em;font-weight:600;margin:0}
+.hsec{display:grid;grid-template-columns:150px 1fr;gap:28px;padding:64px 48px 0}
+.hsec h2{font-size:clamp(28px,3.4vw,44px);line-height:1.02;letter-spacing:-.035em;font-weight:600;margin:6px 0 0}
+.hrow{display:grid;grid-template-columns:38px 132px 1fr 150px 22px;align-items:center;gap:16px;min-height:62px;padding:10px 0;border-top:1px solid var(--rule);color:var(--ink);text-decoration:none}
+.hrow:last-child{border-bottom:1px solid var(--rule)}
+.hrow:hover .t{color:var(--red)}
+.hrow:hover .ar{transform:translateX(3px);color:var(--red)}
+.ar{transition:transform .15s;color:var(--ink2)}
+.ktag{font-family:"Geist Mono",monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2);display:inline-flex;align-items:center;gap:7px}
+.kd{width:7px;height:7px;border-radius:50%;flex:none}
+.hcard{position:relative;border:1px solid var(--rule2);background-color:var(--sheet);background-image:linear-gradient(rgba(22,19,15,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(22,19,15,.045) 1px,transparent 1px);background-size:18px 18px;padding:22px 24px 24px;display:flex;flex-direction:column;gap:14px;color:var(--ink);text-decoration:none;min-height:290px;box-sizing:border-box}
+.hcard:hover{border-color:var(--ink)}
+.big{font-size:clamp(46px,5vw,72px);line-height:.92;letter-spacing:-.05em;font-weight:600;font-variant-numeric:tabular-nums}
+.app{display:grid;grid-template-columns:38px 1fr auto;gap:16px;align-items:baseline;padding:18px 0;border-top:1px solid var(--rule);color:var(--ink);text-decoration:none}
+.app:hover .t{color:var(--red)}
+@media (max-width:860px){
+ .hsec{grid-template-columns:1fr;gap:10px;padding:40px 16px 0}
+ .hero{padding:20px 16px 0 !important}
+ .hrow{grid-template-columns:1fr 22px;gap:4px 10px}
+ .hrow .num{display:none}
+ .hrow .tg,.hrow .t,.hrow .due{grid-column:1}
+ .hrow .due{text-align:left !important}
+ .hrow .ar{grid-column:2;grid-row:1 / span 3}
+ .hcards{grid-template-columns:1fr !important}
+ .hcard{min-height:0}
+ .app{grid-template-columns:1fr}
+ .app .mono:first-child{display:none}
+}

@@ -1,0 +1,126 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb">Design system · Universal Ledger interface</p>
+<h1 class="h1">Paper, ink<br>and one red<span class="dot">.</span></h1>
+<p class="lede">The rules every screen follows: the tokens, the type, the controls, and the one way a cell says where its number came from. A state is always a glyph or a pattern, never colour alone.</p>
+</div>
+</header>
+
+<section class="sec" aria-labelledby="ds1" style="padding-top:34px">
+<div class="sec-h"><span class="lab">§ 01</span><h2 id="ds1">Colour.</h2></div>
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:720px">
+<thead><tr><th scope="col" style="width:10%">Swatch</th><th scope="col" style="width:16%">Token</th><th scope="col" style="width:14%">Value</th><th scope="col" style="width:40%">Used for</th><th scope="col" class="num" style="width:20%">Contrast on paper</th></tr></thead>
+<tbody>
+<tr><th scope="row"><span style="display:block;width:32px;height:22px;background:#F6F2EA;border:1px solid #CFC6B5"></span></th><td class="mono" style="font-size:13px">paper</td><td class="mono" style="font-size:13px">#F6F2EA</td><td>Page ground, with a 22 px dot grid</td><td class="num"><br></td></tr>
+<tr><th scope="row"><span style="display:block;width:32px;height:22px;background:#FBF9F4;border:1px solid #CFC6B5"></span></th><td class="mono" style="font-size:13px">sheet</td><td class="mono" style="font-size:13px">#FBF9F4</td><td>Grids, cards and panels, with an 18 px graph grid</td><td class="num"><br></td></tr>
+<tr><th scope="row"><span style="display:block;width:32px;height:22px;background:#16130F"></span></th><td class="mono" style="font-size:13px">ink</td><td class="mono" style="font-size:13px">#16130F</td><td>Text, rules that close a block, selection</td><td class="num">17.0 : 1</td></tr>
+<tr><th scope="row"><span style="display:block;width:32px;height:22px;background:#4A443B"></span></th><td class="mono" style="font-size:13px">ink-2</td><td class="mono" style="font-size:13px">#4A443B</td><td>Secondary text, labels</td><td class="num">8.6 : 1</td></tr>
+<tr><th scope="row"><span style="display:block;width:32px;height:22px;background:#6B6458"></span></th><td class="mono" style="font-size:13px">mute</td><td class="mono" style="font-size:13px">#6B6458</td><td>Hints, numbering, timestamps</td><td class="num">5.2 : 1</td></tr>
+<tr><th scope="row"><span style="display:block;width:32px;height:22px;background:#B83A16"></span></th><td class="mono" style="font-size:13px">red</td><td class="mono" style="font-size:13px">#B83A16</td><td>Needs action, unfavourable, failed or refused, and the brand mark</td><td class="num">5.3 : 1</td></tr>
+<tr><th scope="row"><span style="display:block;width:32px;height:22px;background:#2F5D8A"></span></th><td class="mono" style="font-size:13px">blue</td><td class="mono" style="font-size:13px">#2F5D8A</td><td>Your change before you submit it, and the selection</td><td class="num">6.2 : 1</td></tr>
+<tr><th scope="row"><span style="display:block;width:32px;height:22px;background:#2B6446"></span></th><td class="mono" style="font-size:13px">green</td><td class="mono" style="font-size:13px">#2B6446</td><td>Favourable and passed, always with a sign or a word</td><td class="num">6.4 : 1</td></tr>
+<tr><th scope="row"><span style="display:block;width:32px;height:22px;background:#DCD3C3"></span></th><td class="mono" style="font-size:13px">rule</td><td class="mono" style="font-size:13px">#DCD3C3</td><td>Hairlines between rows</td><td class="num"><br></td></tr>
+</tbody>
+</table>
+</div>
+<p style="font-size:13px;color:var(--ink2);margin:10px 0 0">Tokens are kept in W3C design token format; these values are the source. Contrast figures are approximate.</p>
+</section>
+
+<section class="sec" aria-labelledby="ds2">
+<div class="sec-h"><span class="lab">§ 02</span><h2 id="ds2">Type and controls.</h2></div>
+<div class="cols" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)">
+<div class="card" style="display:flex;flex-direction:column;gap:14px">
+<span style="font-size:56px;line-height:.95;letter-spacing:-.045em;font-weight:600">Headline 76</span>
+<span style="font-size:30px;letter-spacing:-.03em;font-weight:600">Section 34</span>
+<span style="font-size:17px">Body 15 to 20, Geist, for sentences people read.</span>
+<span class="mono" style="font-size:14px">1,234,567.89 · Geist Mono, tabular, for every figure</span>
+<span class="lab">Label 11 · Geist Mono · upper case · spaced</span>
+</div>
+<div class="card" style="display:flex;flex-direction:column;gap:16px;align-items:flex-start">
+<button class="btn">Submit 3 changes →</button>
+<span style="font-size:13px;color:var(--ink2)">One primary action a screen, red with an ink offset.</span>
+<button class="btn2">Secondary</button>
+<button class="txt">Text action</button>
+<div style="display:flex"><button class="chip" aria-pressed="true">Selected</button><button class="chip">Option <span class="c">3</span></button></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><span class="tag ok">Pass</span><span class="tag bad">Fail</span><span class="tag">Waiting</span><span class="tag ink">Proposal</span></div>
+</div>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="ds3">
+<div class="sec-h"><span class="lab">§ 03</span><h2 id="ds3">Where a number came from.</h2><span class="tag">One source per cell</span></div>
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:760px">
+<thead><tr><th scope="col" style="width:20%">Source</th><th scope="col" style="width:22%">Cell</th><th scope="col" style="width:12%">Glyph</th><th scope="col" style="width:46%">Means</th></tr></thead>
+<tbody>
+@@SRC@@
+</tbody>
+</table>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="ds4">
+<div class="sec-h"><span class="lab">§ 04</span><h2 id="ds4">What else is true of it.</h2><span class="tag">Any number of flags</span></div>
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:760px">
+<thead><tr><th scope="col" style="width:22%">Flag</th><th scope="col" style="width:26%">Cell</th><th scope="col" style="width:52%">Pattern</th></tr></thead>
+<tbody>
+@@FLAGS@@
+</tbody>
+</table>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="ds6">
+<div class="sec-h"><span class="lab">§ 05</span><h2 id="ds6">Two registers, three tiers.</h2><span class="tag">From the independent UX review, 20 Dec</span></div>
+<div class="cols" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)">
+<div class="sheet tscroll" style="padding:4px 18px 8px"><table class="t" style="min-width:560px">
+<caption class="lab" style="text-align:left;padding:14px 0 10px;color:var(--mute)">Editorial for Home, Publish and AI; instrument for every work screen</caption>
+<thead><tr><th scope="col">Part</th><th scope="col">Editorial</th><th scope="col">Instrument</th></tr></thead>
+<tbody>
+<tr><th scope="row">Page ground</th><td>Paper and dot grid</td><td>Paper, no texture</td></tr>
+<tr><th scope="row">Title</th><td>40 to 76 px</td><td>24 px, one line, no full stop</td></tr>
+<tr><th scope="row">Labels</th><td>Mono, upper case</td><td>Geist 12 px, sentence case</td></tr>
+<tr><th scope="row">Rows</th><td>44 to 58 px</td><td>28 px compact, 34 px comfortable</td></tr>
+<tr><th scope="row">Primary button</th><td>Red with ink shadow</td><td>Ink fill, no shadow</td></tr>
+<tr><th scope="row">Drawn marks</th><td>Allowed on words</td><td>Never on figures</td></tr>
+</tbody></table></div>
+<div class="card" style="font-size:14.5px;line-height:1.6"><p class="lab" style="margin:0 0 8px;font-size:10px">Colour has one meaning each</p>
+<b style="color:var(--red)">Red</b>: needs action, unfavourable, failed or refused. Nothing else.<br>
+<b style="color:var(--green)">Green</b>: favourable or passed.<br>
+<b style="color:var(--blue)">Blue</b>: your own change that is not submitted yet, and the current selection.<br>
+<b>Ink</b>: in progress, selected, primary action.<br><br>
+<p class="lab" style="margin:0 0 8px;font-size:10px">A cell shows three tiers</p>
+White: you can type here. Paper: calculated or from another plan. Hatched: an actual, locked. On top, at most two marks: blue dot (your change), corner (comment). The twelve sources and eleven flags above stay in the details panel and in what a screen reader hears.</div>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="ds7">
+<div class="sec-h"><span class="lab">§ 06</span><h2 id="ds7">States every component draws.</h2></div>
+<div class="sheet tscroll" style="padding:4px 18px 8px"><table class="t" style="min-width:760px">
+<thead><tr><th scope="col" style="width:16%">State</th><th scope="col" style="width:26%">Example</th><th scope="col" style="width:58%">What the screen shows</th></tr></thead>
+<tbody>
+<tr><th scope="row">Empty</th><td>Inbox with nothing due</td><td>“Nothing needs you. The next due item is Fri 9 Apr.” Link to the calendar.</td></tr>
+<tr><th scope="row">Loading</th><td>Grid, consolidated read</td><td>Skeleton rows at the real column widths; after 1 s: “Reading 3.7 million lines, about 3 s” with Cancel.</td></tr>
+<tr><th scope="row">Calculating</th><td>Grid on a calculated model</td><td>“Calculating with the current rules” on the grid header; numbers appear when ready. Never an error page.</td></tr>
+<tr><th scope="row">Partial</th><td>Consolidation without Japan</td><td>Ink “Partial” banner: which entities are left out and why; every total says “excl. Japan”.</td></tr>
+<tr><th scope="row">Stale</th><td>Any grid after new commits</td><td>“27 commits since your view · Refresh”. Your unsubmitted changes are kept.</td></tr>
+<tr><th scope="row">Refused</th><td>Submit with a bad line</td><td>The database message word for word, on the cell it names (“line 3” is Travel, April), plus the fix: “Request an exception”.</td></tr>
+<tr><th scope="row">Lock arrived</th><td>A month closes while you edit</td><td>The cell turns hatched before you submit and the change is listed as “will be refused: April is now locked”.</td></tr>
+<tr><th scope="row">Network retry</th><td>Submit times out</td><td>“Not confirmed yet. Trying again with the same request, so it can\u2019t be booked twice.”</td></tr>
+<tr><th scope="row">No access</th><td>A screen you can\u2019t see</td><td>“You don\u2019t have access to Admin. Ask a tenant admin.” No empty page.</td></tr>
+<tr><th scope="row">Read-only</th><td>Any as-of other than live</td><td>Banner at the top; actions that change data stay visible but switched off, with the reason.</td></tr>
+</tbody></table></div>
+</section>
+
+<section class="sec" aria-labelledby="ds5">
+<div class="sec-h"><span class="lab">§ 07</span><h2 id="ds5">Rules every screen keeps.</h2></div>
+<div class="cols" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+<div class="card" style="font-size:14.5px;line-height:1.55"><p class="lab" style="margin:0 0 8px;font-size:10px">Context</p>The context control at the top of every screen holds scenario, period, entity, currency and as-of, kept in the link. Any as-of other than live shows the read-only banner and switches off actions that change data.</div>
+<div class="card" style="font-size:14.5px;line-height:1.55"><p class="lab" style="margin:0 0 8px;font-size:10px">Variance</p>Favourable comes from the account&rsquo;s benefit sign, never the number&rsquo;s sign. A zero baseline shows blank. Charts follow IBCS notation.</div>
+<div class="card" style="font-size:14.5px;line-height:1.55"><p class="lab" style="margin:0 0 8px;font-size:10px">Duties</p>Approve, apply and write-off never show to the preparer, author or owner. Agents only propose; the screen says who it waits for.</div>
+</div>
+</section>
+<div class="foot" style="height:56px"></div>

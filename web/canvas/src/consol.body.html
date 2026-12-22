@@ -1,0 +1,47 @@
+<header class="hd">
+<div style="min-width:0">
+<!--MCTX-->
+<p class="lab crumb">04 Close · Consolidation · Actual · March 2027 · USD</p>
+<h1 class="h1">Meridian Group, consolidated</h1>
+<p class="lede">Calculated on read from the five trial balances: translated, eliminated and summed. Nothing here is stored until the March snapshot is approved.</p>
+</div>
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button class="btn2">Read again</button><button class="btn" data-write disabled title="Japan KK has no March rate yet">Take March snapshot</button></div>
+</header>
+<div class="bar" style="padding:14px 48px 0"><div class="note" style="border-color:var(--ink);background:var(--sheet)"><span class="tag ink">Partial</span><span>4 of 5 entities. Japan KK is left out until its March rates are approved (close task T05), so every group figure below excludes it. The snapshot stays blocked until then.</span></div></div>
+
+<section class="bar" aria-label="Group totals" style="padding:32px 48px 0">
+<div class="kpis" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--ink);border-bottom:1px solid var(--rule)">
+<div style="padding:16px 18px 18px 0;display:flex;flex-direction:column;gap:9px"><span class="lab" style="font-size:10px">Revenue · March, excl. Japan</span><span class="kpi">16.28m</span></div>
+<div style="padding:16px 18px 18px;border-left:1px solid var(--rule);display:flex;flex-direction:column;gap:9px"><span class="lab" style="font-size:10px">Net income · March, excl. Japan</span><span class="kpi">5.21m</span></div>
+<div style="padding:16px 18px 18px;border-left:1px solid var(--rule);display:flex;flex-direction:column;gap:9px"><span class="lab" style="font-size:10px">Eliminated</span><span class="kpi" style="color:var(--ink2)">−3.06m</span></div>
+<div style="padding:16px 18px 18px;border-left:1px solid var(--rule);display:flex;flex-direction:column;gap:9px"><span class="lab" style="font-size:10px">Balance check, 4 entities</span><span class="kpi">0.00</span><span style="font-size:12px;color:var(--ink2)">Assets equal liabilities plus equity for the four entities read</span></div>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="cs1">
+<div class="sec-h"><span class="lab">§ 01</span><h2 id="cs1">By entity.</h2><span class="tag">Read in 3.4 s at commit 48,217</span></div>
+<div class="sheet tscroll" style="padding:4px 18px 8px">
+<table class="t" style="min-width:980px">
+<thead><tr><th scope="col" style="width:20%">Entity</th><th scope="col" style="width:8%">Currency</th><th scope="col" style="width:10%">Method</th><th scope="col" class="num" style="width:9%">Owned</th><th scope="col" class="num" style="width:13%">Revenue, local</th><th scope="col" class="num" style="width:13%">Translated</th><th scope="col" class="num" style="width:13%">Eliminations</th><th scope="col" class="num" style="width:14%">Contribution</th></tr></thead>
+<tbody>
+<tr><th scope="row">US Parent Inc</th><td class="mono">USD</td><td>Parent</td><td class="num">100%</td><td class="num">7,840,000</td><td class="num">7,840,000</td><td class="num">−1,220,000</td><td class="num">6,620,000</td></tr>
+<tr><th scope="row">US Services LLC</th><td class="mono">USD</td><td>Full</td><td class="num">100%</td><td class="num">3,120,000</td><td class="num">3,120,000</td><td class="num">−940,000</td><td class="num">2,180,000</td></tr>
+<tr><th scope="row">Germany Holding GmbH</th><td class="mono">EUR</td><td>Full</td><td class="num">100%</td><td class="num">4,210,000</td><td class="num">4,542,600</td><td class="num">−610,000</td><td class="num">3,932,600</td></tr>
+<tr><th scope="row">UK Trading Ltd</th><td class="mono">GBP</td><td>Full · NCI 20%</td><td class="num">80%</td><td class="num">3,050,000</td><td class="num">3,839,300</td><td class="num">−290,000</td><td class="num">3,549,300</td></tr>
+<tr><th scope="row">Japan KK</th><td class="mono">JPY</td><td>Full</td><td class="num">100%</td><td class="num">512,400,000</td><td class="num" style="color:var(--red)">No rate yet</td><td class="num"><br></td><td class="num" style="color:var(--red)">Waiting</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Group</th><td class="mono">USD</td><td><br></td><td><br></td><td><br></td><td class="num">19,341,900</td><td class="num">−3,060,000</td><td class="num">16,281,900</td></tr></tfoot>
+</table>
+</div>
+<p style="font-size:13px;color:var(--ink2);margin:10px 0 0">Japan KK’s translated amount is blank, not zero: its local revenue is known, but without a March rate it cannot be turned into dollars.</p>
+</section>
+
+<section class="sec" aria-labelledby="cs2">
+<div class="sec-h"><span class="lab">§ 02</span><h2 id="cs2">Checks.</h2></div>
+<div class="cols" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+<div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="lab" style="font-size:10px">Currency translation adjustment</span><span class="kpi" style="font-size:36px">+48,210</span><span class="tag ok" style="align-self:flex-start">Reconciles to the roll-forward</span></div>
+<div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="lab" style="font-size:10px">Intercompany difference</span><span class="kpi" style="font-size:36px;color:var(--red)">4,950</span><a class="tag bad" href="Approvals.dc.html" style="align-self:flex-start;text-decoration:none">2 pairs open →</a></div>
+<div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="lab" style="font-size:10px">Dividend difference</span><span class="kpi" style="font-size:36px;color:var(--red)">450 EUR</span><span class="tag bad" style="align-self:flex-start">Booked to IC_Diff_Dividend</span></div>
+</div>
+</section>
+<div class="foot" style="height:56px"></div>

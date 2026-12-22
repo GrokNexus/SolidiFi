@@ -1,0 +1,28 @@
+name: Bug
+description: A number, a check or a screen that is wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what should have happened
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: Test name, pack, scenario, period, entity, or the steps on the screen
+    validations:
+      required: true
+  - type: input
+    id: decision
+    attributes:
+      label: Decision or section of platform-v3.md it breaks (if known)
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [schema (db/), engine (engine/), gateway (api/), grid and screens (web/), docs, CI]
+    validations:
+      required: true
