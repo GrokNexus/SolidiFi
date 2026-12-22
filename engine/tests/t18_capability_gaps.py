@@ -1100,6 +1100,12 @@ def grids():
     R['sorted_desc'] = vals == sorted(vals, reverse=True)
     p2 = piv(pl, 'opex_by_cc', '{}', json.dumps([{'by': 'col:FY2026 P02', 'dir': 'desc'}]), 2, 5)
     R['page_2_is_rows_6_to_10'] = [r[1] for r in p2] == [r[1] for r in full[5:10]] and p2[0][0] == 6 and p2[0][3] == len(full)
+    # decision 95: a calculated grid's cursor continues the same calculation (page 2 by cursor = rows 6 to 10, same as_of_tx)
+    pc = lambda *a_: pl.execute("select row_key, as_of_tx, next_cursor from ledger.pivot(%s, %s, %s, %s, %s)", a_).fetchall()
+    c1 = pc('opex_by_cc', '{}', json.dumps([{'by': 'col:FY2026 P02', 'dir': 'desc'}]), 1, 5)
+    c2 = pc('opex_by_cc', json.dumps({'cursor': c1[-1][2]}), '[]', 1, None)
+    pl.commit()
+    R['calculated_cursor_continues'] = [r[0] for r in c2] == [r[1] for r in full[5:10]] and c2[0][1] == c1[0][1] == full[0][5]
     p_sorted_rows = piv(pl, 'opex_by_cc', '{}', json.dumps([{'by': 'row:CostCentre', 'dir': 'desc'}, {'by': 'row:Account'}]), 1, 1000)
     keys = [(r[1]['CostCentre'], r[1]['Account']) for r in p_sorted_rows]
     R['sorted_by_rows'] = keys == sorted(keys, key=lambda x: (tuple(-ord(ch) for ch in x[0]), x[1]))
@@ -1149,6 +1155,8 @@ def grids():
               'source': 'rule wf_benefits\n  model Workforce\n  Benefits = Salaries * Benefit_Rate[CostCentre = none, Position = none] * 2\nend'}]}, 'rule change')
     s.commit()
     R['stale_after_rule_change'] = refused(pl, lambda: pl.execute("select * from ledger.pivot('opex_by_cc')"), 'not calculated under the rules in force')
+    R['cursor_refused_after_rule_change'] = refused(pl, lambda: pl.execute("select * from ledger.pivot('opex_by_cc', %s)", (json.dumps({'cursor': c1[-1][2]}),)),
+                                                    'rules changed since this page was read')
     Calc(Engine(s), 'Plan').cache()
     after = piv(pl, 'opex_by_cc', '{}', '[]', 1, 1000)
     pl.commit()

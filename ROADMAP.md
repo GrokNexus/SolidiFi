@@ -14,6 +14,7 @@ session, so keep it to 30 lines or fewer.
 | Repo home (M0.1) | T01-repo-home | in review: pull request 1, CI green | review and merge | the owner's review | 2026-12-22 |
 | v3 import (M0.2) | T01-repo-home | done | built schema equals the tested one; loads clean (94 tables) | none | 2026-12-20 |
 | Tests here (M0.3) | T01-repo-home | done: 21 of 21 here, 17 of 17 functional in CI | none | none | 2026-12-22 |
+| Grid contract from R4 (M1.3) | R4 comparison | built, tests written, not run here | run t18 and t19, then push | yes to install psycopg and duckdb here | 2026-12-22 |
 | Working grid (M1) | none yet | not started | M1.1 grid base ADR | M0.3 tests green here | 2026-12-20 |
 
 ---
@@ -97,7 +98,7 @@ Goal: the Opex grid on the canvas (Platform Engineering, US Parent Inc, Forecast
 |---|---|---|
 | M1.1 | Choose the grid base. Recommended: change `web/canvas/src/grid.js` in place, because it already follows section 19.3 and 19.4 (cell tiers, keys, write flow). The older `studio` grid (Rust kernel, TypeScript) is looked at for ideas only | ADR records the choice; one grid component, no second one |
 | M1.2 | Demo tenant: a seed script builds a company from `packs/default` with Workforce, Capex and Opex input claims that match today's canvas figures | `make demo` gives a database where the Opex grid's numbers equal opex.json's, but come from claims |
-| M1.3 | Close the last schema gap from section 19.16: `ledger.pivot` returns per-cell `cell_meta` (tier, source, contract, comment, pending). The other two gaps there are already closed: a missing side stays blank (decision 92) and direction comes from the account or the grid (decision 93) | Decision 95 in platform-v3.md section 3, schema part edited in place, test added; `make test` green |
+| M1.3 | Close the last schema gap from section 19.16: `ledger.pivot` returns per-cell `cell_meta` (tier, source, contract, comment, pending). The other two gaps there are already closed: a missing side stays blank (decision 92) and direction comes from the account or the grid (decision 93). Partly built 2026-12-22 from the R4 review: reads pinned to one commit with a cursor (95), a form save that refuses a cell changed since it was read (96), a state per cell with value or missing, hidden, via (input, rule, contract) and editable with why (97), rounding ties by key (98). Still open: the contract's name, comment and pending on a cell | Decisions 95 to 98 in platform-v3.md section 3 with their tests; the rest of cell_meta as its own decision; `make test` green |
 | M1.4 | Gateway: the five calls in the picture. Signed identity per request into `ledger.assume` (decision 86). Local-only dev sign-in that picks one of the pack's people (Admin, Approver, Planner) | API tests on a fresh database: read, submit, retry with the same `request_id` returns the same commit, refusal names the line |
 | M1.5 | Grid reads and writes through the gateway: dirty buffer, "Submit N changes", re-read at the receipt, refusal mapped from "line n" back to the cell with the message as written, read-only banner when not Live | Browser test (Playwright) in CI |
 | M1.6 | Received rows (Salaries and Benefits from Workforce, Depreciation from Capex) shown as received through their contracts, read-only, explained by the contract | Explain on Salaries shows the contract `wf_to_opex` and the Workforce cells behind it |
@@ -209,7 +210,7 @@ None of these block M0. Each is needed by the milestone shown.
 [ ] M0.3  make test green locally; ci workflow green on GitHub
 [ ] M1.1  ADR: grid base
 [ ] M1.2  make demo: seed tenant matching opex.json from claims
-[ ] M1.3  ledger.pivot cell_meta (decision 95 + test); null and direction already done (decisions 92, 93)
+[~] M1.3  ledger.pivot cell_meta: pinned reads, conflict check, cell states, ties (decisions 95 to 98) built; contract name, comment, pending open
 [ ] M1.4  gateway: read, valid members, submit (idempotent), explain, change feed
 [ ] M1.5  grid.js on the gateway; Playwright test: edit, submit, reload, persisted
 [ ] M1.6  received rows explained by their contracts

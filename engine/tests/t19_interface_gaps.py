@@ -1,4 +1,4 @@
-"""Decisions 87 to 94: the schema gaps the interface instruction named (platform-v3.md section 19.12), each tested.
+"""Decisions 87 to 98: the schema gaps the interface instruction named (platform-v3.md section 19.12), each tested.
   pivot      87 columns as several dimensions; 88 grids at the trial-balance grain read the TB totals, not the claims:
              the same cells and hidden flags both ways, exact between merges, row security kept
   feed       89 a commit wakes listeners (only when it commits); ledger.changes says what changed, within the caller's scope
@@ -8,6 +8,9 @@
   defects    92 to 94, the UX review's schema defects: a missing side gives a blank variance and claims netting to zero
              read 0 in a TB grid; no default direction (a grid may state one for accounts without their own, never
              reverse one); work items carry a due date set at creation or by an event, kept in the history, sortable
+  grid       95 to 98, from the DaTaKaku R4 review: a read pinned to one commit, its pages continued by cursor while others
+             save, an explicit cut, late lower commits and a changed grid refused; a form saved with the commit it was read
+             at refuses a cell changed since; a state for every cell; rounding ties by a stable key, not by position
 Every expected figure is worked out here from what is read before the call, not read back from what is tested.
 
 Run: PGDATABASE=lm python3 tests/t19_interface_gaps.py"""
@@ -408,8 +411,132 @@ def main():
     s.commit()
     dx['ok'] = ok(dx)
 
+    # ============================================================== 95 to 98: the grid contract (from the DaTaKaku R4 review)
+    gc = R['grid_contract'] = {}
+    piv2 = lambda c_, grid, params='{}', sort='[]', page=1, size=1000: c_.execute(
+        "select row_no, row_key, cells, total_rows, hidden_detail, as_of_tx, read_from, cell_states, next_cursor from ledger.pivot(%s, %s, %s, %s, %s)",
+        (grid, params if isinstance(params, str) else json.dumps(params), sort, page, size)).fetchall()
+    rows_of = lambda rows: [(json.dumps(r[1], sort_keys=True), {k: str(v) for k, v in r[2].items()}) for r in rows]
+    def follow(c_, grid, params, size):
+        """Every page of one read: the first fresh, the rest by cursor. Returns the rows, the as_of_tx of each page and a
+        function that writes between the first page and the second (set before calling)."""
+        first = piv2(c_, grid, params, '[]', 1, size); c_.commit()
+        out, txs, cur = list(first), [first[0][5]], first[-1][8]
+        if follow.between: follow.between(); follow.between = None
+        while cur:
+            pg = piv2(c_, grid, {'cursor': cur}); c_.commit()
+            out += pg; txs.append(pg[0][5]); cur = pg[-1][8]
+        return out, txs
+    follow.between = None
+    ccs = [r[0] for r in s.q(f"""select distinct cc.code from ul.claim c join ul.member cc on cc.tenant_id = c.tenant_id and cc.member_id = c.d{cc_slot}
+              join ul.member en on en.tenant_id = c.tenant_id and en.member_id = c.entity_id
+              where c.tenant_id = ul.t() and en.code = 'OpsUS' and c.workspace_id is null order by 1""")]
+    plan_line = lambda acc, per, cc, amt, ent='OpsUS': dict(scenario='Plan', period=per, entity=ent, account=acc, dims={'CostCentre': cc}, model='Opex', amount=amt)
+    # 95: a read pinned to one commit. Read every page of the TB grid while someone saves between the first page and the second:
+    # the pages put together are exactly the grid as it stood, and all carry the first page's commit
+    for route, params in (('tb_total', {}), ('claims', {'read': 'claims'})):
+        whole = piv2(ap, 'tb_by_period', params); ap.commit()
+        key_new = json.dumps({'Entity': 'OpsUS', 'Account': 'Other_Opex'}, sort_keys=True)
+        def write():
+            pl.execute("select ledger.submit(%s, 'input', %s)", (str(uuid.uuid4()), json.dumps([
+                plan_line('Travel_Expense', 'FY2026 P02', ccs[0], 1_111_00), plan_line('Other_Opex', 'FY2026 P03', ccs[0], 222_00)]))); pl.commit()
+        follow.between = write
+        paged, txs = follow(ap, 'tb_by_period', params, 7)
+        fresh = piv2(ap, 'tb_by_period', params); ap.commit()
+        gc[f'pinned_pages_{route}'] = dict(pages=len(txs), rows=len(paged),
+            ok=rows_of(paged) == rows_of(whole) and len(set(txs)) == 1 and txs[0] == whole[0][5] and len(txs) > 3
+               and fresh[0][5] > txs[0] and rows_of(fresh) != rows_of(whole)
+               and all(r[6] == route for r in paged) and [r[0] for r in paged] == list(range(1, len(paged) + 1)))
+    # an explicit cut reads the grid as it was at that commit, from the TB totals too (today's totals less what came after)
+    t_before = whole[0][5]
+    at_cut = piv2(ap, 'tb_by_period', {'cut': t_before}); ap.commit()
+    gc['explicit_cut_equals_earlier_read'] = rows_of(at_cut) == rows_of(whole) and at_cut[0][5] == t_before and at_cut[0][6] == 'tb_total'
+    # ... and a retraction after the cut is put back: retract the planner's Travel line, read at the commit before the retraction
+    cid = s.one("""select c.claim_id from ul.claim c join ul.member a on a.tenant_id = c.tenant_id and a.member_id = c.account_id
+                   where c.tenant_id = ul.t() and a.code = 'Travel_Expense' and c.amount = 111100 order by c.tx desc limit 1""")
+    pre = piv2(ap, 'tb_by_period'); ap.commit(); t_pre = pre[0][5]
+    pl.execute("select ledger.submit(%s, 'retract', %s)", (str(uuid.uuid4()), json.dumps([dict(claim_id=cid, reason='entered twice')]))); pl.commit()
+    back_at = piv2(ap, 'tb_by_period', {'cut': t_pre}); now_ = piv2(ap, 'tb_by_period'); ap.commit()
+    gc['retraction_after_cut_put_back'] = rows_of(back_at) == rows_of(pre) and rows_of(now_) != rows_of(pre)
+    s.q("select ul.tb_merge()"); s.commit()
+    gc['cut_exact_after_merge'] = rows_of(piv2(ap, 'tb_by_period', {'cut': t_pre})) == rows_of(pre); ap.commit()
+    gc['cut_in_the_future_refused'] = refused(ap, lambda: piv2(ap, 'tb_by_period', {'cut': 10**12}), 'not in the ledger yet')
+    # a commit numbered below the read's commit that becomes visible after the first page: the cursor is refused
+    pl.execute("select ledger.submit(%s, 'input', %s)", (str(uuid.uuid4()), json.dumps([plan_line('Travel_Expense', 'FY2026 P05', ccs[0], 5_00)])))  # open, not committed
+    ap.execute("select ledger.submit(%s, 'input', %s)", (str(uuid.uuid4()), json.dumps([plan_line('Travel_Expense', 'FY2026 P05', 'CC_OpsEU_00', 6_00, 'OpsEU')]))); ap.commit()
+    p1 = piv2(ap, 'tb_by_period', '{}', '[]', 1, 7); ap.commit()
+    pl.commit()                                                      # the lower-numbered commit lands now
+    gc['late_lower_commit_refuses_cursor'] = refused(ap, lambda: piv2(ap, 'tb_by_period', {'cursor': p1[-1][8]}), 'changed at or below commit')
+    # the grid's definition changed since the first page: the cursor is refused
+    p1 = piv2(ap, 'tb_by_period', '{}', '[]', 1, 7); ap.commit()
+    La.apply({'definitions': [dict(kind='grid', code='tb_by_period', source='ledger', scenarios=['Actual', 'Plan'], **{'from': 'FY2026 P01', 'to': 'FY2026 P06'},
+                                   rows=['Entity', 'Account'], columns='Period', page_size=40)]}, 'grid page size'); s.commit()
+    gc['changed_grid_refuses_cursor'] = refused(ap, lambda: piv2(ap, 'tb_by_period', {'cursor': p1[-1][8]}), 'changed since this page was read')
+    gc['cursor_for_another_grid_refused'] = refused(ap, lambda: piv2(ap, 'scen_x_period', {'cursor': p1[-1][8]}), 'this cursor is for grid')
+    gc['last_page_has_no_cursor'] = piv2(ap, 'tb_by_period', '{}', '[]', 1, 1000)[-1][8] is None; ap.commit()
+
+    # 97: cell states. Every cell of the page has one, present or missing, and they agree with the cells and hidden flags
+    for who, c_ in (('approver', ap), ('planner', pl)):
+        g_ = piv2(c_, 'tb_by_period'); c_.commit()
+        cols_ = {k for r in g_ for k in r[2]}
+        agree = all(set(r[7]) == cols_ and all((r[7][k]['state'] == 'value') == (k in r[2]) for k in cols_)
+                    and any(v['hidden'] for v in r[7].values()) == bool(r[4]) for r in g_)
+        gc[f'states_agree_{who}'] = dict(rows=len(g_), missing=sum(v['state'] == 'missing' for r in g_ for v in r[7].values()),
+                                         hidden=sum(v['hidden'] for r in g_ for v in r[7].values()),
+                                         ok=agree and any(v['state'] == 'missing' for r in g_ for v in r[7].values()))
+    La.apply({'definitions': [dict(kind='grid', code='opex_form', source='ledger', scenarios=['Plan'], **{'from': 'FY2026 P07', 'to': 'FY2026 P07'},
+                                   rows=['Entity', 'CostCentre', 'Account'], columns='Period', filters={'Entity': ['OpsUS']},
+                                   writable={'model': 'Opex', 'accounts': ['Rent', 'Other_Opex']})]}, 'form for 96 and 97'); s.commit()
+    pl.execute("select ledger.submit(%s, 'input', %s)", (str(uuid.uuid4()), json.dumps([plan_line('Rent', 'FY2026 P07', c, 100_00) for c in ccs[:2]]
+               + [plan_line('Travel_Expense', 'FY2026 P07', ccs[0], 50_00)]))); pl.commit()
+    fm = piv2(pl, 'opex_form'); pl.commit()
+    st = {(r[1]['CostCentre'], r[1]['Account']): r[7]['FY2026 P07'] for r in fm}
+    gc['form_cell_editable'] = st.get((ccs[0], 'Rent'), {}).get('editable') is True and st[(ccs[0], 'Rent')]['state'] == 'value' and st[(ccs[0], 'Rent')].get('via') == 'input'
+    gc['form_cell_not_writable'] = st.get((ccs[0], 'Travel_Expense'), {}).get('editable') is False and st[(ccs[0], 'Travel_Expense')]['why'] == 'account_not_writable'
+    s.q("insert into ul.data_lock (tenant_id, scenario_id, period_id, entity_id, level, reason, tx_from) values (ul.t(), %s, %s, %s, 'input', 'P07 plan closed', ul.begin_commit(%s, 'config', '\\x07'))",
+        (e.scenario['Plan'], e.pid['FY2026 P07'], s.one("select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id where m.tenant_id = ul.t() and d.role = 'entity' and m.code = 'OpsUS'"), P['Admin'])); s.commit()
+    st_l = {(r[1]['CostCentre'], r[1]['Account']): r[7]['FY2026 P07'] for r in piv2(pl, 'opex_form')}; pl.commit()
+    gc['form_cell_locked'] = st_l[(ccs[0], 'Rent')].get('editable') is False and st_l[(ccs[0], 'Rent')]['why'] == 'locked'
+    s.q("update ul.data_lock set tx_to = ul.begin_commit(%s, 'config', '\\x08') where tenant_id = ul.t() and reason = 'P07 plan closed'", (P['Admin'],)); s.commit()
+
+    # 96: what the screen saw. A form saved with the commit it was read at is refused when that cell changed since
+    fm = piv2(pl, 'opex_form'); pl.commit(); t_read = fm[0][5]
+    n_claims = lambda: s.one("select count(*) from ul.claim where tenant_id = ul.t()")
+    ap.execute("select ledger.submit(%s, 'input', %s)", (str(uuid.uuid4()), json.dumps([plan_line('Rent', 'FY2026 P07', ccs[0], 7_00)]))); ap.commit()
+    n0 = n_claims()
+    stale = refused(pl, lambda: pl.execute("select ledger.submit_form(%s, 'opex_form', %s, %s)", (str(uuid.uuid4()), json.dumps(
+        [{k: v for k, v in plan_line('Other_Opex', 'FY2026 P07', ccs[0], 1_00).items() if k != 'model'},
+         {k: v for k, v in plan_line('Rent', 'FY2026 P07', ccs[0], 9_00).items() if k != 'model'}]), t_read)), 'conflict: cell 2')
+    gc['changed_cell_refused'] = dict(stale, nothing_saved=n_claims() == n0, ok=stale['refused'] and n_claims() == n0 and 'cell 1 ' not in stale.get('message', ''))
+    rq = str(uuid.uuid4())
+    other_cc = {k: v for k, v in plan_line('Rent', 'FY2026 P07', ccs[1], 3_00).items() if k != 'model'}
+    t_ok = pl.execute("select ledger.submit_form(%s, 'opex_form', %s, %s)", (rq, json.dumps([other_cc]), t_read)).fetchone()[0]; pl.commit()
+    gc['other_cost_centre_saves'] = t_ok > t_read
+    ap.execute("select ledger.submit(%s, 'input', %s)", (str(uuid.uuid4()), json.dumps([plan_line('Rent', 'FY2026 P07', ccs[1], 4_00)]))); ap.commit()
+    gc['retry_returns_its_commit'] = pl.execute("select ledger.submit_form(%s, 'opex_form', %s, %s)", (rq, json.dumps([other_cc]), t_read)).fetchone()[0] == t_ok; pl.commit()
+    fm2 = piv2(pl, 'opex_form'); pl.commit()
+    t_ok2 = pl.execute("select ledger.submit_form(%s, 'opex_form', %s, %s)", (str(uuid.uuid4()), json.dumps([other_cc]), fm2[0][5])).fetchone()[0]; pl.commit()
+    gc['reread_then_saves'] = t_ok2 > fm2[0][5]
+    gc['without_read_at_as_before'] = pl.execute("select ledger.submit_form(%s, 'opex_form', %s)", (str(uuid.uuid4()), json.dumps([other_cc]))).fetchone()[0] > t_ok2; pl.commit()
+
+    # 98: ties go by the stable key, not the position: the same split asked in two orders gives each part the same amount
+    sp_ = lambda tot, w, keys: [r[1] for r in pl.execute("select * from ledger.spread(%s, %s::numeric[], %s::text[])", (tot, w, keys)).fetchall()]
+    a1 = dict(zip(['b', 'a', 'c'], sp_(100, [1, 1, 1], ['b', 'a', 'c']))); a2 = dict(zip(['a', 'c', 'b'], sp_(100, [1, 1, 1], ['a', 'c', 'b'])))
+    a3 = dict(zip(['c', 'b', 'a'], sp_(-1001, [1, 1, 1], ['c', 'b', 'a']))); a4 = dict(zip(['a', 'b', 'c'], sp_(-1001, [1, 1, 1], ['a', 'b', 'c'])))
+    pl.commit()
+    gc['spread_ties_by_key'] = a1 == a2 == {'a': 34, 'b': 33, 'c': 33} and a3 == a4 == {'a': -334, 'b': -334, 'c': -333}
+    gc['spread_without_keys_as_before'] = [r[1] for r in pl.execute("select * from ledger.spread(100, array[1, 1, 1]::numeric[])").fetchall()] == [34, 33, 33]; pl.commit()
+    gc['spread_key_count_refused'] = refused(pl, lambda: pl.execute("select * from ledger.spread(100, array[1, 1]::numeric[], array['a'])"), 'one key for each weight')
+    tg = [{k: v for k, v in plan_line('Rent', 'FY2026 P08', c, 0).items() if k != 'amount'} for c in ccs[:3]]
+    by_cc = lambda tx: {r[0]: r[1] for r in s.q(f"""select cc.code, c.amount from ul.claim c join ul.member cc on cc.tenant_id = c.tenant_id and cc.member_id = c.d{cc_slot}
+                                                    where c.tenant_id = ul.t() and c.tx = %s""", (tx,))}
+    tx1 = pl.execute("select ledger.allocate(%s, 1001, %s, array[1, 1, 1]::numeric[])", (str(uuid.uuid4()), json.dumps(tg))).fetchone()[0]; pl.commit()
+    tx2 = pl.execute("select ledger.allocate(%s, 1001, %s, array[1, 1, 1]::numeric[])", (str(uuid.uuid4()), json.dumps(tg[::-1]))).fetchone()[0]; pl.commit()
+    gc['allocate_same_in_any_order'] = dict(first=by_cc(tx1), reversed=by_cc(tx2), ok=by_cc(tx1) == by_cc(tx2) and sum(by_cc(tx1).values()) == 1001 and len(by_cc(tx1)) == 3)
+    gc['ok'] = ok(gc)
+
     R['core_unchanged'] = same
-    R['ok'] = same and all(R[k]['ok'] for k in ('pivot', 'feed', 'spread', 'cells', 'defects'))
+    R['ok'] = same and all(R[k]['ok'] for k in ('pivot', 'feed', 'spread', 'cells', 'defects', 'grid_contract'))
     R['seconds'] = round(time.time() - t0, 1)
     print(json.dumps(R, indent=1, default=str))
     json.dump(R, open(f'{RESULTS}/t19_interface_gaps.json', 'w'), indent=1, default=str)

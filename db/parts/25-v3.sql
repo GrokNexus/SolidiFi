@@ -2204,16 +2204,20 @@ create function ul.benefit_sign(p_account int) returns int language sql stable a
 
 -- Decision 58: split a signed integer total by weights so the parts are integers that add up to it exactly
 -- (largest remainder; ties go to the earlier position).
-create function ul.spread(p_total bigint, p_weights numeric[]) returns table (position_no int, amount bigint)
+-- Decision 98: when two parts have the same remainder, the extra unit goes by the part's stable key (p_keys: a member
+-- code, a period label, a target's coordinates), never by where it sits in the list, so the same split asked in another
+-- order gives every part the same amount. With no keys (or equal keys) the position decides, as before.
+create function ul.spread(p_total bigint, p_weights numeric[], p_keys text[] default null) returns table (position_no int, amount bigint)
 language plpgsql immutable as $$
 begin
+  if p_keys is not null and cardinality(p_keys) <> cardinality(p_weights) then raise exception 'spread needs one key for each weight'; end if;
   if p_total is null or coalesce(cardinality(p_weights), 0) = 0 or exists (select 1 from unnest(p_weights) w where w is null or w < 0)
      or (select sum(w) from unnest(p_weights) w) = 0 then
     raise exception 'spread needs non-negative weights that do not all equal zero'; end if;
   return query
   with a as (select i::int i, abs(p_total::numeric) * w prod, sum(w) over () den from unnest(p_weights) with ordinality t(w, i)),
   q as (select i, floor(prod / den) base, prod / den - floor(prod / den) rem from a),
-  r as (select i, base, row_number() over (order by rem desc, i) k, abs(p_total) - sum(base) over () short from q)
+  r as (select i, base, row_number() over (order by rem desc, p_keys[i], i) k, abs(p_total) - sum(base) over () short from q)
   select i, (sign(p_total) * (base + case when k <= short then 1 else 0 end))::bigint from r order by i;
 end $$;
 
@@ -2643,8 +2647,8 @@ begin
 end $$;
 
 -- Exact integer split (decision 58) and the variance with its direction (decision 60), for any caller.
-create function ledger.spread(p_total bigint, p_weights numeric[]) returns table (position_no int, amount bigint)
-language sql immutable security definer set search_path = pg_catalog, ul, pg_temp as $$ select * from ul.spread(p_total, p_weights) $$;
+create function ledger.spread(p_total bigint, p_weights numeric[], p_keys text[] default null) returns table (position_no int, amount bigint)
+language sql immutable security definer set search_path = pg_catalog, ul, pg_temp as $$ select * from ul.spread(p_total, p_weights, p_keys) $$;
 -- Decision 82: the percentage is of the baseline's size, so it reads the same way for a credit (revenue stored negative)
 -- as for a debit; favourable_pct is the favourable amount as a percentage of the baseline's size. A zero baseline gives
 -- no percentage (null), never an infinite one.
@@ -2807,7 +2811,8 @@ begin
       raise exception 'an allocation is for one scenario, one period and one unit'; end if;
   end loop;
   select jsonb_agg(t.x || jsonb_build_object('amount', s.amount) order by s.position_no) into v_lines
-  from ul.spread(p_total, p_weights) s join jsonb_array_elements(p_targets) with ordinality t(x, i) on t.i = s.position_no
+  from ul.spread(p_total, p_weights, array(select x::text from jsonb_array_elements(p_targets) with ordinality t(x, i) order by i)) s
+  join jsonb_array_elements(p_targets) with ordinality t(x, i) on t.i = s.position_no
   where s.amount <> 0;
   return ledger.submit(p_request, case when is_agent then 'propose_input' else 'input' end, v_lines, p_evidence);
 end $$;
@@ -3575,6 +3580,64 @@ begin
   return coalesce(own, said);
 end $$;
 
+-- Decision 97: the state of one grid cell, for the page ledger.pivot returns. A cell is "value" when the read found
+-- anything at it (claims that net to zero included: a real 0) and "missing" when it found nothing (decision 92: missing
+-- is never 0). "hidden" is true when part of it is summed from detail the caller is not cleared for (decision 64). A
+-- calculated grid says how its model holds the cell's account: "via" input, rule or contract (received from another
+-- model, read-only here). A form (a grid with "writable") says whether the caller can type into the cell: its
+-- coordinates (scenario, period, entity, account) must each come from the row, the column or a filter naming one
+-- member; the account must be writable in the form and held by the model as input; the scenario must be one of the
+-- form's; no lock may cover the period and entity; and no part of it may be hidden. "why" names the first rule that
+-- fails. Whether the links allow the combination is checked when the cell is saved (decision 74), not here.
+create function ul.grid_cell_state(p_app int, p_g jsonb, p_cols text[], p_filters jsonb, p_row jsonb, p_ck text,
+                                   p_amount numeric, p_hidden bool, p_present bool)
+returns jsonb language plpgsql stable as $$
+declare parts text[] := string_to_array(p_ck, ' | '); i int; r jsonb := jsonb_build_object('state', case when p_present then 'value' else 'missing' end,
+        'hidden', coalesce(p_hidden, false));
+        v_acc text; v_sc text; v_per text; v_ent text; v_model int; v_role text; v_why text; k text;
+        v_sc_id int; v_per_id int; v_ent_id int; v_acc_id int;
+begin
+  -- a coordinate from the row, else the column, else a filter that names exactly one member
+  for k in select unnest(array['Account', 'Scenario', 'Period', 'Entity']) loop
+    declare v text := p_row->>k;
+    begin
+      if v is null then
+        i := array_position(p_cols, k);
+        if i is not null then v := nullif(parts[i], ''); end if;
+      end if;
+      if v is null and jsonb_typeof(p_filters->k) = 'array' and jsonb_array_length(p_filters->k) = 1 then v := p_filters->k->>0; end if;
+      case k when 'Account' then v_acc := v; when 'Scenario' then v_sc := v; when 'Period' then v_per := v; else v_ent := v; end case;
+    end;
+  end loop;
+  if v_sc is null and jsonb_typeof(p_g->'scenarios') = 'array' and jsonb_array_length(p_g->'scenarios') = 1 then v_sc := p_g->'scenarios'->>0; end if;
+  -- how the model holds the account (calculated grids and forms)
+  if p_g ? 'model' or p_g ? 'writable' then
+    select model_id into v_model from ul.model where tenant_id = ul.t() and application_id = p_app
+       and code = coalesce(p_g->'writable'->>'model', p_g->>'model');
+    if v_acc is not null and v_model is not null then
+      select ma.role into v_role from ul.model_account ma join ul.member m on m.tenant_id = ma.tenant_id and m.member_id = ma.account_id
+        join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id and d.application_id = p_app and d.role = 'account'
+       where ma.tenant_id = ul.t() and ma.model_id = v_model and m.code = v_acc and ma.tx_to is null;
+      if v_role is not null then r := r || jsonb_build_object('via', case v_role when 'receives' then 'contract' when 'calc' then 'rule' else 'input' end); end if;
+    end if;
+  end if;
+  if not p_g ? 'writable' then return r; end if;
+  if v_acc is null or v_sc is null or v_per is null or v_ent is null then v_why := 'not_at_write_grain';
+  elsif not (p_g->'writable'->'accounts') ? v_acc then v_why := 'account_not_writable';
+  elsif v_role is distinct from 'input' then v_why := case v_role when 'receives' then 'received_by_contract' when 'calc' then 'calculated' else 'not_held_by_model' end;
+  elsif not (p_g->'scenarios') ? v_sc then v_why := 'scenario_not_in_form';
+  elsif coalesce(p_hidden, false) then v_why := 'hidden_detail';
+  else
+    select scenario_id into v_sc_id from ul.scenario where tenant_id = ul.t() and application_id = p_app and code = v_sc;
+    select period_id into v_per_id from ul.period where tenant_id = ul.t() and label = v_per and grain = 'period';
+    select m.member_id into v_ent_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+     where m.tenant_id = ul.t() and d.application_id = p_app and d.role = 'entity' and m.code = v_ent;
+    if exists (select 1 from ul.data_lock l where l.tenant_id = ul.t() and l.tx_to is null and l.scenario_id = v_sc_id
+               and l.period_id = v_per_id and (l.entity_id is null or l.entity_id = v_ent_id)) then v_why := 'locked'; end if;
+  end if;
+  return r || jsonb_build_object('editable', v_why is null) || case when v_why is null then '{}'::jsonb else jsonb_build_object('why', v_why) end;
+end $$;
+
 -- A grid definition (kind grid): {"source": "ledger" or "calculated", "model" (calculated), "scenarios": [...], "from", "to",
 -- "rows": [dimension codes, Period allowed], "columns": one dimension code or an array of them (decision 87: Period,
 -- Scenario, Entity, Account, Counterparty or a custom dimension; a cell's column key is their members joined by " | "),
@@ -3584,18 +3647,45 @@ end $$;
 -- {"model", "accounts": [...]}. ledger.pivot returns one row per row key with its cells by column, sorted by row keys or
 -- by a column's value, paged, with the total row count. Sensitivity hides the grain, never the money: a cell the caller is
 -- not cleared for is summed into its row with the custom dimensions blank and marked hidden_detail (decision 64).
+-- Decision 95: every read is pinned to one commit. A ledger read takes the newest commit when it starts (or p_params "cut",
+-- or the commit its cursor names), reads every scenario as at that commit, and returns it as as_of_tx; a calculated grid
+-- is pinned to the calculation it read. next_cursor (null on the last page) continues the same read: same grid version,
+-- parameters, sort, page size and commit, so a page never repeats or skips a row because someone saved in between. The
+-- read also counts the commits at or below its commit; if that count changes (a commit numbered below it became
+-- visible late), a fresh read starts again at a newer commit, and a cursor or an explicit cut is refused: open the grid
+-- again. Pass the cursor alone as p_params {"cursor": ...}.
+-- Decision 97: cell_states gives every cell of the page, present or missing, its state: {"state": "value" | "missing",
+-- "hidden": part of it is summed from detail the caller is not cleared for, "via": input | rule | contract (calculated
+-- grids: how the model holds the account), and, for a form, "editable" and, when not, "why"}.
 create function ledger.pivot(p_grid text, p_params jsonb default '{}', p_sort jsonb default '[]', p_page int default 1, p_page_size int default null)
-returns table (row_no int, row_key jsonb, cells jsonb, total_rows int, hidden_detail bool, as_of_tx bigint, read_from text)
+returns table (row_no int, row_key jsonb, cells jsonb, total_rows int, hidden_detail bool, as_of_tx bigint, read_from text,
+               cell_states jsonb, next_cursor text)
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
 #variable_conflict use_column
 declare b ul.login_binding := ul.bind_login(); g jsonb; sc text; v_from text; v_to text; v_filters jsonb; rw jsonb; colk text; sz int;
         cols text[]; v_tb bool; v_read text; v_sc int; p0 date; p1 date; v_pids int[]; v_cp bool; v_drop text[]; v_fe int[]; v_fa int[]; tbdims text[] := array['Period', 'Scenario', 'Entity', 'Account', 'Counterparty'];
         v_tx bigint; v_model int; v_hash bytea; srt jsonb; ord text := ''; k text; v_caller text := current_setting('ul.clearance', true);
         v_scope text := current_setting('ul.entity_scope', true); obs text; base text;
+        v_cut bigint; v_k bigint; v_k2 bigint; v_curs jsonb; v_pin text := 'fresh'; v_try int := 0; v_defv int; v_cx jsonb := '{}';
 begin
-  select body into g from ul.definition where tenant_id = b.tenant_id and application_id = b.application_id and kind = 'grid' and code = p_grid
+  -- decision 95: a cursor carries the read it continues
+  if p_params ? 'cursor' then
+    begin
+      v_curs := convert_from(decode(p_params->>'cursor', 'base64'), 'UTF8')::jsonb;
+    exception when others then raise exception 'not a cursor of ledger.pivot'; end;
+    if v_curs->>'g' is distinct from p_grid then raise exception 'this cursor is for grid %, not %', v_curs->>'g', p_grid; end if;
+    p_params := coalesce(v_curs->'p', '{}'); p_sort := coalesce(v_curs->'s', '[]'); p_page := (v_curs->>'page')::int;
+    p_page_size := (v_curs->>'z')::int; v_cut := (v_curs->>'cut')::bigint; v_k := (v_curs->>'k')::bigint;
+    v_cx := coalesce(v_curs->'cx', '{}'); v_pin := 'cursor';
+  elsif p_params ? 'cut' then
+    v_cut := (p_params->>'cut')::bigint; v_pin := 'cut';
+    if v_cut is null then raise exception 'cut is a commit number'; end if;
+  end if;
+  select body, version into g, v_defv from ul.definition where tenant_id = b.tenant_id and application_id = b.application_id and kind = 'grid' and code = p_grid
      and status = 'active' and tx_to is null;
   if g is null then raise exception 'no grid %', p_grid; end if;
+  if v_pin = 'cursor' and (v_curs->>'v')::int is distinct from v_defv then
+    raise exception 'grid % changed since this page was read (version % now %): open it again', p_grid, v_curs->>'v', v_defv; end if;
   v_from := coalesce(p_params->>'from', g->>'from'); v_to := coalesce(p_params->>'to', g->>'to', v_from);
   v_filters := coalesce(g->'filters', '{}') || coalesce(p_params->'filters', '{}');
   rw := g->'rows';
@@ -3636,6 +3726,21 @@ begin
   sz := coalesce(p_page_size, (g->>'page_size')::int, 50);
   if sz not between 1 and 1000 or coalesce(p_page, 0) < 1 then raise exception 'a page is 1 to 1000 rows, pages count from 1'; end if;
   create temp table if not exists _pv (rk jsonb, ck text, amt numeric, hid bool, acct text) on commit drop;
+  -- decision 95: pin the commit a ledger read is as at, and count the commits at or below it (one statement, one snapshot)
+  if coalesce(g->>'source', 'ledger') = 'ledger' then
+    if v_cut is null then
+      select max(l.tx), count(*) into v_cut, v_k from ul.commit_log l where l.tenant_id = b.tenant_id;
+    else
+      if v_cut > (select coalesce(max(l.tx), 0) from ul.commit_log l where l.tenant_id = b.tenant_id) then
+        raise exception 'commit % is not in the ledger yet', v_cut; end if;
+      select count(*) into v_k2 from ul.commit_log l where l.tenant_id = b.tenant_id and l.tx <= v_cut;
+      if v_k is not null and v_k2 <> v_k then
+        raise exception 'the ledger changed at or below commit % since this page was read: open the grid again', v_cut; end if;
+      v_k := v_k2;
+    end if;
+    v_cut := coalesce(v_cut, 0); as_of_tx := v_cut;
+  end if;
+  loop
   truncate _pv;
   for sc in select jsonb_array_elements_text(g->'scenarios') loop
     if v_filters ? 'Scenario' and not (v_filters->'Scenario') ? sc then continue; end if;
@@ -3662,7 +3767,17 @@ begin
                         where tenant_id = b.tenant_id and scenario_id = v_sc
                         union all
                         select period_id, entity_id, account_id, counterparty_id, sensitivity, amount, n from ul.tb_write_log
-                        where tenant_id = b.tenant_id and scenario_id = v_sc) x
+                        where tenant_id = b.tenant_id and scenario_id = v_sc
+                        -- decision 95: the totals as at the pinned commit are today's totals less every claim committed after it,
+                        -- plus every claim retracted after it (in the same snapshot, so exact; empty when the commit is the newest)
+                        union all
+                        select c.period_id, c.entity_id, c.account_id, coalesce(c.counterparty_id, 0), c.sensitivity, -c.amount, -1 from ul.claim c
+                        where c.tenant_id = b.tenant_id and c.tx > v_cut and c.scenario_id = v_sc and c.workspace_id is null
+                        union all
+                        select c.period_id, c.entity_id, c.account_id, coalesce(c.counterparty_id, 0), c.sensitivity, c.amount, 1
+                        from ul.claim_retraction r join ul.claim c on c.tenant_id = r.tenant_id and c.scenario_class = r.scenario_class
+                          and c.fiscal_year = r.fiscal_year and c.claim_id = r.claim_id
+                        where r.tenant_id = b.tenant_id and r.tx > v_cut and c.scenario_id = v_sc and c.workspace_id is null) x
                   where x.period_id = any (v_pids) and (v_fe is null or x.entity_id = any (v_fe)) and (v_fa is null or x.account_id = any (v_fa))
                   group by 1, 2, 3, 4 having sum(x.n) > 0) a
             join ul.period p on p.tenant_id = b.tenant_id and p.period_id = a.period_id
@@ -3680,14 +3795,22 @@ begin
                                        when 'Account' then x.account when 'Counterparty' then x.counterparty else x.dims->>c end, ''), ' | ' order by o)
                 from unnest(cols) with ordinality u(c, o)),
              x.amount, x.hidden_detail, x.account
-      from ledger.grid(sc, v_from, v_to, v_filters - 'Scenario') x;
+      from ledger.grid(sc, v_from, v_to, v_filters - 'Scenario', v_cut) x;
     else
       select model_id into v_model from ul.model where tenant_id = b.tenant_id and application_id = b.application_id and code = g->>'model';
       v_hash := ul.calc_rules_hash(b.application_id);
+      -- decision 95: a cursor reads the calculation its first page read; an explicit cut reads the calculation made at that commit
+      v_tx := case when v_pin = 'cursor' then (v_cx->>sc)::bigint when v_pin = 'cut' then v_cut end;
+      if v_pin = 'cursor' and (v_curs->>'h') is distinct from encode(v_hash, 'hex') then
+        raise exception 'the rules changed since this page was read: open the grid again'; end if;
       select max(c.as_of_tx) into v_tx from ul_cache.calc_cache c join ul.scenario s on s.tenant_id = c.tenant_id and s.scenario_id = c.scenario_id
-       where c.tenant_id = b.tenant_id and c.model_id = v_model and s.code = sc and c.rule_set_hash = v_hash and c.workspace_id is null;
+       where c.tenant_id = b.tenant_id and c.model_id = v_model and s.code = sc and c.rule_set_hash = v_hash and c.workspace_id is null
+         and (v_tx is null or c.as_of_tx = v_tx);
+      if v_tx is null and v_pin <> 'fresh' then
+        raise exception 'model % in % has no calculation at the commit this read is pinned to: open the grid again', g->>'model', sc; end if;
       if v_tx is null then raise exception 'model % in % is not calculated under the rules in force; the engine calculates it first', g->>'model', sc; end if;
-      as_of_tx := v_tx;
+      v_cx := v_cx || jsonb_build_object(sc, v_tx);
+      as_of_tx := greatest(as_of_tx, v_tx);
       insert into _pv
       select (select jsonb_object_agg(d, case d when 'Entity' then ul.member_code(c.entity_id) when 'Account' then ul.member_code(c.account_id)
                                                  when 'Period' then p.label when 'Counterparty' then ul.member_code(c.counterparty_id)
@@ -3718,6 +3841,16 @@ begin
                                from ul.dim dm where dm.tenant_id = c.tenant_id and dm.application_id = b.application_id and dm.code = f.key) end)));
     end if;
   end loop;
+  -- decision 95: the read holds only if the commits at or below the pinned one are the ones counted when it began
+  exit when coalesce(g->>'source', 'ledger') <> 'ledger';
+  select count(*) into v_k2 from ul.commit_log l where l.tenant_id = b.tenant_id and l.tx <= v_cut;
+  exit when v_k2 = v_k;
+  if v_pin <> 'fresh' then raise exception 'the ledger changed at or below commit % during this read: open the grid again', v_cut; end if;
+  v_try := v_try + 1;
+  if v_try >= 3 then raise exception 'the ledger kept changing below the newest commit during this read: try again'; end if;
+  select max(l.tx), count(*) into v_cut, v_k from ul.commit_log l where l.tenant_id = b.tenant_id;
+  v_cut := coalesce(v_cut, 0); as_of_tx := v_cut;
+  end loop;
   -- sort: [{"by": "row:<dimension>" | "col:<column key>" | "variance:<delta|pct|favourable|favourable_pct>", "dir": "asc" | "desc"}]
   for srt in select * from jsonb_array_elements(coalesce(nullif(p_sort, 'null'::jsonb), '[]')) loop
     k := srt->>'by';
@@ -3736,17 +3869,35 @@ begin
                  else r.cl || jsonb_build_object('variance', (select to_jsonb(v) from ledger.variance((r.cl->>%L)::numeric,
                         (r.cl->>%L)::numeric, ul.grid_direction($6, r.rk->>'Account', $5)) v)) end cells, r.h
           from r),
-    n as (select count(*)::int c from t)
-    select (row_number() over (order by %s t.row_key::text))::int, t.row_key, t.cells, n.c, t.h, $1, $4
-    from t, n order by %s t.row_key::text offset $2 limit $3 $q$, obs, obs, base, ord, ord)
-  using as_of_tx, (p_page - 1) * sz, sz, v_read, coalesce(g->'variance'->'better', '{}'), b.application_id;
+    n as (select count(*)::int c from t),
+    o as (select (row_number() over (order by %s t.row_key::text))::int rn, t.row_key, t.cells, t.h from t),
+    pg as (select * from o where o.rn > $2 and o.rn <= $2 + $3),
+    ks as (select distinct ck from a),
+    st as (select pg.rn, jsonb_object_agg(ks.ck, ul.grid_cell_state($6, $7, $8, $9, pg.row_key, ks.ck, a.s, a.h, a.rk is not null)) s
+           from pg cross join ks left join a on a.rk = pg.row_key and a.ck = ks.ck group by pg.rn)
+    select pg.rn, pg.row_key, pg.cells, n.c, pg.h, $1, $4, coalesce(st.s, '{}'),
+           case when $2 + $3 < n.c then translate(encode(convert_to(($10 || jsonb_build_object('page', $11 + 1))::text, 'UTF8'), 'base64'), E'\n', '') end
+    from pg join n on true left join st on st.rn = pg.rn order by pg.rn $q$, obs, obs, base, ord)
+  using as_of_tx, (p_page - 1) * sz, sz, v_read, coalesce(g->'variance'->'better', '{}'), b.application_id, g, cols, v_filters,
+        jsonb_build_object('g', p_grid, 'v', v_defv, 'p', p_params - 'cursor' - 'cut', 's', coalesce(nullif(p_sort, 'null'::jsonb), '[]'), 'z', sz,
+                           'cut', case when coalesce(g->>'source', 'ledger') = 'ledger' then v_cut end, 'k', v_k,
+                           'cx', case when coalesce(g->>'source', 'ledger') <> 'ledger' then v_cx end,
+                           'h', case when coalesce(g->>'source', 'ledger') <> 'ledger' then encode(v_hash, 'hex') end),
+        p_page;
 end $$;
 
 -- A form is a grid with writable accounts of one model: its cells are booked through ledger.submit as that model's input,
 -- so every check of a submission applies (scope, locks, combinations, what the model holds).
-create function ledger.submit_form(p_request uuid, p_grid text, p_cells jsonb) returns bigint
+-- Decision 96: p_read_at is the commit the screen read the form at (ledger.pivot's as_of_tx). When it is given, a cell
+-- that anything changed after that commit (a claim posted or retracted at the cell's scenario, period, entity and account,
+-- and at every dimension the cell names; dimensions it does not name count as any member, since the cell shows their
+-- total) is a conflict: nothing is saved, and the refusal names every conflicting cell by its number and the newest commit
+-- that changed it, so the screen keeps the person's edits, re-reads and asks them to look again. A retry of a request
+-- already saved returns its commit, as for every submission (decision 54), whatever happened since.
+create function ledger.submit_form(p_request uuid, p_grid text, p_cells jsonb, p_read_at bigint default null) returns bigint
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
 declare b ul.login_binding := ul.bind_login(); g jsonb; x jsonb; lines jsonb := '[]'; i int := 0;
+        f ul.claim; v_tx bigint; v_bad text[] := '{}'; v_newest bigint; v_caller text := current_setting('ul.clearance', true);
 begin
   select body into g from ul.definition where tenant_id = b.tenant_id and application_id = b.application_id and kind = 'grid' and code = p_grid
      and status = 'active' and tx_to is null;
@@ -3758,6 +3909,39 @@ begin
     if not (g->'scenarios') ? (x->>'scenario') then raise exception 'cell %: scenario % is not in form %', i, x->>'scenario', p_grid; end if;
     lines := lines || jsonb_build_array(x || jsonb_build_object('model', g->'writable'->>'model'));
   end loop;
+  if p_read_at is not null and not exists (select 1 from ul.receipt r where r.tenant_id = b.tenant_id and r.request_id = p_request) then
+    if p_read_at > (select coalesce(max(l.tx), 0) from ul.commit_log l where l.tenant_id = b.tenant_id) then
+      raise exception 'read_at %: no such commit', p_read_at; end if;
+    -- every claim at the cell counts, whatever its sensitivity: a hidden change still changes the total the person saw
+    perform set_config('ul.clearance', 'restricted', true);
+    i := 0;
+    for x in select * from jsonb_array_elements(lines) loop
+      i := i + 1;
+      f := ul.api_line(b.application_id, x || '{"amount": 1}', 'O_LEDGER');
+      select max(t) into v_tx from (
+        select c.tx t from ul.claim c
+        where c.tenant_id = b.tenant_id and c.scenario_id = f.scenario_id and c.period_id = f.period_id and c.entity_id = f.entity_id
+          and c.account_id = f.account_id and c.workspace_id is null and c.tx > p_read_at
+          and (f.counterparty_id is null or c.counterparty_id = f.counterparty_id)
+          and (f.d1 is null or c.d1 = f.d1) and (f.d2 is null or c.d2 = f.d2) and (f.d3 is null or c.d3 = f.d3) and (f.d4 is null or c.d4 = f.d4)
+          and (f.d5 is null or c.d5 = f.d5) and (f.d6 is null or c.d6 = f.d6) and (f.d7 is null or c.d7 = f.d7) and (f.d8 is null or c.d8 = f.d8)
+          and (f.d9 is null or c.d9 = f.d9) and (f.d10 is null or c.d10 = f.d10)
+        union all
+        select r.tx from ul.claim_retraction r join ul.claim c on c.tenant_id = r.tenant_id and c.scenario_class = r.scenario_class
+          and c.fiscal_year = r.fiscal_year and c.claim_id = r.claim_id
+        where r.tenant_id = b.tenant_id and r.tx > p_read_at and c.scenario_id = f.scenario_id and c.period_id = f.period_id
+          and c.entity_id = f.entity_id and c.account_id = f.account_id and c.workspace_id is null
+          and (f.counterparty_id is null or c.counterparty_id = f.counterparty_id)
+          and (f.d1 is null or c.d1 = f.d1) and (f.d2 is null or c.d2 = f.d2) and (f.d3 is null or c.d3 = f.d3) and (f.d4 is null or c.d4 = f.d4)
+          and (f.d5 is null or c.d5 = f.d5) and (f.d6 is null or c.d6 = f.d6) and (f.d7 is null or c.d7 = f.d7) and (f.d8 is null or c.d8 = f.d8)
+          and (f.d9 is null or c.d9 = f.d9) and (f.d10 is null or c.d10 = f.d10)) q;
+      if v_tx is not null then v_bad := v_bad || format('cell %s (commit %s)', i, v_tx); v_newest := greatest(v_newest, v_tx); end if;
+    end loop;
+    perform set_config('ul.clearance', v_caller, true);
+    if cardinality(v_bad) > 0 then
+      raise exception 'conflict: % changed after commit %, the one this form was read at; nothing was saved: read the form again at commit % or later',
+        array_to_string(v_bad, ', '), p_read_at, v_newest; end if;
+  end if;
   return ledger.submit(p_request, 'input', lines);
 end $$;
 
@@ -3925,7 +4109,7 @@ begin
                                                                              else jsonb_build_object(v_over, v_ids[s.position_no]) end,
                               'amount', s.amount - v_cur[s.position_no], 'kind', 'spread')
            || case when p_cell ? 'model' then jsonb_build_object('model', p_cell->>'model') else '{}' end l
-    from ul.spread(p_total - v_rest, v_w) s where s.amount - v_cur[s.position_no] <> 0) q;
+    from ul.spread(p_total - v_rest, v_w, v_ids) s where s.amount - v_cur[s.position_no] <> 0) q;
   if v_lines is null then raise exception 'the members under the parent already hold this spread: nothing to write'; end if;
   return ledger.submit(p_request, case when is_agent then 'propose_input' else 'input' end, v_lines, coalesce(p_evidence, '{}') || v_ask);
 end $$;
