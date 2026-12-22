@@ -11,9 +11,9 @@ session, so keep it to 30 lines or fewer.
 
 | Area | Thread | State | Next step | Waiting on | Updated |
 |---|---|---|---|---|---|
-| Repo home (M0.1) | T01-repo-home | in review | open the pull request | the owner's answer on repo visibility | 2026-12-20 |
+| Repo home (M0.1) | T01-repo-home | in review: pull request 1, CI green | review and merge | the owner's review | 2026-12-22 |
 | v3 import (M0.2) | T01-repo-home | done | built schema equals the tested one; loads clean (94 tables) | none | 2026-12-20 |
-| Tests here (M0.3) | T01-repo-home | 21 of 21 pass here (17 functional, 4 scale) | see CI pass on GitHub | the push | 2026-12-22 |
+| Tests here (M0.3) | T01-repo-home | done: 21 of 21 here, 17 of 17 functional in CI | none | none | 2026-12-22 |
 | Working grid (M1) | none yet | not started | M1.1 grid base ADR | M0.3 tests green here | 2026-12-20 |
 
 ---
