@@ -218,6 +218,32 @@ def plan_data(s, e, seed=7, months=PLAN_MONTHS, scen='Plan'):
     return X, dict(positions=len(positions[:60]), entities=len(ents), products=len(products[:3]), ppe=len(src['ppe']), after_window=after)
 
 
+def opex_actuals(s, e, g, months=tuple(f'FY2026 P{m:02d}' for m in range(1, 7)), accounts=('Rent', 'Travel_Expense', 'Other_Opex')):
+    """Actuals for the planned opex accounts, booked the way actuals arrive (a load of two-line journals against
+    Payables), on one of each entity's own cost centres, so that an actual-against-plan grid has rows with both
+    sides. Added 2026-12-22: since decision 92 a missing side is blank, not 0, so the variance checks need real
+    overlap; before it every row counted as having both sides. Amounts are made up and differ by month and account."""
+    L = e.links(e.pend[e.pid[months[0]]])
+    tcode = e.ltype_code
+    home = {}
+    for lt, f, q, t, p, w, pr, st in L:
+        if tcode[lt] == 'cc_entity':
+            home.setdefault(e.code[t], set()).add(e.code[f])
+    g.e = e
+    n = 0
+    for en in sorted(home):
+        if en not in g.cur:
+            continue
+        cc = sorted(home[en])[0]
+        for i, per in enumerate(months):
+            for k, acc in enumerate(accounts):
+                g.jrn(en, e.pid[per], (acc, {'dims': {'CostCentre': cc}}), 'Payables', (1000 + 37 * i + 11 * k) * 100)
+                n += 1
+    g.flush()
+    s.commit()
+    return n
+
+
 def compare(c, X):
     """Every expected cell against the calculation, and every calculated cell of the five models against the expected."""
     got = {}
@@ -1031,6 +1057,8 @@ def grids():
     add_projects(s, e)
     e = Engine(s)
     X, n = plan_data(s, e)
+    opex_actuals(s, e, g)
+    e = Engine(s)
     P, C = logins(s, e, ('Admin', 'Planner', 'Approver'))
     s.q("update ul.principal set clearance = 'personal' where tenant_id = ul.t() and display_name = 'Approver'"); s.commit()
     La = Loader(s, actor=P['Admin']); La.app = 1

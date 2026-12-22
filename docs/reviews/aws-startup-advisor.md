@@ -147,8 +147,8 @@ Verdict scale: hosting **SHIP IT**; product scope before a pilot **SIMPLIFY**.
 ## 6. Cost estimate (pilot, one region, list prices, no credits)
 
 Figures are estimates from the advisor's reference tables and public list prices as I understand them;
-they are not a quote. Check them in the AWS Pricing Calculator for your region (us-east-2, Ohio, is closest
-to Minnesota).
+they are not a quote. Check them in the AWS Pricing Calculator for your region (pick the one closest to you
+and your first customers).
 
 | Item | Size | Estimate per month |
 |---|---|---|

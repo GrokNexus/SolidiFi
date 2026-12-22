@@ -18,7 +18,7 @@ sys.path.insert(0, __import__('os').environ.get('UL_ROOT', '.'))
 from tests.common import *
 from tests.t01_dayone import OUT
 from tests.t14_ledger_api import su, login
-from tests.t18_capability_gaps import plan_data, add_projects, refused, ok, lr_split
+from tests.t18_capability_gaps import plan_data, add_projects, refused, ok, lr_split, opex_actuals
 from ulp.pack import Loader
 
 RESULTS = 'results'
@@ -31,6 +31,8 @@ def main():
     add_projects(s, e)
     e = Engine(s)
     X, n = plan_data(s, e)
+    opex_actuals(s, e, g)
+    e = Engine(s)
     # logins: the approver controls the whole group, the planner OpsUS only (entity scope from responsibility links)
     P = {n: s.one("select principal_id from ul.principal where tenant_id = ul.t() and display_name = %s", (n,)) for n in ('Admin', 'Planner', 'Approver')}
     La = Loader(s, actor=P['Admin']); La.app = 1
@@ -274,7 +276,9 @@ def main():
     dx = R['defects'] = {}
     num = lambda x: None if x is None else float(x)
     def var(o, b_, d):
-        r = s.q("select * from ledger.variance(%s::numeric, %s::numeric, %s::int)", (o, b_, d))
+        # through a ledger login, as every reader but the platform service calls the ledger API (decision 53);
+        # the platform's own app role has no use of schema ledger
+        r = pl.execute("select * from ledger.variance(%s::numeric, %s::numeric, %s::int)", (o, b_, d)).fetchall(); pl.commit()
         return [num(x) for x in r[0]] if r else []
     # 92: a missing side gives a blank variance, never one worked out against zero
     dx['observed_missing_is_blank'] = var(None, 100, -1) == [None] * 4
@@ -328,7 +332,9 @@ def main():
                 n['wrong'].append(dict(row=rk, cells=cells, expected=exp))
         n['wrong'] = n['wrong'][:3]
         return n
-    ap_rows = piv(pl, 'var_ap'); pl.commit()
+    # read by the approver (the whole group): the planner sees OpsUS only, three opex rows at most with both sides,
+    # and this check wants more than three worked-out rows (changed 2026-12-22, when decision 92 made missing blank)
+    ap_rows = piv(ap, 'var_ap'); ap.commit()
     dx['actual_vs_plan'] = j = judge(ap_rows, lambda rk: own.get(rk['Account']))
     j['ok'] = not j['wrong'] and j['both'] > 3
     bs = [r for r in ap_rows if r[1]['Account'] in said and r[2]['variance']['delta'] is not None]
