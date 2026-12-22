@@ -24,6 +24,7 @@ agent; adopting anything needs the owner's yes and an ADR.
 |---|---|---|
 | psycopg 3 | PostgreSQL driver for the engine and tests | v3 |
 | duckdb | in-process consolidated read (decision 85) | v3 |
+| numpy | array work in the engine and the consolidation operator | v3 (declared 2026-12-22) |
 
 ## Watchlist
 

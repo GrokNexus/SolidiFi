@@ -7,10 +7,12 @@ name = "solidifi-engine"
 version = "0.3.0"
 description = "Universal Ledger engine: reads claims, links, ownership, rates and frozen records from PostgreSQL and calculates on read."
 requires-python = ">=3.11"
-# The v3 engine runs on these two. duckdb is the in-process consolidated read (decision 85).
+# The v3 engine runs on these three. duckdb is the in-process consolidated read (decision 85); numpy is imported by
+# ulp/engine.py and ulp/consolidation.py (found 2026-12-22 when CI, which has no numpy preinstalled, could not import them).
 dependencies = [
   "psycopg[binary]>=3.1",
   "duckdb>=1.0",
+  "numpy>=1.26",
 ]
 
 [project.optional-dependencies]
