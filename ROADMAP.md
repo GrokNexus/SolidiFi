@@ -13,7 +13,7 @@ session, so keep it to 30 lines or fewer.
 |---|---|---|---|---|---|
 | Repo home (M0.1) | T01-repo-home | in review | open the pull request | the owner's answer on repo visibility | 2026-12-20 |
 | v3 import (M0.2) | T01-repo-home | done | built schema equals the tested one; loads clean (94 tables) | none | 2026-12-20 |
-| Tests here (M0.3) | T01-repo-home | in progress | run t01 to t19 in the new layout | psycopg and duckdb in the test environment | 2026-12-20 |
+| Tests here (M0.3) | T01-repo-home | 15 of 17 functional pass | fix t18 and t19 (decisions 92 to 94: they fail the same way in the old folder) | the design thread that owns decisions 92 to 94 | 2026-12-22 |
 | Working grid (M1) | none yet | not started | M1.1 grid base ADR | M0.3 tests green here | 2026-12-20 |
 
 ---
