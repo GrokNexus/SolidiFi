@@ -8,7 +8,7 @@ design/
   conversation.md        both sides of the design conversation, as logged while the design was built
   reference/             documents v3 loads unchanged: v2 draft notes, snapshot design
 adr/                     engineering decisions (see adr/README.md for what goes where)
-reviews/                 independent schema review, UX review, accountant review pack, hosting review
+reviews/                 independent schema review, UX review, accountant review pack, hosting review, setup scorecard
 research/                competitor research (Oracle, SAP, OneStream, Adaptive, Planful, Vena, Anaplan, Pigment,
                          Board, Jedox, newcomers)
 history.md               what was left out of the repo on purpose, and where it is
