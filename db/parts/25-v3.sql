@@ -2811,7 +2811,7 @@ begin
       raise exception 'an allocation is for one scenario, one period and one unit'; end if;
   end loop;
   select jsonb_agg(t.x || jsonb_build_object('amount', s.amount) order by s.position_no) into v_lines
-  from ul.spread(p_total, p_weights, array(select x::text from jsonb_array_elements(p_targets) with ordinality t(x, i) order by i)) s
+  from ul.spread(p_total, p_weights, array(select q.y::text from jsonb_array_elements(p_targets) with ordinality q(y, j) order by q.j)) s
   join jsonb_array_elements(p_targets) with ordinality t(x, i) on t.i = s.position_no
   where s.amount <> 0;
   return ledger.submit(p_request, case when is_agent then 'propose_input' else 'input' end, v_lines, p_evidence);

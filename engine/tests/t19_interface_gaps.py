@@ -469,7 +469,7 @@ def main():
     gc['late_lower_commit_refuses_cursor'] = refused(ap, lambda: piv2(ap, 'tb_by_period', {'cursor': p1[-1][8]}), 'changed at or below commit')
     # the grid's definition changed since the first page: the cursor is refused
     p1 = piv2(ap, 'tb_by_period', '{}', '[]', 1, 7); ap.commit()
-    La.apply({'definitions': [dict(kind='grid', code='tb_by_period', source='ledger', scenarios=['Actual', 'Plan'], **{'from': 'FY2026 P01', 'to': 'FY2026 P06'},
+    La.apply({'_replace': True, 'definitions': [dict(kind='grid', code='tb_by_period', source='ledger', scenarios=['Actual', 'Plan'], **{'from': 'FY2026 P01', 'to': 'FY2026 P06'},
                                    rows=['Entity', 'Account'], columns='Period', page_size=40)]}, 'grid page size'); s.commit()
     gc['changed_grid_refuses_cursor'] = refused(ap, lambda: piv2(ap, 'tb_by_period', {'cursor': p1[-1][8]}), 'changed since this page was read')
     gc['cursor_for_another_grid_refused'] = refused(ap, lambda: piv2(ap, 'scen_x_period', {'cursor': p1[-1][8]}), 'this cursor is for grid')

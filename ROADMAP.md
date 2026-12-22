@@ -14,7 +14,7 @@ session, so keep it to 30 lines or fewer.
 | Repo home (M0.1) | T01-repo-home | in review: pull request 1, CI green | review and merge | the owner's review | 2026-12-22 |
 | v3 import (M0.2) | T01-repo-home | done | built schema equals the tested one; loads clean (94 tables) | none | 2026-12-20 |
 | Tests here (M0.3) | T01-repo-home | done: 21 of 21 here, 17 of 17 functional in CI | none | none | 2026-12-22 |
-| Grid contract from R4 (M1.3) | R4 comparison | built, tests written, not run here | run t18 and t19, then push | yes to install psycopg and duckdb here | 2026-12-22 |
+| Grid contract from R4 (M1.3) | R4 comparison | built; 17 of 17 functional tests green here | push for review | the owner's yes to push | 2026-12-22 |
 | Working grid (M1) | none yet | not started | M1.1 grid base ADR | M0.3 tests green here | 2026-12-20 |
 
 ---
