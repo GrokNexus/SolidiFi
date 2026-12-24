@@ -406,6 +406,32 @@ create table engine_origin (
 create trigger engine_origin_append_only before update or delete on engine_origin
   for each row execute function ul.append_only();
 
+-- Decision 109: every member a claim names belongs to the dimension of its column (entity, account, flow, origin,
+-- counterparty, book, and each custom slot d1 to d10), in the claim's application. One set-based check per insert
+-- statement over the distinct combinations, so a bulk load pays once per combination, not per row. A claim naming
+-- entity 999999 or account -5 used to pass every trigger.
+create function ul.claim_member_check() returns trigger language plpgsql as $$
+declare bad record;
+begin
+  select x.col, x.mid into bad
+  from (select distinct tenant_id, application_id, entity_id, account_id, flow_id, origin_id, counterparty_id, book_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10 from new_rows) n
+  cross join lateral (values ('entity', n.entity_id), ('account', n.account_id), ('flow', n.flow_id), ('origin', n.origin_id),
+                             ('counterparty', n.counterparty_id), ('book', n.book_id), ('1', n.d1), ('2', n.d2), ('3', n.d3), ('4', n.d4), ('5', n.d5), ('6', n.d6), ('7', n.d7), ('8', n.d8), ('9', n.d9), ('10', n.d10)) x(col, mid)
+  where x.mid is not null
+    and not exists (select 1 from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+                    where m.tenant_id = n.tenant_id and m.member_id = x.mid and d.application_id = n.application_id
+                      and (d.role = x.col or d.slot::text = x.col))
+  limit 1;
+  if found then
+    raise exception 'a claim names member % as its %, which is not a member of that dimension (decision 109)', bad.mid,
+      case when bad.col ~ '^[0-9]+$' then 'd' || bad.col else bad.col end
+      using errcode = 'UL422', detail = jsonb_build_object('column', case when bad.col ~ '^[0-9]+$' then 'd' || bad.col else bad.col end, 'member', bad.mid)::text;
+  end if;
+  return null;
+end $$;
+create trigger claim_member_check after insert on claim referencing new table as new_rows
+  for each statement execute function ul.claim_member_check();
+
 create function ul.claim_after_insert() returns trigger language plpgsql as $$
 declare bad int;
 begin
@@ -539,7 +565,8 @@ returns table (member_id int) language sql stable as $$
   up as (select m from seed where m is not null union select par.p from up join par on par.c = up.m)
   select m from up $$;
 
--- Drop the cached cells the change can reach. Returns the rows dropped.
+-- Drop the cached cells the change can reach. Returns the rows dropped. This only saves space: since decision 112 a
+-- calculated read is kept fresh by ul.calc_inputs_changed_after, not by dropping rows here.
 create function ul.cache_invalidate(p_app int, p_tx_a bigint, p_tx_b bigint, p_date date) returns bigint language plpgsql as $$
 declare n bigint;
 begin
@@ -2090,8 +2117,10 @@ set search_path = pg_catalog, ul as $$
 declare v name;
 begin
   if not pg_has_role(session_user, 'ledger_gateway', 'member') then return session_user; end if;
+  -- decision 110: the assertion must have been written by this very transaction (now() is its start time), so a row
+  -- left by another cluster's transaction with the same (xid, pid) after a restore is never taken for this one
   select a.login_name into v from ul.gateway_assertion a
-  where a.xid = pg_current_xact_id_if_assigned() and a.backend_pid = pg_backend_pid();
+  where a.xid = pg_current_xact_id_if_assigned() and a.backend_pid = pg_backend_pid() and a.accepted_at = now();
   return v;                                       -- null: no verified identity in this transaction
 end $$;
 
@@ -2099,7 +2128,7 @@ end $$;
 create function ul.assume_identity(p_token text) returns name language plpgsql
 set search_path = pg_catalog, ul as $$
 declare v_payload text; v_sig text; j jsonb; k ul.gateway_key; t uuid; v_iat timestamptz; v_exp timestamptz;
-        v_nonce uuid; v_login name;
+        v_nonce uuid; v_login name; v_rand bytea;
 begin
   if not pg_has_role(session_user, 'ledger_gateway', 'member') then
     raise exception 'login % is not a gateway: it acts as itself', session_user; end if;
@@ -2110,9 +2139,12 @@ begin
   select * into k from ul.gateway_key where key_id = j->>'key';
   if k.key_id is null or not k.active then raise exception 'identity token is signed with an unknown or retired key'; end if;
   if k.gateway_login <> session_user then raise exception 'identity token key belongs to another gateway'; end if;
-  -- the signature first: nothing in the payload is believed before it is checked
-  if encode(public.hmac(convert_to(v_payload, 'utf8'), k.secret, 'sha256'), 'hex') <> v_sig then
-    raise exception 'identity token signature does not verify'; end if;
+  -- the signature first: nothing in the payload is believed before it is checked. Decision 110: compared in constant
+  -- time, as HMACs of both under a key made for this call, so the time taken says nothing about the right signature
+  v_rand := public.gen_random_bytes(32);
+  if public.hmac(public.hmac(convert_to(v_payload, 'utf8'), k.secret, 'sha256'), v_rand, 'sha256')
+     <> public.hmac(decode(v_sig, 'hex'), v_rand, 'sha256') then
+    raise exception 'identity token signature does not verify' using errcode = 'UL403'; end if;
   begin
     v_iat := to_timestamp((j->>'iat')::numeric); v_exp := to_timestamp((j->>'exp')::numeric);
     v_nonce := (j->>'nonce')::uuid; v_login := j->>'login';
@@ -2124,6 +2156,10 @@ begin
   if exists (select 1 from ul.gateway_assertion where xid = pg_current_xact_id() and backend_pid = pg_backend_pid()) then
     raise exception 'this transaction already acts for a verified identity'; end if;
   if exists (select 1 from ul.gateway_assertion where nonce = v_nonce) then raise exception 'identity token has already been used'; end if;
+  -- decision 110: a token names the transaction it was made for (pg_current_xact_id() in the payload, as "xid"), so a
+  -- token from a transaction that rolled back (its nonce never written) cannot be presented in another one
+  if j->>'xid' is null or j->>'xid' <> pg_current_xact_id()::text then
+    raise exception 'identity token was made for another transaction' using errcode = 'UL403'; end if;
   -- recorded first, so the binding policy shows this login's own row (and nothing else); any refusal below undoes it
   insert into ul.gateway_assertion (nonce, key_id, login_name, issued_at, expires_at, backend_pid, xid)
   values (v_nonce, k.key_id, v_login, v_iat, v_exp, pg_backend_pid(), pg_current_xact_id());
@@ -2366,6 +2402,69 @@ set search_path = pg_catalog, ul, pg_temp as $$ begin return ul.assume_identity(
 -- must show that amount in the ledger now; otherwise the proposal is refused (a wrong figure or a made-up source).
 -- The evidence is part of the receipt's body, so it is in the commit's hash. An agent may only propose, within its
 -- capabilities (decision 72). Returns the commit.
+-- Decision 107: every read-modify-write edit of the ledger API holds an exclusive transaction lock per edit key (tenant,
+-- scenario, entity, account) from before it reads until it commits, taken in one sorted set so two editors never deadlock. A
+-- second spread of the same parent waits for the first, then reads what the first wrote: the parent ends at a value one
+-- of them typed, never at both added (100 spread to 150 and to 200 used to end at 250). Coarse on purpose: planning edits
+-- are interactive and few; a load that inserts claims directly takes none.
+create function ul.lock_edit_keys(p_keys text[]) returns void language plpgsql as $$
+declare k text;
+begin
+  for k in select distinct x from unnest(p_keys) x where x is not null order by 1 loop
+    perform pg_advisory_xact_lock(hashtextextended('ul.edit:' || k, 0));
+  end loop;
+end $$;
+create function ul.edit_key(p_tenant uuid, p_scenario int, p_entity int, p_account int) returns text language sql immutable as $$
+  select p_tenant::text || ':' || p_scenario || ':' || p_entity || ':' || p_account $$;
+create function ul.role_member(p_app int, p_role text, p_code text) returns int language sql stable as $$
+  select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+  where m.tenant_id = ul.t() and d.application_id = p_app and d.role = p_role and m.code = p_code $$;
+-- the edit keys of API lines or cells (amount or not), resolved as the write would resolve them
+create function ul.edit_keys(p_tenant uuid, p_app int, p_lines jsonb, p_cell_value bool default false) returns text[] language plpgsql as $$
+declare x jsonb; f ul.claim; out text[] := '{}';
+begin
+  for x in select * from jsonb_array_elements(p_lines) loop
+    if x ? 'claim_id' then continue; end if;
+    f := ul.api_line(p_app, x - 'amount' || '{"amount": 1}', 'O_LEDGER', p_cell_value);
+    out := out || ul.edit_key(p_tenant, f.scenario_id, f.entity_id, f.account_id);
+  end loop;
+  return out;
+end $$;
+-- Decision 108: refusals of the ledger API carry a SQLSTATE of their own, so a caller (the gateway) maps them without
+-- reading the message: UL403 forbidden, UL409 conflict, UL422 a request id reused with another body, UL423 locked.
+-- DETAIL carries JSON with the cell or line and, for a conflict, the newest commit.
+
+-- Decision 116: fresh statistics after a bulk load. A load of thousands of claims into a year's table is read at once
+-- (a calculation, a consolidation), and the planner would read it with the statistics of the empty table until the
+-- autovacuum gets to it. Only the table owner may ANALYZE, and the service owns no tables, so this one function runs
+-- as the owner. It is the second definer function in ul, and as narrow as the first: it takes a claim class and years,
+-- builds the names itself, analyzes only claim year tables that exist, and returns how many it analyzed.
+create function ul.analyze_claims(p_class text, p_years smallint[]) returns int language plpgsql security definer
+set search_path = pg_catalog, ul, pg_temp as $$
+declare y smallint; n int := 0;
+begin
+  if p_class is null or p_class not in ('actual', 'plan', 'forecast', 'whatif') then raise exception 'no claim class %', p_class; end if;
+  foreach y in array coalesce(p_years, '{}') loop
+    if exists (select 1 from pg_class where relname = 'claim_' || p_class || '_' || y and relnamespace = 'ul'::regnamespace) then
+      execute format('analyze ul.%I', 'claim_' || p_class || '_' || y);
+      n := n + 1;
+    end if;
+  end loop;
+  return n;
+end $$;
+
+-- Decision 114: one save holds at most 5,000 cells (lines). A paste of 10,000 cells is two saves, not one transaction
+-- that holds its locks and the gateway's request for minutes. The cap lives here, in the record, so every caller meets it.
+create function ul.cells_cap() returns int language sql immutable as $$ select 5000 $$;
+create function ul.check_cells_cap(p_items jsonb, p_what text) returns void language plpgsql immutable as $$
+begin
+  if jsonb_typeof(p_items) = 'array' and jsonb_array_length(p_items) > ul.cells_cap() then
+    raise exception using errcode = 'UL413', message = format('a save holds at most %s %s; this one has %s. Split it into several saves.',
+          ul.cells_cap(), p_what, jsonb_array_length(p_items)),
+          detail = jsonb_build_object('limit', ul.cells_cap(), 'count', jsonb_array_length(p_items))::text;
+  end if;
+end $$;
+
 create function ledger.submit(p_request uuid, p_operation text, p_lines jsonb, p_evidence jsonb default null) returns bigint
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
 declare b ul.login_binding := ul.bind_login(); author ul.login_binding; v_kind text; v_body jsonb; prev record;
@@ -2378,8 +2477,9 @@ begin
      or jsonb_typeof(p_lines) is distinct from 'array' or jsonb_array_length(p_lines) = 0
      or (p_evidence is not null and jsonb_typeof(p_evidence) <> 'object') then
     raise exception 'submit needs a request id, an operation (input, propose, propose_input, approve, reject, retract), a non-empty array of lines and, if any, evidence as an object'; end if;
+  perform ul.check_cells_cap(p_lines, 'lines');
   select p.kind into v_kind from ul.principal p where p.tenant_id = b.tenant_id and p.principal_id = b.principal_id;
-  if v_kind = 'agent' and p_operation not in ('propose', 'propose_input') then raise exception 'an AI agent may only propose'; end if;
+  if v_kind = 'agent' and p_operation not in ('propose', 'propose_input') then raise exception 'an AI agent may only propose' using errcode = 'UL403'; end if;
   v_body := jsonb_build_object('op', p_operation, 'lines', p_lines, 'request', p_request);
   if p_evidence is not null then v_body := v_body || jsonb_build_object('evidence', p_evidence); end if;
   -- a retry: the same request, body and caller get the same commit back
@@ -2387,7 +2487,7 @@ begin
    where r.tenant_id = b.tenant_id and r.request_id = p_request;
   if found then
     if prev.body - 'approved_lines' is distinct from v_body or prev.actor_id <> b.principal_id then
-      raise exception 'request % was already used for another submission', p_request; end if;
+      raise exception 'request % was already used for another submission', p_request using errcode = 'UL422'; end if;
     return prev.tx;
   end if;
   begin
@@ -2439,6 +2539,8 @@ begin
       return n;
     end if;
     if p_operation = 'retract' then
+      perform ul.lock_edit_keys(array(select ul.edit_key(c.tenant_id, c.scenario_id, c.entity_id, c.account_id) from ul.claim c
+                                      where c.tenant_id = b.tenant_id and c.claim_id in (select (y->>'claim_id')::bigint from jsonb_array_elements(p_lines) y)));
       insert into ul.receipt values (b.tenant_id, p_request, n, v_body);
       for x in select * from jsonb_array_elements(p_lines) loop
         select c.* into f from ul.claim c where c.tenant_id = b.tenant_id and c.claim_id = (x->>'claim_id')::bigint
@@ -2446,10 +2548,10 @@ begin
         if f.claim_id is null then raise exception 'claim % is not an input this caller can see and retract', x->>'claim_id'; end if;
         if nullif(trim(x->>'reason'), '') is null then raise exception 'a retraction needs a reason'; end if;
         if not ul.scope_covers(current_setting('ul.entity_write_scope', true), f.entity_id) then
-          raise exception 'entity % is read-only for the caller', f.entity_id; end if;
+          raise exception 'entity % is read-only for the caller', f.entity_id using errcode = 'UL403'; end if;
         if exists (select 1 from ul.data_lock l where l.tenant_id = b.tenant_id and l.scenario_id = f.scenario_id and l.period_id = f.period_id
                     and (l.entity_id is null or l.entity_id = f.entity_id) and l.tx_to is null) then
-          raise exception 'scenario % period % entity % is locked', f.scenario_id, f.period_id, f.entity_id; end if;
+          raise exception 'scenario % period % entity % is locked', f.scenario_id, f.period_id, f.entity_id using errcode = 'UL423'; end if;
         insert into ul.claim_retraction (tenant_id, scenario_class, fiscal_year, claim_id, tx, reason)
         values (b.tenant_id, f.scenario_class, f.fiscal_year, f.claim_id, n, x->>'reason');
       end loop;
@@ -2464,7 +2566,7 @@ begin
       f := ul.api_line(b.application_id, x, case when p_operation in ('input', 'propose_input') or v_prop_op = 'propose_input' then 'O_LEDGER' else 'O_ADJ' end);
       if (p_operation in ('input', 'propose_input') or v_prop_op = 'propose_input') and f.scenario_class = 'actual' then
         raise exception 'an actual is booked by a load or an approved, balanced journal, never as an input'; end if;
-      if not ul.cleared(ul.line_sensitivity(f)) then raise exception 'the caller is not cleared for the grain of this line'; end if;
+      if not ul.cleared(ul.line_sensitivity(f)) then raise exception 'the caller is not cleared for the grain of this line' using errcode = 'UL403'; end if;
       if p_operation in ('propose', 'propose_input') and v_kind = 'agent' then
         if not ul.agent_can(b.principal_id, b.application_id, v_cap, f.entity_id) then
           raise exception 'this agent may not % for entity %', replace(v_cap, '_', ' '), x->>'entity'; end if;
@@ -2472,8 +2574,8 @@ begin
         -- writing or proposing needs the write scope: a read-only grant or a deny_write exception refuses it (decision 67)
         if not ul.scope_covers(current_setting('ul.entity_write_scope', true), f.entity_id) then
           if ul.scope_covers(current_setting('ul.entity_scope', true), f.entity_id) then
-            raise exception 'entity % is read-only for the caller', x->>'entity'; end if;
-          raise exception 'entity % is outside the caller''s scope', x->>'entity'; end if;
+            raise exception 'entity % is read-only for the caller', x->>'entity' using errcode = 'UL403', detail = jsonb_build_object('line', v_i)::text; end if;
+          raise exception 'entity % is outside the caller''s scope', x->>'entity' using errcode = 'UL403', detail = jsonb_build_object('line', v_i)::text; end if;
       else
         -- the approver reviews within their own read scope; the author's rights are checked again now
         if not ul.scope_covers(current_setting('ul.entity_scope', true), f.entity_id) then
@@ -2546,6 +2648,8 @@ begin
       insert into ul.proposal_decision (tenant_id, proposal_request, decided_tx, outcome, reason_code, note, diff, decided_by, checks)
       values (b.tenant_id, (v_body->'lines'->>0)::uuid, n, v_outcome, v_reason, p_evidence->>'note', v_diff, b.principal_id, v_chk);
     end if;
+    -- decision 107: held until commit, so a spread reading these cells waits for this write
+    perform ul.lock_edit_keys(array(select ul.edit_key(r.tenant_id, r.scenario_id, r.entity_id, r.account_id) from unnest(rows) r));
     -- decision 68: one insert for the whole submission, so the statement checks (live commit, period fence) run once
     insert into ul.claim select r.* from unnest(rows) r;
     return n;
@@ -2556,7 +2660,7 @@ begin
     select r.body, r.tx, l.actor_id into prev from ul.receipt r join ul.commit_log l on l.tenant_id = r.tenant_id and l.tx = r.tx
      where r.tenant_id = b.tenant_id and r.request_id = p_request;
     if prev.body - 'approved_lines' is distinct from v_body - 'approved_lines' or prev.actor_id <> b.principal_id then
-      raise exception 'request % was already used for another submission', p_request; end if;
+      raise exception 'request % was already used for another submission', p_request using errcode = 'UL422'; end if;
     return prev.tx;
   end;
 end $$;
@@ -2792,7 +2896,10 @@ create policy claim_write_scope on claim as restrictive for insert with check (
 -- Decision 65: drill-through. Every claim behind one cell (or one slice: the dimensions given, the rest open) as the
 -- grid shows it at that commit: who posted it, when, under which request, journal or load batch. The part the caller
 -- is not cleared for is one line marked hidden_detail, with its amount and nothing else, so the lines add up to the cell.
-create function ledger.explain_cell(p_scenario text, p_period text, p_cell jsonb, p_cut bigint default null)
+-- Decision 114: a cell at a parent level can stand on millions of claims, so the explanation lists at most p_limit of
+-- them (oldest first) and puts the rest on one 'more detail' line with their sum and count in source_row: the lines
+-- still add up to the cell.
+create function ledger.explain_cell(p_scenario text, p_period text, p_cell jsonb, p_cut bigint default null, p_limit int default 1000)
 returns table (claim_id bigint, tx bigint, committed_at timestamptz, posted_by text, request uuid, kind text, origin text,
                amount numeric, journal uuid, load_batch uuid, source_row bigint, hidden_detail bool)
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
@@ -2806,19 +2913,27 @@ begin
   select scenario_id, scenario_class into sc, cls from ul.scenario where tenant_id = b.tenant_id and application_id = b.application_id and code = p_scenario;
   select period_id, fiscal_year into per, fy from ul.period where tenant_id = b.tenant_id and label = p_period and grain = 'period';
   if sc is null or per is null then raise exception 'no scenario % or period %', p_scenario, p_period; end if;
+  if p_limit is null or p_limit < 1 or p_limit > 10000 then raise exception 'p_limit is from 1 to 10000 lines'; end if;
   select jsonb_object_agg(e.key, jsonb_build_array(e.value)) into f from jsonb_each(p_cell) e;
   return query
-  with gr as (select * from ledger.grid(p_scenario, p_period, p_period, f, p_cut))
+  with gr as (select * from ledger.grid(p_scenario, p_period, p_period, f, p_cut)),
+  cl as (select c.claim_id, c.tx, c.kind, c.origin_id, c.amount, c.journal_id, c.load_batch_id, c.source_row,
+                row_number() over (order by c.tx, c.claim_id) rn
+         from gr cross join unnest(gr.source_claims) id
+         join ul.claim c on c.tenant_id = b.tenant_id and c.scenario_class = cls and c.fiscal_year = fy and c.scenario_id = sc
+                        and c.period_id = per and c.claim_id = id
+         where not gr.hidden_detail)
   (select c.claim_id, c.tx, l.at, p.display_name, r.request_id, c.kind, ul.member_code(c.origin_id), c.amount::numeric,
           c.journal_id, c.load_batch_id, c.source_row, false
-   from gr cross join unnest(gr.source_claims) id
-   join ul.claim c on c.tenant_id = b.tenant_id and c.scenario_class = cls and c.fiscal_year = fy and c.scenario_id = sc
-                  and c.period_id = per and c.claim_id = id
-   join ul.commit_log l on l.tenant_id = c.tenant_id and l.tx = c.tx
+   from cl c
+   join ul.commit_log l on l.tenant_id = b.tenant_id and l.tx = c.tx
    left join ul.principal p on p.tenant_id = l.tenant_id and p.principal_id = l.actor_id
-   left join ul.receipt r on r.tenant_id = c.tenant_id and r.tx = c.tx
-   where not gr.hidden_detail
+   left join ul.receipt r on r.tenant_id = b.tenant_id and r.tx = c.tx
+   where c.rn <= p_limit
    order by c.tx, c.claim_id)
+  union all
+  select null, null, null, null, null, 'more detail', null, sum(cl.amount)::numeric, null, null, count(*), false
+  from cl where cl.rn > p_limit having count(*) > 0
   union all
   select null, null, null, null, null, 'hidden detail', null, sum(gr.amount), null, null, null, true
   from gr where gr.hidden_detail having count(*) > 0;
@@ -3594,10 +3709,50 @@ alter table ul_cache.calc_cache add column counterparty_id int, add column d1 in
   add column sensitivity text not null default 'none', add column how text;
 
 -- the hash of the rules and contracts in force (kind, code, version and source), the cache's rule key for calculated models
-create function ul.calc_rules_hash(p_app int) returns bytea language sql stable as $$
+-- Decision 111: the rules and contracts a calculation runs, current (p_tx null) or as at commit p_tx: activated at or
+-- before it and not retired by it. The engine reads its definitions through this function and the hash below reads the
+-- same rows, so a snapshot's manifest names exactly the rules that made its numbers.
+create function ul.calc_definitions(p_app int, p_tx bigint default null)
+returns table (definition_id uuid, kind text, code text, version int, body jsonb) language sql stable as $$
+  select d.definition_id, d.kind, d.code, d.version, d.body from ul.definition d
+  where d.tenant_id = ul.t() and d.application_id = p_app and d.kind in ('rule', 'model_contract') and d.status = 'active' and d.body ? 'compiled'
+    and case when p_tx is null then d.tx_to is null
+             else d.activated_tx <= p_tx and (d.tx_to is null or d.tx_to > p_tx) end $$;
+
+create function ul.calc_rules_hash(p_app int, p_tx bigint default null) returns bytea language sql stable as $$
   select sha256(convert_to(coalesce(string_agg(kind || ':' || code || ':' || version || ':' || coalesce(body->>'source_sha256', ''), ',' order by kind, code), ''), 'utf8'))
-  from ul.definition where tenant_id = ul.t() and application_id = p_app and kind in ('rule', 'model_contract') and status = 'active' and tx_to is null
-    and body ? 'compiled' $$;
+  from ul.calc_definitions(p_app, p_tx) $$;
+
+-- Decision 112: a calculation cached at commit p_tx is still the calculation now unless a later commit changed
+-- something the engine reads for it: the scenario's claims (or those of the scenario it reads actuals from), a link,
+-- a rule or contract, the scenario's settings, a model's accounts, or an entity's currency or a price's unit. Returns
+-- the first such commit after p_tx, or null when nothing changed. This is a version comparison, not dependency
+-- tracking: it can say "changed" for a change that moves no figure (safe), never "unchanged" for one that does.
+create function ul.calc_inputs_changed_after(p_app int, p_scenario int, p_tx bigint) returns bigint language sql stable as $$
+  with sc as (select p_scenario s union select inherits_from_scenario_id from ul.scenario_setting
+              where tenant_id = ul.t() and scenario_id = p_scenario and inherits_from_scenario_id is not null)
+  select min(x) from (
+    (select c.tx from ul.claim c where c.tenant_id = ul.t() and c.tx > p_tx and c.workspace_id is null and c.scenario_id in (select s from sc)
+     order by c.tx limit 1)
+    union all
+    select min(least(case when l.tx_from > p_tx then l.tx_from end, case when l.tx_to > p_tx then l.tx_to end))
+      from ul.link l where l.tenant_id = ul.t() and l.change_set_id is null and (l.tx_from > p_tx or l.tx_to > p_tx)
+    union all
+    select min(least(case when d.activated_tx > p_tx then d.activated_tx end, case when d.tx_to > p_tx then d.tx_to end))
+      from ul.definition d where d.tenant_id = ul.t() and d.application_id = p_app and d.kind in ('rule', 'model_contract')
+       and (d.activated_tx > p_tx or d.tx_to > p_tx)
+    union all
+    select min(least(case when x.tx_from > p_tx then x.tx_from end, case when x.tx_to > p_tx then x.tx_to end))
+      from ul.scenario_setting x where x.tenant_id = ul.t() and x.scenario_id = p_scenario and (x.tx_from > p_tx or x.tx_to > p_tx)
+    union all
+    select min(least(case when a.tx_from > p_tx then a.tx_from end, case when a.tx_to > p_tx then a.tx_to end))
+      from ul.model_account a join ul.model m on m.tenant_id = a.tenant_id and m.model_id = a.model_id
+     where a.tenant_id = ul.t() and m.application_id = p_app and (a.tx_from > p_tx or a.tx_to > p_tx)
+    union all
+    select min(least(case when ma.tx_from > p_tx then ma.tx_from end, case when ma.tx_to > p_tx then ma.tx_to end))
+      from ul.member_attr ma join ul.attr_definition ad on ad.tenant_id = ma.tenant_id and ad.attr_id = ma.attr_id
+     where ma.tenant_id = ul.t() and ad.code in ('currency', 'per_unit') and (ma.tx_from > p_tx or ma.tx_to > p_tx)
+  ) u(x) $$;
 
 -- Decision 93: the better direction of a grid's variance row. The account's own direction comes first (revenue +1,
 -- expense -1, ul.benefit_sign). An account with none (balance sheet, statistics) takes the one the grid definition
@@ -3703,7 +3858,7 @@ declare b ul.login_binding := ul.bind_login(); g jsonb; sc text; v_from text; v_
         cols text[]; v_tb bool; v_read text; v_sc int; p0 date; p1 date; v_pids int[]; v_cp bool; v_drop text[]; v_fe int[]; v_fa int[]; tbdims text[] := array['Period', 'Scenario', 'Entity', 'Account', 'Counterparty'];
         v_tx bigint; v_model int; v_hash bytea; srt jsonb; ord text := ''; k text; v_caller text := current_setting('ul.clearance', true);
         v_scope text := current_setting('ul.entity_scope', true); obs text; base text;
-        v_cut bigint; v_k bigint; v_k2 bigint; v_curs jsonb; v_pin text := 'fresh'; v_try int := 0; v_defv int; v_cx jsonb := '{}';
+        v_cut bigint; v_k bigint; v_k2 bigint; v_chg bigint; v_curs jsonb; v_pin text := 'fresh'; v_try int := 0; v_defv int; v_cx jsonb := '{}';
 begin
   -- decision 95: a cursor carries the read it continues
   if p_params ? 'cursor' then
@@ -3846,6 +4001,15 @@ begin
       if v_tx is null and v_pin <> 'fresh' then
         raise exception 'model % in % has no calculation at the commit this read is pinned to: open the grid again', g->>'model', sc; end if;
       if v_tx is null then raise exception 'model % in % is not calculated under the rules in force; the engine calculates it first', g->>'model', sc; end if;
+      -- decision 112: a fresh read serves a calculation only while nothing it read has changed since; a pinned read (cursor
+      -- or cut) reads the calculation at its pin on purpose and is not checked
+      if v_pin = 'fresh' then
+        v_chg := ul.calc_inputs_changed_after(b.application_id, (select scenario_id from ul.scenario where tenant_id = b.tenant_id and code = sc), v_tx);
+        if v_chg is not null then
+          raise exception using errcode = 'UL409', message = format('model %s in %s was calculated at commit %s and its inputs changed at commit %s; the engine calculates it again',
+                g->>'model', sc, v_tx, v_chg), detail = jsonb_build_object('model', g->>'model', 'scenario', sc, 'as_of_tx', v_tx, 'changed_tx', v_chg)::text;
+        end if;
+      end if;
       v_cx := v_cx || jsonb_build_object(sc, v_tx);
       as_of_tx := greatest(as_of_tx, v_tx);
       insert into _pv
@@ -3939,6 +4103,7 @@ begin
   select body into g from ul.definition where tenant_id = b.tenant_id and application_id = b.application_id and kind = 'grid' and code = p_grid
      and status = 'active' and tx_to is null;
   if g is null or g->'writable' is null then raise exception 'no form %', p_grid; end if;
+  perform ul.check_cells_cap(p_cells, 'cells');
   for x in select * from jsonb_array_elements(p_cells) loop
     i := i + 1;
     if not (g->'writable'->'accounts') ? (x->>'account') then
@@ -3947,6 +4112,8 @@ begin
     lines := lines || jsonb_build_array(x || jsonb_build_object('model', g->'writable'->>'model'));
   end loop;
   if p_read_at is not null and not exists (select 1 from ul.receipt r where r.tenant_id = b.tenant_id and r.request_id = p_request) then
+    -- decision 107: the cells are locked before they are checked, so nothing can land between the check and the write
+    perform ul.lock_edit_keys(ul.edit_keys(b.tenant_id, b.application_id, lines));
     if p_read_at > (select coalesce(max(l.tx), 0) from ul.commit_log l where l.tenant_id = b.tenant_id) then
       raise exception 'read_at %: no such commit', p_read_at; end if;
     -- every claim at the cell counts, whatever its sensitivity: a hidden change still changes the total the person saw
@@ -3977,7 +4144,8 @@ begin
     perform set_config('ul.clearance', v_caller, true);
     if cardinality(v_bad) > 0 then
       raise exception 'conflict: % changed after commit %, the one this form was read at; nothing was saved: read the form again at commit % or later',
-        array_to_string(v_bad, ', '), p_read_at, v_newest; end if;
+        array_to_string(v_bad, ', '), p_read_at, v_newest
+        using errcode = 'UL409', detail = jsonb_build_object('cells', v_bad, 'read_at', p_read_at, 'newest_tx', v_newest)::text; end if;
   end if;
   return ledger.submit(p_request, 'input', lines);
 end $$;
@@ -4052,7 +4220,7 @@ begin
    where r.tenant_id = b.tenant_id and r.request_id = p_request;
   if found then
     if prev.body->'evidence'->'spread' is distinct from v_ask->'spread' or prev.actor_id <> b.principal_id then
-      raise exception 'request % was already used for another submission', p_request; end if;
+      raise exception 'request % was already used for another submission', p_request using errcode = 'UL422'; end if;
     return prev.tx;
   end if;
   select code into v_entd from ul.dim where tenant_id = b.tenant_id and application_id = b.application_id and role = 'entity';
@@ -4060,6 +4228,13 @@ begin
   select * into v_per from ul.period where tenant_id = b.tenant_id and label = p_cell->>'period' order by (grain = 'period') limit 1;
   if v_per.period_id is null then raise exception 'no period %', p_cell->>'period'; end if;
   v_pend := v_per.ends;
+  -- decision 107: lock the cell's edit key before anything is read, so a second spread of the same parent (or any write
+  -- to its account) waits and then reads what the first wrote. Spread over Account: the leaf accounts, locked below
+  if v_over not in (v_accd, v_entd) then
+    perform ul.lock_edit_keys(array[ul.edit_key(b.tenant_id,
+      (select scenario_id from ul.scenario where tenant_id = b.tenant_id and application_id = b.application_id and code = p_cell->>'scenario'),
+      ul.role_member(b.application_id, 'entity', p_cell->>'entity'), ul.role_member(b.application_id, 'account', p_cell->>'account'))]);
+  end if;
   -- the profile
   if p_spread_profile is null or p_spread_profile in ('existing', 'even') then prof := jsonb_build_object('basis', coalesce(p_spread_profile, 'existing'));
   else
@@ -4102,6 +4277,13 @@ begin
     from ul.closure(v_lt, v_pend) c
     where c.ancestor_id = v_par and not exists (select 1 from ul.closure(v_lt, v_pend) d where d.ancestor_id = c.descendant_id);
     if not exists (select 1 from _sp) then raise exception '% has no members under it in %', ul.member_code(v_par), v_over; end if;
+    if v_over in (v_accd, v_entd) then          -- the leaves are accounts or entities: one key each
+      perform ul.lock_edit_keys(array(select ul.edit_key(b.tenant_id, (select scenario_id from ul.scenario where tenant_id = b.tenant_id
+                                        and application_id = b.application_id and code = p_cell->>'scenario'),
+                                        case when v_over = v_entd then m.member_id else ul.role_member(b.application_id, 'entity', p_cell->>'entity') end,
+                                        case when v_over = v_accd then m.member_id else ul.role_member(b.application_id, 'account', p_cell->>'account') end)
+                                      from _sp join ul.member m on m.tenant_id = b.tenant_id and m.dim_id = dv.dim_id and m.code = _sp.id));
+    end if;
     update _sp s set ok = true where s.id in (select member from ledger.valid_members(v_per.label, cellmap - v_over, v_over));
     update _sp s set cur = coalesce(g.amt, 0) from (
       select case dv.role when 'entity' then x.entity when 'account' then x.account else x.dims->>v_over end id, sum(x.amount)::bigint amt
@@ -4163,20 +4345,24 @@ declare b ul.login_binding := ul.bind_login(); v_kind text; v_body jsonb; prev r
 begin
   if p_request is null or jsonb_typeof(p_cells) is distinct from 'array' or jsonb_array_length(p_cells) = 0 then
     raise exception 'submit_cells needs a request id and a non-empty array of cells'; end if;
+  perform ul.check_cells_cap(p_cells, 'cells');
   select p.kind into v_kind from ul.principal p where p.tenant_id = b.tenant_id and p.principal_id = b.principal_id;
-  if v_kind = 'agent' then raise exception 'an AI agent may only propose'; end if;
+  if v_kind = 'agent' then raise exception 'an AI agent may only propose' using errcode = 'UL403'; end if;
   v_body := jsonb_build_object('op', 'cells', 'lines', p_cells, 'request', p_request);
   select r.body, r.tx, l.actor_id into prev from ul.receipt r join ul.commit_log l on l.tenant_id = r.tenant_id and l.tx = r.tx
    where r.tenant_id = b.tenant_id and r.request_id = p_request;
   if found then
     if prev.body is distinct from v_body or prev.actor_id <> b.principal_id then
-      raise exception 'request % was already used for another submission', p_request; end if;
+      raise exception 'request % was already used for another submission', p_request using errcode = 'UL422'; end if;
     return prev.tx;
   end if;
   begin
     n := ul.begin_commit(b.principal_id, 'input', sha256(jsonb_send(v_body)));
     perform set_config('ul.tx', n::text, true);
     insert into ul.receipt values (b.tenant_id, p_request, n, v_body);
+    -- decision 107: a second save of the same cell waits, then closes the value the first wrote (it used to fail on the
+    -- exclusion constraint)
+    perform ul.lock_edit_keys(ul.edit_keys(b.tenant_id, b.application_id, p_cells, true));
     perform ul.combo_lines_reset();
     for x in select * from jsonb_array_elements(p_cells) loop
       i := i + 1;
@@ -4186,12 +4372,12 @@ begin
       if meas not in ('text', 'date', 'list') then raise exception 'cell %: account % holds amounts, not text, dates or list values', i, x->>'account'; end if;
       if f.scenario_class = 'actual' then raise exception 'cell %: an actual is loaded, never typed', i; end if;
       if not ul.scope_covers(current_setting('ul.entity_write_scope', true), f.entity_id) then
-        if ul.scope_covers(current_setting('ul.entity_scope', true), f.entity_id) then raise exception 'entity % is read-only for the caller', x->>'entity'; end if;
-        raise exception 'entity % is outside the caller''s scope', x->>'entity'; end if;
-      if not ul.cleared(ul.line_sensitivity(f)) then raise exception 'the caller is not cleared for the grain of cell %', i; end if;
+        if ul.scope_covers(current_setting('ul.entity_scope', true), f.entity_id) then raise exception 'entity % is read-only for the caller', x->>'entity' using errcode = 'UL403', detail = jsonb_build_object('cell', i)::text; end if;
+        raise exception 'entity % is outside the caller''s scope', x->>'entity' using errcode = 'UL403', detail = jsonb_build_object('cell', i)::text; end if;
+      if not ul.cleared(ul.line_sensitivity(f)) then raise exception 'the caller is not cleared for the grain of cell %', i using errcode = 'UL403', detail = jsonb_build_object('cell', i)::text; end if;
       if exists (select 1 from ul.data_lock l where l.tenant_id = b.tenant_id and l.scenario_id = f.scenario_id and l.period_id = f.period_id
                   and (l.entity_id is null or l.entity_id = f.entity_id) and l.tx_to is null and l.level in ('all', 'input')) then
-        raise exception 'cell %: scenario % period % entity % is locked', i, x->>'scenario', x->>'period', x->>'entity'; end if;
+        raise exception 'cell %: scenario % period % entity % is locked', i, x->>'scenario', x->>'period', x->>'entity' using errcode = 'UL423', detail = jsonb_build_object('cell', i)::text; end if;
       vt := null; vd := null; vl := null;
       if coalesce((x->>'clear')::bool, false) then
         if num_nonnulls(x->'text', x->'date', x->'list') > 0 then raise exception 'cell %: a cleared cell carries no value', i; end if;
@@ -4232,7 +4418,7 @@ begin
     select r.body, r.tx, l.actor_id into prev from ul.receipt r join ul.commit_log l on l.tenant_id = r.tenant_id and l.tx = r.tx
      where r.tenant_id = b.tenant_id and r.request_id = p_request;
     if prev.body is distinct from v_body or prev.actor_id <> b.principal_id then
-      raise exception 'request % was already used for another submission', p_request; end if;
+      raise exception 'request % was already used for another submission', p_request using errcode = 'UL422'; end if;
     return prev.tx;
   end;
 end $$;

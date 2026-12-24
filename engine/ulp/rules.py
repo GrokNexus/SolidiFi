@@ -87,19 +87,30 @@ def tmul(a, b, sign=1):
     return t
 
 
+def at_tx(alias, tx):
+    """SQL that keeps the row of a tx_from/tx_to table that was in force at commit tx, or the current row when tx is
+    None (decision 111: a calculation as at a commit reads its definitions, settings and structure as at that commit)."""
+    a = alias + '.' if alias else ''
+    return f'{a}tx_to is null' if tx is None else f'({a}tx_from <= %s and ({a}tx_to is null or {a}tx_to > %s))'
+
+
+def at_tx_args(tx):
+    return () if tx is None else (tx, tx)
+
+
 class Catalog:
     """What the compiler checks against, read from the database: accounts and their types, booked dimensions and
     their members, models and what each declares, link types, and the contracts that make an account available."""
 
-    def __init__(self, s, app=1):
+    def __init__(self, s, app=1, tx=None):
         q = s.q
-        self.app = app
+        self.app, self.tx = app, tx
         unit = {u: (c, k, sc) for u, c, k, sc in q("select unit_id, code, kind, scale from ul.unit where tenant_id = ul.t()")}
         self.unit = unit
         self.unit_by_code = {c: u for u, (c, k, sc) in unit.items()}
         acc_dim = s.one("select dim_id from ul.dim where tenant_id = ul.t() and application_id = %s and role = 'account'", (app,))
         per = dict(q("""select ma.member_id, ma.value #>> '{}' from ul.member_attr ma join ul.attr_definition ad on ad.tenant_id = ma.tenant_id
-                        and ad.attr_id = ma.attr_id and ad.code = 'per_unit' where ma.tenant_id = ul.t() and ma.tx_to is null"""))
+                        and ad.attr_id = ma.attr_id and ad.code = 'per_unit' where ma.tenant_id = ul.t() and """ + at_tx('ma', tx), at_tx_args(tx)))
         self.account, self.atype, self.aunit = {}, {}, {}
         for mid, code, mt, du in q("select member_id, code, measure_type, default_unit_id from ul.member where tenant_id = ul.t() and dim_id = %s", (acc_dim,)):
             self.account[code] = mid
@@ -131,7 +142,7 @@ class Catalog:
         self.roles = defaultdict(dict)     # model code -> account code -> role
         for mc, ac, role in q("""select mo.code, m.code, a.role from ul.model_account a join ul.model mo on mo.tenant_id = a.tenant_id and mo.model_id = a.model_id
                                  join ul.member m on m.tenant_id = a.tenant_id and m.member_id = a.account_id
-                                 where a.tenant_id = ul.t() and mo.application_id = %s and a.tx_to is null""", (app,)):
+                                 where a.tenant_id = ul.t() and mo.application_id = %s and """ + at_tx('a', tx), (app, *at_tx_args(tx))):
             self.roles[mc][ac] = role
         self.ltypes = {c: (sem, fd, td) for c, sem, fd, td in q(
             "select code, semantic, from_dim_id, to_dim_id from ul.link_type where tenant_id = ul.t() and application_id = %s", (app,))}
@@ -552,7 +563,11 @@ class Calc:
 
     def __init__(self, e, scenario, tx=None, workspace=None, entities=None, overlay=None):
         self.e, self.s = e, e.s
-        self.cat = Catalog(e.s, e.app)
+        # decision 111: the run is pinned to one commit, read once. Claims, definitions, scenario settings, model accounts
+        # and entity currencies are all read as at that commit, so a run "as at tx" never mixes in later rules.
+        if tx is None:
+            tx = e.s.one("select coalesce(max(tx), 0) from ul.commit_log where tenant_id = ul.t()")
+        self.cat = Catalog(e.s, e.app, tx)
         self.sc = e.scenario[scenario] if isinstance(scenario, str) else scenario
         self.tx, self.ws, self.overlay = tx, workspace, overlay or {}
         self.entities = set(entities) if entities else None
@@ -564,8 +579,9 @@ class Calc:
         self.pidx = {p[0]: i for i, p in enumerate(e.periods)}
         self.plist = [p[0] for p in e.periods]
         self.pfy = {p[0]: p[2] for p in e.periods}
-        self.cur = e.entity_currency()
+        self.cur = e.entity_currency(tx)
         self.defs = self._defs()
+        self.rules_hash = e.s.one("select ul.calc_rules_hash(%s, %s)", (e.app, tx))
         self.model_of = {v: k for k, v in self.cat.models.items()}
         self.setting = self._setting()
         self.cells = defaultdict(lambda: defaultdict(dict))    # (model, account) -> pid -> key -> Fraction
@@ -574,18 +590,20 @@ class Calc:
         self.recon = {}
         self.order = []
         self.findings = []                                    # decision 101: what the run met that leaves a cell empty
-        self._load()
-        self._run()
+        from ulp.log import op
+        with op('calc', scenario=self.sc, as_of_tx=tx, workspace=workspace, rules=len(self.defs)) as f:
+            self._load()
+            self._run()
+            f['findings'] = len(self.findings)
 
     # ---- catalog of rules and contracts in force
     def _defs(self):
-        rows = self.s.q("""select definition_id, kind, code, version, body from ul.definition where tenant_id = ul.t() and application_id = %s
-                           and kind in ('rule', 'model_contract') and status = 'active' and tx_to is null and body ? 'compiled'""", (self.e.app,))
+        rows = self.s.q("""select definition_id, kind, code, version, body from ul.calc_definitions(%s, %s)""", (self.e.app, self.tx))
         return [dict(id=str(i), kind=k, code=c, version=v, **b) for i, k, c, v, b in rows]
 
     def _setting(self):
         r = self.s.q("""select actuals_through_period_id, inherits_from_scenario_id, rolling, horizon_periods, start_period_id
-                        from ul.scenario_setting where tenant_id = ul.t() and scenario_id = %s and tx_to is null""", (self.sc,))
+                        from ul.scenario_setting where tenant_id = ul.t() and scenario_id = %s and """ + at_tx('', self.tx), (self.sc, *at_tx_args(self.tx)))
         if not r or not r[0][2]:
             return None
         return dict(through=r[0][0], actual=r[0][1], horizon=r[0][3], start=r[0][4])
@@ -995,10 +1013,18 @@ class Calc:
     # ---- the calculation cache: what SQL readers (ledger.pivot) see of calculated models, never the record
     def cache(self):
         """Write every calculated cell (rules and contracts, not stored inputs) to ul_cache.calc_cache, keyed by the commit it
-        was calculated at and the hash of the rules in force. Returns the number of cells and the key."""
+        was calculated at and the hash of the rules it ran. Returns the number of cells and the key. The write is left in
+        the caller's transaction: the caller commits it (decision 111).
+        Only a whole, saved calculation is a cache row: an overlay of unsaved cells, a run for some entities only, or a run
+        by a reader who cannot see every dimension would be stored under a key that says none of that, so they are refused."""
         s = self.s
-        tx = self.tx or s.one("select max(tx) from ul.commit_log where tenant_id = ul.t()")
-        h = s.one("select ul.calc_rules_hash(%s)", (self.e.app,))
+        if self.overlay:
+            raise ValueError('a calculation with unsaved cells on top is not cached')
+        if self.entities is not None:
+            raise ValueError('a calculation for some entities only is not cached')
+        if self.hidden_dims:
+            raise ValueError('a calculation by a reader who cannot see every dimension is not cached')
+        tx, h = self.tx, self.rules_hash
         sens = {i: x for i, x in s.q("""select 1 + slot, sensitivity from ul.dim where tenant_id = ul.t() and application_id = %s and role = 'custom'
                                          and slot is not null""", (self.e.app,))}
         rank = {'none': 0, 'internal': 1, 'personal': 2, 'restricted': 3}
@@ -1018,7 +1044,6 @@ class Calc:
                       r.d[7], r.d[8], r.d[9], r.d[10], r.sv, r.how
                from jsonb_to_recordset(%s) r(m int, a int, p int, e int, cp int, d int[], u smallint, amt bigint, h text, sv text, how text)""",
             (self.sc, tx, h, self.ws, json.dumps(rows)))
-        s.commit()
         return dict(cells=len(rows), as_of_tx=tx, rules_hash=bytes(h).hex(), findings=len(self.findings))
 
     # ---- dependency analysis
@@ -1177,10 +1202,15 @@ def plan_lines(c, pid_from, pid_to):
 
 def build_snapshot(e, snapshot):
     """Build a plan snapshot: calculate every model on read at the snapshot's as-of commit, twice (determinism), and
-    write its content hash, control totals and manifest. The rows are returned for the export."""
+    write its content hash, control totals and manifest. The rows are returned for the export.
+    Decision 111: the run reads rules as at the as-of commit, and it must run exactly the rules the snapshot's rule set
+    pins; the manifest carries the hash of the rules that ran. The writes are left in the caller's transaction."""
     s = e.s
-    sc, p0, p1, as_of, rsh, st_h, rt_h = s.q("""select scenario_id, period_from_id, period_to_id, as_of_tx, rule_set_hash, structure_hash, rates_hash
-                                                from ul.snapshot where tenant_id = ul.t() and snapshot_id = %s""", (snapshot,))[0]
+    sc, p0, p1, as_of, rsh, st_h, rt_h, rs = s.q("""select scenario_id, period_from_id, period_to_id, as_of_tx, rule_set_hash, structure_hash, rates_hash,
+                                                    rule_set_id from ul.snapshot where tenant_id = ul.t() and snapshot_id = %s""", (snapshot,))[0]
+    pinned = {str(d) for (d,) in s.q("""select r.to_definition_id from ul.definition_ref r join ul.definition d on d.tenant_id = r.tenant_id
+                                            and d.definition_id = r.to_definition_id
+                                     where r.tenant_id = ul.t() and r.definition_id = %s and r.ref_role = 'pins' and d.kind in ('rule', 'model_contract')""", (rs,))}
     runs = []
     for _ in range(2):
         c = Calc(e, sc, tx=as_of)
@@ -1188,10 +1218,16 @@ def build_snapshot(e, snapshot):
         runs.append((hashlib.sha256('\n'.join(rows).encode()).hexdigest(), rows, totals, c))
     same = runs[0][0] == runs[1][0]
     content, rows, totals, c = runs[0]
+    ran = {d['id'] for d in c.defs}
+    if ran != pinned:
+        name = {d['id']: f"{d['kind']} {d['code']} v{d['version']}" for d in c.defs}
+        raise ValueError("the rules in force at the snapshot's commit are not the rules its rule set pins: "
+                         + '; '.join(filter(None, ['ran but not pinned: ' + ', '.join(sorted(name[i] for i in ran - pinned)) if ran - pinned else '',
+                                                   f'pinned but not in force: {len(pinned - ran)}' if pinned - ran else ''])))
     recon = {k: {kk: vv for kk, vv in v.items() if kk not in ('unplaced_cells', 'by_move')} for k, v in sorted(c.recon.items())}
     order = [f"{d['kind']} {d['code']} v{d['version']}" for d in c.defs]
     manifest = dict(snapshot=str(snapshot), encoding=ENCODING, rows=len(rows), content_sha256=content, control_totals=totals,
-                    as_of_tx=as_of, rule_set_sha256=bytes(rsh).hex(), structure_sha256=bytes(st_h).hex() if st_h else None,
+                    as_of_tx=as_of, rule_set_sha256=bytes(rsh).hex(), rules_run_sha256=bytes(c.rules_hash).hex(), structure_sha256=bytes(st_h).hex() if st_h else None,
                     rates_sha256=bytes(rt_h).hex() if rt_h else None, contracts=recon, definitions=sorted(order),
                     calculation_order=c.order, parquet='not written: pyarrow is not installed')
     mtext = json.dumps(manifest, sort_keys=True, default=str)
@@ -1205,7 +1241,6 @@ def build_snapshot(e, snapshot):
          hashlib.sha256(json.dumps(order).encode()).digest(), hashlib.sha256(json.dumps(totals, sort_keys=True).encode()).digest(),
          mh, f'manifest:{snapshot}', len(rows), json.dumps(totals), snapshot))
     s.q("update ul.snapshot set status = %s where tenant_id = ul.t() and snapshot_id = %s", ('built' if same else 'failed', snapshot))
-    s.commit()
     return dict(deterministic=same, rows=rows, manifest=manifest, manifest_text=mtext)
 
 

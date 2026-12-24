@@ -805,7 +805,6 @@ def evaluate(G, cells, P, flow_of, flow_rate, by_source=False, limb_bits=None, i
     The sum over flows is exactly the operator's value; F_FX holds the difference of each row set from its
     flow's rate. A sold entity's rows up to its loss of control are shown on its own node at the rates of
     the month before, and leave on F_DISP."""
-    import duckdb
     from math import lcm
     if isinstance(cells, CellTable) and not cells.materialized():
         con, codes = cells.con, cells.codes
@@ -814,7 +813,8 @@ def evaluate(G, cells, P, flow_of, flow_rate, by_source=False, limb_bits=None, i
             _upload_cells(con, codes, cells.extra.items(), 'ev_extra')
         con.execute("create or replace temp view ev_cells as select * from cells union all select * from ev_extra")
     else:
-        con, codes = duckdb.connect(), _Codes()
+        from ulp import duck
+        con, codes = duck.connect(), _Codes()
         con.execute("create table cells (e bigint, a bigint, q bigint, cp bigint, f bigint, cpm bigint, an hugeint, ad hugeint)")
         _upload_cells(con, codes, cells.items())
         con.execute("create or replace temp view ev_cells as select * from cells")

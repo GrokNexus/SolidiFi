@@ -11,10 +11,13 @@
   grid       95 to 98, from the DaTaKaku R4 review: a read pinned to one commit, its pages continued by cursor while others
              save, an explicit cut, late lower commits and a changed grid refused; a form saved with the commit it was read
              at refuses a cell changed since; a state for every cell; rounding ties by a stable key, not by position
+  concurrency 107 two spreads of one parent at once end at the value one of them typed; two saves of one text cell
+             queue instead of failing; 108 a conflict and a reused request id carry their SQLSTATE (UL409, UL422) and JSON
 Every expected figure is worked out here from what is read before the call, not read back from what is tested.
 
 Run: PGDATABASE=lm python3 tests/t19_interface_gaps.py"""
-import sys, os, json, uuid, time, select
+import sys, os, json, uuid, time, select, threading
+import psycopg
 from fractions import Fraction as Fr
 from collections import defaultdict
 sys.path.insert(0, __import__('os').environ.get('UL_ROOT', '.'))
@@ -535,8 +538,67 @@ def main():
     gc['allocate_same_in_any_order'] = dict(first=by_cc(tx1), reversed=by_cc(tx2), ok=by_cc(tx1) == by_cc(tx2) and sum(by_cc(tx1).values()) == 1001 and len(by_cc(tx1)) == 3)
     gc['ok'] = ok(gc)
 
+    # ============================================================== 107, 108: concurrent edits, coded refusals
+    cc_ = R['concurrency'] = {}
+    pl2 = login(f'ig_planner_{str(s.tenant)[:6]}')
+    # two planners spread the same quarter at once: the second waits for the first, then reads what it wrote, so the
+    # quarter ends at the value the second typed (before: both deltas added)
+    q2 = ['FY2026 P04', 'FY2026 P05', 'FY2026 P06']
+    cell_r = dict(scenario='Plan', period='FY2026 Q2', entity='OpsUS', account='Rent', dims={'CostCentre': 'CC_OpsUS_02'}, model='Opex', over='Period')
+    qsum = lambda: sum(cur(pl, m, cc='CC_OpsUS_02') for m in q2)
+    b_q = qsum(); pl.commit()
+    pl.execute("select ledger.spread_to_children(%s, %s, %s, 'even')", (str(uuid.uuid4()), json.dumps(cell_r), 150_00))
+    out = {}
+
+    def second():
+        try:
+            out['tx'] = pl2.execute("select ledger.spread_to_children(%s, %s, %s, 'even')", (str(uuid.uuid4()), json.dumps(cell_r), 200_00)).fetchone()[0]
+            pl2.commit()
+        except Exception as x:
+            pl2.rollback(); out['err'] = str(x).split('\n')[0]
+    th = threading.Thread(target=second); th.start(); time.sleep(1.5)
+    cc_['second_spread_waits'] = th.is_alive()
+    pl.commit(); th.join(30)
+    a_q = qsum(); pl.commit()
+    cc_['parent_ends_at_a_typed_value'] = dict(before=b_q, after=a_q, second=out, ok=a_q == 200_00 and 'tx' in out)
+    # two saves of the same text cell at once: the second waits and closes the first's value (before: an exclusion error)
+    pc = dict(base, account='Plan_Comment')
+    pl.execute("select ledger.submit_cells(%s, %s)", (str(uuid.uuid4()), json.dumps([dict(pc, text='first')])))
+    out2 = {}
+
+    def second_cell():
+        try:
+            out2['tx'] = pl2.execute("select ledger.submit_cells(%s, %s)", (str(uuid.uuid4()), json.dumps([dict(pc, text='second')]))).fetchone()[0]
+            pl2.commit()
+        except Exception as x:
+            pl2.rollback(); out2['err'] = str(x).split('\n')[0]
+    th = threading.Thread(target=second_cell); th.start(); time.sleep(1.0)
+    pl.commit(); th.join(30)
+    live = s.q("""select v.value_text from ul.cell_value v join ul.member m on m.tenant_id = v.tenant_id and m.member_id = v.account_id
+                  where v.tenant_id = ul.t() and m.code = 'Plan_Comment' and v.period_id = %s and v.tx_to is null""", (e.pid['FY2026 P07'],)); s.commit()
+    cc_['cell_saves_queue'] = dict(second=out2, live=live, ok='tx' in out2 and live == [('second',)])
+    # a conflict and a reused request id carry their own SQLSTATE and a JSON detail, so a caller never parses the message
+    fm3 = piv2(pl, 'opex_form'); pl.commit(); t3 = fm3[0][5]
+    ap.execute("select ledger.submit(%s, 'input', %s)", (str(uuid.uuid4()), json.dumps([plan_line('Rent', 'FY2026 P07', ccs[0], 5_00)]))); ap.commit()
+    code = det = None
+    try:
+        pl.execute("select ledger.submit_form(%s, 'opex_form', %s, %s)", (str(uuid.uuid4()), json.dumps(
+            [{k: v for k, v in plan_line('Rent', 'FY2026 P07', ccs[0], 9_00).items() if k != 'model'}]), t3))
+    except psycopg.Error as x:
+        code, det = x.sqlstate, json.loads(x.diag.message_detail or '{}')
+    pl.rollback()
+    cc_['conflict_code'] = dict(code=code, detail=det, ok=code == 'UL409' and det.get('newest_tx', 0) > t3 and det.get('cells') == ['cell 1 (commit %s)' % det.get('newest_tx')])
+    try:
+        pl.execute("select ledger.submit_form(%s, 'opex_form', %s, %s)", (rq, json.dumps([dict(other_cc, amount=1)]), t_read)); code = None
+    except psycopg.Error as x:
+        code = x.sqlstate
+    pl.rollback()
+    cc_['reused_request_code'] = code == 'UL422'
+    pl2.close()
+    cc_['ok'] = ok(cc_)
+
     R['core_unchanged'] = same
-    R['ok'] = same and all(R[k]['ok'] for k in ('pivot', 'feed', 'spread', 'cells', 'defects', 'grid_contract'))
+    R['ok'] = same and all(R[k]['ok'] for k in ('pivot', 'feed', 'spread', 'cells', 'defects', 'grid_contract', 'concurrency'))
     R['seconds'] = round(time.time() - t0, 1)
     print(json.dumps(R, indent=1, default=str))
     json.dump(R, open(f'{RESULTS}/t19_interface_gaps.json', 'w'), indent=1, default=str)

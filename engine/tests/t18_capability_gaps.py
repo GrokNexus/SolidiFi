@@ -937,6 +937,7 @@ def certified_publication():
     sid = snapshot(s, e, P['Admin'], rs)
     t0 = time.time()
     b = build_snapshot(Engine(s), sid)
+    s.commit()
     R['build_seconds'] = round(time.time() - t0, 2)
     R['deterministic'] = b['deterministic']
     R['rows'] = len(b['rows'])
@@ -982,6 +983,21 @@ def certified_publication():
     x2 = export_snapshot(Engine(s), sid, 'plan_version_csv', 'FILE', P['Admin'], folder + '/again', reproduces=x['export_run'])
     R['reexport_byte_identical'] = x2['file_sha256'] == x['file_sha256']
     R['live_plan_moved'] = Calc(Engine(s), 'Plan').total('Opex', 'Rent') != sum(int(l.split('|')[6]) for l in b['rows'] if l.split('|')[:2] == ['Opex', 'Rent'])
+    # decision 111: a rule changed after the snapshot's commit. A run as at that commit still runs the old rules (its hash is
+    # the manifest's and its rows are the snapshot's), while a run now runs the new ones.
+    from ulp.rules import plan_lines
+    La = Loader(s, actor=P['Admin']); La.app = 1
+    La.apply({'_replace': True, 'definitions': [{'kind': 'rule', 'code': 'wf_benefits', 'lang': 'ulr',
+              'source': 'rule wf_benefits\n  model Workforce\n  Benefits = Salaries * Benefit_Rate[CostCentre = none, Position = none] * 3\nend'}]}, 'rule change after the snapshot')
+    s.commit()
+    then, now = Calc(Engine(s), 'Plan', tx=b['manifest']['as_of_tx']), Calc(Engine(s), 'Plan')
+    p0, p1 = s.q("select period_from_id, period_to_id from ul.snapshot where tenant_id = ul.t() and snapshot_id = %s", (sid,))[0]
+    R['rules_as_at_commit'] = dict(hash_is_manifests=bytes(then.rules_hash).hex() == b['manifest']['rules_run_sha256'], hash_moved=then.rules_hash != now.rules_hash,
+                                   rows_are_snapshots=hashlib.sha256('\n'.join(plan_lines(then, p0, p1)[0]).encode()).hexdigest() == b['manifest']['content_sha256'],
+                                   live_benefits_moved=now.total('Workforce', 'Benefits') != then.total('Workforce', 'Benefits'))
+    R['rules_as_at_commit']['ok'] = all(R['rules_as_at_commit'].values())
+    ops = next(i for i, c_ in Engine(s).code.items() if c_ == 'OpsUS')
+    R['partial_calc_not_cached'] = refused(s, lambda: Calc(Engine(s), 'Plan', entities=[ops]).cache(), 'some entities only')
     # an export that does not reconcile to its snapshot is refused
     bad = dict(snap_tot); k0 = next(iter(bad)); bad[k0] += 1
     R['export_totals_differ_refused'] = refused(s, lambda: s.q("""insert into ul.export_run (tenant_id, export_run_id, export_definition_id, as_of_tx, rule_set_hash, engine_hash, mode,
@@ -1079,6 +1095,7 @@ def grids():
     R['not_cached_refused'] = refused(pl, lambda: pl.execute("select * from ledger.pivot('opex_by_cc')"), 'not calculated under the rules in force')
     t0 = time.time()
     R['cache'] = c.cache()
+    s.commit()
     R['cache_seconds'] = round(time.time() - t0, 2)
     piv = lambda c_, *a: c_.execute("select row_no, row_key, cells, total_rows, hidden_detail, as_of_tx from ledger.pivot(%s, %s, %s, %s, %s)", a).fetchall()
     rows = piv(pl, 'opex_by_cc', '{}', '[]', 1, 1000)
@@ -1149,6 +1166,14 @@ def grids():
                                         where c.tenant_id = ul.t() and c.amount = 123456 order by c.tx desc limit 1""") == 'Opex'
     R['form_refuses_other_account'] = refused(pl, lambda: pl.execute("select ledger.submit_form(%s, 'opex_input', %s)",
                                                                      (str(uuid.uuid4()), json.dumps([dict(cells[0], account='Salaries')]))), 'not writable in form opex_input')
+    # decision 112: the form's save changed the Plan claims after the cached calculation, so a fresh read of the calculated
+    # grid is refused (it would show figures without the save) until the engine calculates it again at a later commit
+    R['stale_after_input_refused'] = refused(pl, lambda: pl.execute("select * from ledger.pivot('opex_by_cc')"), 'inputs changed at commit')
+    R['cursor_still_reads_its_calculation'] = len(pc('opex_by_cc', json.dumps({'cursor': c1[-1][2]}), '[]', 1, None)) == 5
+    pl.commit()
+    again = Calc(Engine(s), 'Plan').cache(); s.commit()
+    R['fresh_after_recalculation'] = piv(pl, 'opex_by_cc', '{}', '[]', 1, 1000)[0][5] == again['as_of_tx'] > R['cache']['as_of_tx']
+    pl.commit()
     R['form_refuses_wrong_combination'] = refused(pl, lambda: pl.execute("select ledger.submit_form(%s, 'opex_input', %s)",
                                                                          (str(uuid.uuid4()), json.dumps([dict(cells[0], entity='OpsEU')]))), 'not a combination the links allow')
     # a rule change makes the cache stale: the grid refuses until the engine calculates again
@@ -1159,6 +1184,7 @@ def grids():
     R['cursor_refused_after_rule_change'] = refused(pl, lambda: pl.execute("select * from ledger.pivot('opex_by_cc', %s)", (json.dumps({'cursor': c1[-1][2]}),)),
                                                     'rules changed since this page was read')
     Calc(Engine(s), 'Plan').cache()
+    s.commit()
     after = piv(pl, 'opex_by_cc', '{}', '[]', 1, 1000)
     pl.commit()
     ben = lambda rows: sum(float(v) for r in rows if r[1]['Account'] == 'Benefits' for v in r[2].values())

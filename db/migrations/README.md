@@ -1,16 +1,17 @@
 # migrations
 
-Empty on purpose.
+Decision 115. The schema's source stays `db/parts/`; this folder records how a database built at the baseline gets to
+what `db/parts/` builds today, so a database with someone's data in it can be upgraded instead of rebuilt.
 
-Today every database is built fresh from `db/build/schema-v3.sql`, which is right while the design changes daily and
-no one's data lives in it.
+- `0001_baseline.sql` names the baseline commit. The baseline schema is not copied: `scripts/check_migrations.sh`
+  builds it from that commit's own `db/parts/`.
+- Every change to `db/parts/` adds the next forward-only file `NNNN_<what>.sql` in the same change. Files run in order
+  with `psql -v ON_ERROR_STOP=1`.
+- `python3 db/tools/migration_draft.py OLD_DB NEW_DB` drafts one from two databases: functions (with owners and
+  grants), triggers and indexes exactly; table, column and policy changes it lists as "write by hand". Read every draft.
+- CI (`make check-migrations`) builds baseline + migrations and a fresh build, dumps both schema-only and fails on any
+  difference. Role and database settings (`alter role/database ... set`) are outside that dump and are not compared.
 
-From the moment the first pilot customer's data is loaded (ROADMAP M5), the schema can no longer be rebuilt over
-their data. Then:
-
-1. The schema built at that moment is frozen as `0001_baseline.sql`.
-2. Every later change is a new forward-only file, `NNNN_<what>.sql`, applied in order and recorded in a table.
-3. `db/parts/` stays the readable source: each change edits the part AND adds the migration, and CI checks that a
-   fresh build equals baseline plus every migration.
-
-The tool (plain SQL files with a small runner, or sqitch, or similar) is decided then, in an ADR.
+Not done yet: a table of applied migrations inside the database and a runner that reads it, and an upgrade test that
+loads seeded data at the baseline, migrates and reruns a subset of the tests. Both are needed before the first
+customer's data (ROADMAP M5); the runner choice (plain psql or a tool) goes in an ADR then.

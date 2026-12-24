@@ -678,9 +678,12 @@ def reconcile(built, outline, export, retrieve, default_pack, base_tenant_pack=N
                     rows.append((s.tenant, 'actual', fy[p], tx, 1, model, scn, p, emid[ec[e]], aid, fl[flow], fl['O_LEDGER'],
                                  unit.get(aid, usd), amt, 'fact'))
     s._ensure()
-    s.cur.executemany("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id,
-                         entity_id, account_id, flow_id, origin_id, unit_id, amount, kind) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", rows)
-    s.commit()
+    from ulp.log import op
+    with op('load', source='erp_export', tx=tx, rows=len(rows)):
+        s.cur.executemany("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id,
+                             entity_id, account_id, flow_id, origin_id, unit_id, amount, kind) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", rows)
+        s.commit()
+        s.analyze_claims('actual', {r[2] for r in rows})       # decision 116: the read that follows plans with real statistics
     # read back: claims by leaf, then the proposal's hierarchies (closure weights) and each leaf's time balance
     tb = dict(s.q("select account_id, time_balance from ul.account_class where tenant_id = ul.t() and tx_to is null"))
     base = defaultdict(int)

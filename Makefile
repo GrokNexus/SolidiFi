@@ -8,7 +8,7 @@ PGDATA ?= $(CURDIR)/.pgdata
 PGBIN ?= $(shell pg_config --bindir 2>/dev/null || echo /usr/lib/postgresql/16/bin)
 T ?=
 
-.PHONY: check-rls help deps deps-dev db-local db-local-stop db-up db-down schema db test test-all scale test-harness canvas tracker check lint ci import-v3
+.PHONY: check-rls check-migrations help deps deps-dev db-local db-local-stop db-up db-down schema db test test-all scale test-harness canvas tracker check lint ci import-v3
 
 help:            ## list the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | expand -t 18
@@ -72,6 +72,9 @@ check:           ## repo rules: text diagrams only, one design, no secrets, link
 
 check-rls:       ## tenant isolation holds when a non-superuser owner builds the schema (needs the database)
 	sh scripts/check_rls.sh
+
+check-migrations: ## baseline + db/migrations == a fresh build from db/parts (needs the database and git history)
+	sh scripts/check_migrations.sh
 
 ci:              ## what CI runs, locally: check, lint, harness tests, then the schema and the functional tests
 	$(MAKE) check

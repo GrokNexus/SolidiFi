@@ -49,6 +49,8 @@ jobs:
       PGUSER: postgres
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the migration check builds the baseline schema from its commit (decision 115)
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -62,6 +64,8 @@ jobs:
         run: make db
       - name: tenant isolation whoever builds the schema (decision 106)
         run: sh scripts/check_rls.sh
+      - name: baseline plus migrations equals a fresh build (decision 115)
+        run: sh scripts/check_migrations.sh
       - name: functional tests
         run: make test
       - name: keep the results and logs

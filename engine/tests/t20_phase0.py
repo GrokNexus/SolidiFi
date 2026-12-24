@@ -16,6 +16,7 @@ store independently, never from the engine function it checks.
   105 the agent guard fails closed: an agent's row is refused when no commit is open; a pack may move only a link
       type's operational settings.
   106 row security on every tenant table (scripts/check_rls.sh checks the non-superuser build).
+  109 (Phase 1) a claim naming a member outside its column's dimension is refused (UL422).
 
 Runs on its own database (PGDATABASE, default lm20).
 """
@@ -235,6 +236,111 @@ k['pack_cannot_move_a_link_type_meaning'] = raised(lambda: L.apply({'link_type_u
                                                    'cannot be changed by a pack')['refused']
 s.rollback()
 R['schema'] = k
+
+# ---------------------------------------------------------------------------------------- 109 (Phase 1) claim members
+m = {}
+orphan = """insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id,
+              account_id, flow_id, origin_id, unit_id, amount, kind)
+            select tenant_id, scenario_class, fiscal_year, ul.begin_commit(%s, 'load', '\\x01'), application_id, model_id, scenario_id, period_id,
+                   {ent}, {acc}, flow_id, origin_id, unit_id, 1, kind
+            from ul.claim where tenant_id = ul.t() and scenario_class = 'actual' and kind = 'fact' limit 1"""
+
+
+def code_of(sql):
+    try:
+        s.q(sql, (actor,))
+        return None
+    except psycopg.Error as x:
+        return x.sqlstate, str(x).split('\n')[0]
+    finally:
+        s.rollback()
+
+
+m['unknown_entity_refused'] = code_of(orphan.format(ent='999999', acc='account_id'))
+m['account_used_as_entity_refused'] = code_of(orphan.format(ent='account_id', acc='account_id'))
+m['negative_account_refused'] = code_of(orphan.format(ent='entity_id', acc='-5'))
+m['ok'] = all(v is not None and v[0] == 'UL422' and 'not a member of that dimension' in v[1] for v in
+              (m['unknown_entity_refused'], m['account_used_as_entity_refused'], m['negative_account_refused']))
+m['a_good_claim_still_posts'] = code_of(orphan.format(ent='entity_id', acc='account_id')) is None
+R['claim_members'] = m
+
+# ---------------------------------------------------------------------------------------- 113 (Phase 1) DuckDB bounds
+import threading
+from ulp import duck
+dk = {}
+dk['settings'] = duck.connect().execute("select current_setting('memory_limit'), current_setting('threads'), current_setting('temp_directory')").fetchone()
+dk['limited'] = dk['settings'][1] == duck.THREADS and dk['settings'][2] == '' and ('GiB' in dk['settings'][0] or 'MiB' in dk['settings'][0])
+# twenty reads at once: never more than READS inside, every one finishes, and a nested read in one thread holds one place
+inside, most, lock, done = [0], [0], threading.Lock(), []
+
+
+def one_read():
+    with duck.read_slot():
+        with duck.read_slot():
+            with lock:
+                inside[0] += 1
+                most[0] = max(most[0], inside[0])
+            time.sleep(0.05)
+            with lock:
+                inside[0] -= 1
+    done.append(1)
+
+
+ths = [threading.Thread(target=one_read) for _ in range(20)]
+[x.start() for x in ths]
+[x.join() for x in ths]
+dk['most_at_once'], dk['finished'] = most[0], len(done)
+dk['gate_holds'] = most[0] == duck.READS and len(done) == 20
+
+
+def waits_too_long():
+    held = [duck._gate.acquire() for _ in range(duck.READS)]
+    try:
+        with duck.read_slot(wait_s=0.1):
+            pass
+    finally:
+        for _ in held:
+            duck._gate.release()
+
+
+dk['gives_up_when_full'] = raised(waits_too_long, 'consolidated reads are already running')
+R['duckdb_bounds'] = dk
+
+# ---------------------------------------------------------------------------------------- 116 (Phase 1) statistics, logs
+import logging, io
+from ulp.log import op, request_id
+st = {}
+yrs = [y for (y,) in s.q("select distinct fiscal_year from ul.claim where tenant_id = ul.t() and scenario_class = 'actual'")]
+s.rollback()
+st['analyzed_tables'] = s.analyze_claims('actual', yrs)
+st['analyzed_each_year'] = st['analyzed_tables'] == len(yrs) and len(yrs) > 0
+st['last_analyze_set'] = s.one("select count(*) from pg_stat_all_tables where schemaname = 'ul' and relname = any(%s) and last_analyze is not null",
+                               (['claim_actual_' + str(y) for y in yrs],)) == len(yrs); s.rollback()
+st['bad_class_refused'] = sql_refused(s, "select ul.analyze_claims(%s, %s::smallint[])", ('claim; drop table x', [2026]), 'no claim class')
+buf = io.StringIO(); hd = logging.StreamHandler(buf); lg = logging.getLogger('ulp'); lg.addHandler(hd); lg.setLevel(logging.INFO)
+tok = request_id.set('req-t20')
+try:
+    with op('probe', rows=3):
+        pass
+    try:
+        with op('probe_fail'):
+            s.q("select 1/0")
+    except Exception:
+        s.rollback()
+finally:
+    request_id.reset(tok); lg.removeHandler(hd)
+lines = [json.loads(x) for x in buf.getvalue().splitlines()]
+st['logs_are_json_with_request'] = (len(lines) == 2 and lines[0]['event'] == 'probe' and lines[0]['rows'] == 3 and lines[0]['ok'] is True
+                                    and lines[0]['request'] == 'req-t20' and lines[1]['ok'] is False and lines[1]['sqlstate'] == '22012')
+R['statistics_and_logs'] = st
+
+# ---------------------------------------------------------------------------------------- 115 (Phase 1) migrations
+import subprocess
+root = os.path.dirname(os.path.dirname(HERE))
+mg = subprocess.run(['sh', os.path.join(root, 'scripts', 'check_migrations.sh')], capture_output=True, text=True, cwd=root,
+                    env=dict(os.environ, MIG_DB='t20mig'), timeout=600)
+R['migrations'] = dict(exit_code=mg.returncode, said=(mg.stdout + mg.stderr).strip().split('\n')[-1][:300],
+                       baseline_plus_migrations_equals_fresh=mg.returncode == 0 and 'equals a fresh build' in mg.stdout)
 
 R['seconds'] = round(time.time() - T0, 1)
 sys.exit(finish(R, os.path.join(os.environ.get('UL_ROOT', os.path.dirname(HERE)), 'results', 't20_phase0.json')))

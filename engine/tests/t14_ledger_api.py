@@ -92,9 +92,11 @@ def main():
     other_p = s2.one("select principal_id from ul.principal where tenant_id = ul.t() and display_name = 'Other'")
     a.execute("insert into ul.login_binding (login_name, tenant_id, principal_id) values (%s, %s, %s)", ('web_other_' + str(s2.tenant)[:6], s2.tenant, other_p))
 
-    def token(who, key_id='k_' + gw, secret=None, iat=None, life=60, nonce=None, sig_over=None):
+    def token(who, key_id='k_' + gw, secret=None, iat=None, life=60, nonce=None, sig_over=None, xid=None):
+        # decision 110: a token names the gateway transaction it is for (the gateway asks pg_current_xact_id() first)
         iat = time.time() if iat is None else iat
-        pl = _b64.b64encode(json.dumps(dict(key=key_id, login=who, iat=iat, exp=iat + life, nonce=nonce or str(uuid.uuid4()))).encode()).decode()
+        xid = xid or g.execute("select pg_current_xact_id()::text").fetchone()[0]
+        pl = _b64.b64encode(json.dumps(dict(key=key_id, login=who, iat=iat, exp=iat + life, nonce=nonce or str(uuid.uuid4()), xid=xid)).encode()).decode()
         sig = _hmac.new(secret if secret is not None else key, (sig_over or pl).encode(), _hl.sha256).hexdigest()
         return pl + '.' + sig
     g = login(gw)
@@ -119,6 +121,11 @@ def main():
     gi['write_is_the_planners'] = s.one("select actor_id from ul.commit_log where tenant_id = ul.t() and tx = %s", (t_gw,)) == P['Planner']
     gi['identity_ends_with_transaction'] = refused(g, grid, needle='no verified identity')
     gi['replayed_token_refused'] = refused(g, "select ledger.assume(%s)", (tk,), 'already been used')
+    # decision 110: a token from a transaction that rolled back (its nonce never written) is refused in the next one
+    tk_rb = token(names['Planner']); g.execute("select ledger.assume(%s)", (tk_rb,)); g.rollback()
+    gi['token_of_rolled_back_transaction_refused'] = refused(g, "select ledger.assume(%s)", (tk_rb,), 'another transaction')
+    tk_x = token(names['Planner']); g.rollback()
+    gi['token_for_another_transaction_refused'] = refused(g, "select ledger.assume(%s)", (tk_x,), 'another transaction')
     # forged: the planner's payload with the approver's login and the planner's signature; or signed with a guessed key
     good = token(names['Planner'])
     pl = json.loads(_b64.b64decode(good.split('.')[0])); pl['login'] = names['Approver']

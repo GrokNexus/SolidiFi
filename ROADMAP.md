@@ -15,7 +15,8 @@ session, so keep it to 30 lines or fewer.
 | v3 import (M0.2) | T01-repo-home | done | built schema equals the tested one; loads clean (94 tables) | none | 2026-12-20 |
 | Tests here (M0.3) | T01-repo-home | done: 21 of 21 here, 17 of 17 functional in CI | none | none | 2026-12-22 |
 | Grid contract from R4 (M1.3) | R4 comparison | built; 17 of 17 functional tests green here | push for review | the owner's yes to push | 2026-12-22 |
-| Phase 0 safety fixes (architecture review 2026-12-24) | Phase 0 | built: decisions 99 to 106, t20; all functional tests green here | push for review; P0.10 lockfile and pinned actions, P0.11 licence | the owner's yes to push; a lock tool; the licence choice | 2026-12-24 |
+| Phase 0 safety fixes (architecture review 2026-12-24) | Phase 0 | pushed to claude/project-thread-s5v101 (e118165): decisions 99 to 106, t20; all functional tests green | P0.10 lockfile and pinned actions, P0.11 licence | a lock tool; the licence choice | 2026-12-24 |
+| Phase 1 robustness (architecture review 2026-12-24) | Phase 1 | built, committed locally: decisions 107 to 116 (edit locks, error codes, member check, token per transaction, calc pinned, stale grid refused, DuckDB bounds, caps, migrations, statistics and logs), ADR 0007 proposed | gateway and web items (P1.5 to P1.7, P1.9, P1.11, P1.17) | the owner's yes to push; the owner's yes on gateway and web tools; ADR 0007 | 2026-12-24 |
 | Working grid (M1) | none yet | not started | M1.1 grid base ADR | M0.3 tests green here | 2026-12-20 |
 
 ---
@@ -97,7 +98,7 @@ Goal: the Opex grid on the canvas (Platform Engineering, US Parent Inc, Forecast
 
 | # | Item | Done means |
 |---|---|---|
-| M1.1 | Choose the grid base. Recommended: change `web/canvas/src/grid.js` in place, because it already follows section 19.3 and 19.4 (cell tiers, keys, write flow). The older `studio` grid (Rust kernel, TypeScript) is looked at for ideas only | ADR records the choice; one grid component, no second one |
+| M1.1 | Choose the grid base. Recommended since 2026-12-24 (ADR 0007, proposed): port, then retire. The canvas grid's keyboard map, parse rules, paste plans and `why()` wording become behaviour tests; the production grid is built once in `web/app/` on the gateway, computing no number of record; the canvas grid is deleted (or renders that component) in the same milestone. Editing `grid.js` in place was the earlier recommendation and is dropped: it cannot run outside the design tool, fixes 10 columns, costs about 289 ms per keystroke at 10,000 cells and computes in floats. The older `studio` grid is looked at for ideas only | ADR 0007 accepted; behaviour tests written first; one grid component at the end of M1, no second one |
 | M1.2 | Demo tenant: a seed script builds a company from `packs/default` with Workforce, Capex and Opex input claims that match today's canvas figures | `make demo` gives a database where the Opex grid's numbers equal opex.json's, but come from claims |
 | M1.3 | Close the last schema gap from section 19.16: `ledger.pivot` returns per-cell `cell_meta` (tier, source, contract, comment, pending). The other two gaps there are already closed: a missing side stays blank (decision 92) and direction comes from the account or the grid (decision 93). Partly built 2026-12-22 from the R4 review: reads pinned to one commit with a cursor (95), a form save that refuses a cell changed since it was read (96), a state per cell with value or missing, hidden, via (input, rule, contract) and editable with why (97), rounding ties by key (98). Still open: the contract's name, comment and pending on a cell | Decisions 95 to 98 in platform-v3.md section 3 with their tests; the rest of cell_meta as its own decision; `make test` green |
 | M1.4 | Gateway: the five calls in the picture. Signed identity per request into `ledger.assume` (decision 86). Local-only dev sign-in that picks one of the pack's people (Admin, Approver, Planner) | API tests on a fresh database: read, submit, retry with the same `request_id` returns the same commit, refusal names the line |
@@ -197,7 +198,7 @@ None of these block M0. Each is needed by the milestone shown.
 |---|---|---|
 | Repository visibility | Private (the design is unreleased) or public | Before the v3 code is pushed |
 | License | Keep proprietary (the placeholder now says all rights reserved) or pick an open license | Before anyone else sees the code |
-| Grid base | Canvas grid.js in place (recommended) or the older studio grid | M1.1 |
+| Grid base | Port the canvas grid's behaviour into one production grid, then retire the canvas grid (recommended, ADR 0007); canvas grid.js in place (earlier recommendation, dropped for the reasons in ADR 0007); or the older studio grid | M1.1 |
 | Gateway framework | Decided at M1 start; Python to sit beside the engine | M1.4 |
 | Pilot target | Which industry and which prospect; this sets M3's data and M4's depth | M3 |
 | Pending installs | pyarrow (Parquet export), Apache AGE or Neo4j (graph view), both in platform-v3.md section 12 | When a milestone needs them |

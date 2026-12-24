@@ -75,6 +75,13 @@ class Session:
     def commit(self):
         self.conn.commit()
 
+    def analyze_claims(self, scenario_class, fiscal_years):
+        """Decision 116: refresh the statistics of the claim year tables a bulk load wrote, in a transaction of its own.
+        Returns how many tables were analyzed."""
+        n = self.one("select ul.analyze_claims(%s, %s::smallint[])", (scenario_class, sorted(int(y) for y in fiscal_years)))
+        self.commit()
+        return n
+
     def rollback(self):
         self.conn.rollback()
 

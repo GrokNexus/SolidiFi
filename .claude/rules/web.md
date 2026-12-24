@@ -13,5 +13,7 @@ Section 19 of platform-v3.md is the build instruction; these are the parts most 
 - Every cell has one source and any number of flags, shown by glyph or pattern, never by colour alone.
 - Every screen handles: loading, calculating, empty, partial, stale, refused, read-only, no access, network retry.
 - Keyboard parity with Excel on grids; WCAG 2.2 AA.
-- `web/canvas/` is the design canvas with mock data. Milestone M1 changes its grid component in place to read and
-  write through the gateway. Never build a second grid beside it.
+- `web/canvas/` is the design canvas with mock data. Its grid is the behaviour spec, not the product (ADR 0007,
+  proposed): M1 writes its keys, parsing, paste and `why()` wording as tests, builds the one production grid in
+  `web/app/` on the gateway, and deletes the canvas grid (or renders the product grid there) in the same milestone.
+  Never leave two grids that both claim to be the grid.

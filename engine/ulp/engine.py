@@ -251,10 +251,12 @@ class Engine:
             x = F(int(v)) if unit == self.rep_unit else F(int(v)) * self.rate(unit, period, 'average')
         return x if exact else rnd(x)
 
-    def entity_currency(self):
+    def entity_currency(self, tx=None):
+        """Each entity's currency, current or as at commit tx (decision 111)."""
+        at = 'ma.tx_to is null' if tx is None else '(ma.tx_from <= %s and (ma.tx_to is null or ma.tx_to > %s))'
         r = self.s.q("""select ma.member_id, ma.value #>> '{}' from ul.member_attr ma join ul.attr_definition ad
                         on ad.tenant_id = ma.tenant_id and ad.attr_id = ma.attr_id and ad.code = 'currency'
-                        where ma.tenant_id = ul.t() and ma.tx_to is null""")
+                        where ma.tenant_id = ul.t() and """ + at, () if tx is None else (tx, tx))
         uc = {v: k for k, v in self.unit_code.items()}
         return {m: uc[c] for m, c in r}
 
@@ -353,7 +355,7 @@ class Engine:
         written to disk), summed here to the grain ul.claim_tb returns with p_fy null. Tables: raw (as copied) and
         tb (entity e, account a, flow f, counterparty cpm, unit u, period pid, amount amt; no zero sums).
         Postgres stays the record: the copy lives as long as the read."""
-        import duckdb, numpy as np
+        import numpy as np
         starts = self.s.one("select starts from ul.period where tenant_id = ul.t() and period_id = %s", (period,))
         books = self.acc_book(book_view, self.types('hierarchy', 'book', 'book')) if book_view else None
         buf = bytearray()
@@ -374,7 +376,8 @@ class Engine:
         arr = np.frombuffer(body, dtype=dt)
         if len(arr) and not ((arr['nf'] == 9).all() and (arr['l7'] == 8).all() and (arr['l8'] == 8).all()):
             raise ValueError('ul.tb_cells: unexpected binary row layout')
-        con = duckdb.connect()
+        from ulp import duck
+        con = duck.connect()                  # decision 113: a memory limit and a thread count, no spilling
         con.register('raw_in', {c: arr[c].astype(np.int64) for c in names + ['amt', 'n']})
         con.execute("create table raw as select * from raw_in")
         con.unregister('raw_in')
@@ -384,7 +387,8 @@ class Engine:
         return con
 
     def group(self, scenario, period, cs=None, book_view=None, date=None, tree=None, currency_check=True):
-        with self.s.read_snapshot():          # decision 102: the TB copy, links, records and rates from one snapshot
+        from ulp.duck import read_slot
+        with read_slot(), self.s.read_snapshot():   # decision 113: only a few consolidated reads at once          # decision 102: the TB copy, links, records and rates from one snapshot
             return self._group(scenario, period, cs, book_view, date, tree, currency_check)
 
     def _group(self, scenario, period, cs=None, book_view=None, date=None, tree=None, currency_check=True):
@@ -656,6 +660,13 @@ class Engine:
         Decision 101: a CTA that differs from its exact value by more than the rounding of the lines it balances, or an
         elimination residue larger than the rounding of the elimination lines, refuses the read (allow_breaks=True
         returns it for diagnosis). Rates that fell back from historical to closing are returned in rate_fallbacks."""
+        from ulp.duck import read_slot
+        from ulp.log import op
+        with read_slot(), op('consolidate', scenario=scenario, period=period, node=node, change_set=cs):
+            # decision 113: the read holds its place until its figures are made
+            return self._consolidate(scenario, period, node, cs, book_view, date, tree, currency_check, allow_breaks)
+
+    def _consolidate(self, scenario, period, node, cs, book_view, date, tree, currency_check, allow_breaks):
         from ulp.consolidation import evaluate, ELIM
         self.rate_fallbacks = set()
         G, cells, ctx = self.group(scenario, period, cs, book_view, date, tree, currency_check)

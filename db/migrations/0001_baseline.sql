@@ -1,0 +1,4 @@
+-- baseline commit: e118165 (Phase 0, decisions 99 to 106, pushed 2026-12-24)
+-- Decision 115. The baseline schema is the one db/build_schema.sh builds from db/parts at the commit above. It is not
+-- copied here: scripts/check_migrations.sh builds it from git history. Every later change to db/parts adds the next
+-- file NNNN_<what>.sql here, applied in order; CI proves baseline + migrations == a fresh build.

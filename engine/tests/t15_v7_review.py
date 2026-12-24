@@ -147,11 +147,13 @@ def main():
         except Exception as x:
             lp[name + '_refused'] = 'permission denied' in str(x)
     a.execute("reset role")
+    # decision 116 adds the second: ul.analyze_claims runs ANALYZE on claim year tables only (it builds the names itself).
     # decision 103's one exception: the trigger that creates a fiscal year's claim partitions runs as the owner (the
     # service creates no tables). A trigger function cannot be called directly, so it gives no one a right to call
     lp['no_definer_function_in_ul'] = a.execute("""select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                                                     where n.nspname in ('ul', 'ul_cache') and p.prosecdef
-                                                      and not (p.proname = 'period_claim_years' and p.prorettype = 'trigger'::regtype)""").fetchone()[0] == 0
+                                                      and not (p.proname = 'period_claim_years' and p.prorettype = 'trigger'::regtype)
+                                                      and not (p.proname = 'analyze_claims' and p.prorettype = 'int'::regtype)""").fetchone()[0] == 0
     a.execute("select set_config('ul.tenant', '', false)")
     a.execute("set role ledger_owner")
     lp['binding_hidden_before_tenant'] = a.execute("select count(*) from ul.login_binding").fetchone()[0] == 0
@@ -198,6 +200,9 @@ def main():
     dt['lines_add_up_to_cell'] = int(sum(r[1] for r in ex2)) == ct['salaries_every_claim']
     dt['hidden_part_one_line'] = sum(1 for r in ex2 if r[2]) == 1 and [r for r in ex2 if r[2]][0][0] == 'hidden detail'
     dt['cell_needs_entity_and_account'] = refused(pl, "select * from ledger.explain_cell('Plan', 'FY2026 P11', '{\"Entity\": \"OpsUS\"}')", (), 'at least its entity and account')
+    # decision 114: one save holds at most 5,000 cells, refused before anything is read or locked
+    many = [line(amount=1)] * 5001
+    dt['save_over_cap_refused'] = refused(pl, "select ledger.submit(%s, 'input', %s)", (str(uuid.uuid4()), json.dumps(many)), 'at most 5000 lines')
     dt['ok'] = ok(dt)
 
     # ---- 66: allocate and post
@@ -245,6 +250,20 @@ def main():
     acc = e.access(e.pend[e.pid['FY2026 P06']])
     ctl = {e.code[m] for p_, m in acc if p_ == str(P['Controller']) and e.code.get(m) in ('HoldCo', 'OpsEU', 'OpsUK', 'OpsUS')}
     ax['engine_preview_agrees'] = ctl == {'HoldCo', 'OpsUK', 'OpsUS'}
+    # decision 114: a long explanation is paged; the rest is one 'more detail' line, and the lines still add up to the cell.
+    # Read by the controller, who sees the claims one by one (the planner sees them only as hidden detail)
+    xq = "select claim_id, kind, amount, source_row, hidden_detail from ledger.explain_cell('Actual', 'FY2026 P06', %s, null, %s)"
+    for rd, acc in [(r_, a_) for r_ in (au, co) for a_ in ('Travel_Expense', 'Rent', 'Other_Opex', 'Revenue', 'Salaries')]:
+        cell = json.dumps({'Entity': 'OpsUS', 'Account': acc})
+        full = rd.execute(xq, (cell, 10000)).fetchall(); paged = rd.execute(xq, (cell, 2)).fetchall(); rd.rollback()
+        if sum(1 for r in full if r[1] not in ('more detail', 'hidden detail')) > 2:
+            break
+    shown = [r for r in full if r[1] not in ('more detail', 'hidden detail')]
+    more = [r for r in paged if r[1] == 'more detail']
+    ax['explain_visible_claims'] = len(shown)
+    ax['explain_paged'] = (len(shown) > 2 and [r[0] for r in paged if r[0] is not None] == [r[0] for r in shown[:2]]
+                               and len(more) == 1 and int(more[0][2]) == int(sum(r[2] for r in shown[2:])) and more[0][3] == len(shown) - 2
+                               and int(sum(r[2] for r in paged)) == int(sum(r[2] for r in full)))
     ax['ok'] = ok(ax)
 
     # ---- 68: one insert per submission
