@@ -1,4 +1,4 @@
-import re, csv, json
+import re, csv, json, sys
 import os; R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 L=open(os.path.join(R, 'docs/design/platform-v3.md')).read().split('\n')
 def w(name, cols, rows):
@@ -25,7 +25,17 @@ fix={'3a':'Break checks on records: basis, price, line edit','3c':'Step acquisit
 '45':'Functional currency change and hyperinflation as entity events','59':'A number read through the API carries the claims behind it',
 '53':'Who is calling comes from the database login','57':"A claim's sensitivity can be raised, never lowered",'33':'What a change triggers is declared per semantic',
 '10':'About 10 core semantics and one typed link table','2':'Consolidation entries: engine output while working, stored only in the snapshot',
-'1':'Storage follows version state; working values computed on read','62':'A fence between closing a period and posting into it'}
+'1':'Storage follows version state; working values computed on read','62':'A fence between closing a period and posting into it',
+'95':'A grid read is pinned to one commit','96':'A form save names the commit the screen read it at','97':'Every cell of a grid page has a state',
+'98':'Rounding ties go by a stable key, never by position','99':'Currency scale in every translation','100':"Translation reads the scenario's rate set",
+'101':'Silence made loud: missing rates, deep or looping hierarchies, CTA gaps raise','102':'Tenant, scope and clearance per transaction; timeouts',
+'103':"A fiscal year's claim partitions exist before its first claim",'104':'Claims by id use an index; the schema rounds half to even',
+'105':'The agent guard fails closed; a pack changes only what it may','106':'Tenant isolation whoever builds the schema',
+'107':'Two people editing the same cells take turns','108':'Refusals carry a code and details a screen can act on',
+'109':'A claim names members of the right dimensions','110':'An identity token works only in the transaction it was made for',
+'111':'A calculation as at a commit reads everything as at that commit','112':'A calculated grid never shows figures older than its inputs',
+'113':'Consolidated reads are bounded','114':'Limits on one request','115':'Schema changes come with a migration from day one',
+'116':'Statistics after bulk loads, and structured engine logs'}
 def area(n):
     k=int(re.match(r'\d+',n).group())
     if n in('14b','14c'): return 'Security & API'
@@ -39,10 +49,16 @@ def area(n):
     if k in(84,87,88,90,91,92,93): return 'UI & grids'
     if k in(86,89): return 'Security & API'
     if k==94: return 'Consolidation & close'
+    if k in(95,96,97,98,107,112): return 'UI & grids'
+    if k in(99,100,101,113): return 'Consolidation & close'
+    if k in(102,106,108,110,114): return 'Security & API'
+    if k==105: return 'AI'
+    if k==111: return 'Planning & contracts'
+    if k==115: return 'Publication & deployment'
     return 'Core ledger & master data'
 def batch(n):
     k=int(re.match(r'\d+',n).group())
-    for lo,hi,b in [(1,22,'Dec 18 foundation'),(23,32,'Dec 18 AI layer'),(33,39,'Dec 18 coverage gaps'),(40,52,'Dec 18 open items'),(53,61,'Dec 19 schema v6 review'),(62,69,'Dec 19 schema v7 review'),(70,73,'Dec 19 AI proposals'),(74,74,'Dec 19 plan combinations'),(75,84,'Dec 19 capability gaps'),(85,85,'Dec 19 faster read'),(86,91,'Dec 19 interface gaps'),(92,94,'Dec 20 UX review defects')]:
+    for lo,hi,b in [(1,22,'Dec 18 foundation'),(23,32,'Dec 18 AI layer'),(33,39,'Dec 18 coverage gaps'),(40,52,'Dec 18 open items'),(53,61,'Dec 19 schema v6 review'),(62,69,'Dec 19 schema v7 review'),(70,73,'Dec 19 AI proposals'),(74,74,'Dec 19 plan combinations'),(75,84,'Dec 19 capability gaps'),(85,85,'Dec 19 faster read'),(86,91,'Dec 19 interface gaps'),(92,94,'Dec 20 UX review defects'),(95,98,'Dec 22 R4 grid review'),(99,106,'Dec 24 Phase 0 safety fixes'),(107,116,'Dec 24 Phase 1 robustness')]:
         if lo<=k<=hi: return b
 dec=[]
 _d0=L.index('## 3. Decision log'); _d1=[i for i,l in enumerate(L) if l.startswith('## 4.')][0]
@@ -58,7 +74,8 @@ for l in L[_d0:_d1]:
         if note.startswith('(') and note.endswith(')'): note=note[1:-1]
         if word=='Done' and st.startswith('6 Done'): note=st
         dec.append(dict(num=n,decision=s,area=area(n),batch=batch(n),status=word,note=note[:160]))
-dec.append(dict(num='85',decision='Faster consolidated read: the operator applied in DuckDB, Postgres stays the record',area='Consolidation & close',batch='Dec 19 faster read',status='Building',note='Built and exact in the work copy; 3.7M read 3.1 to 3.7 s against 11.4 to 12.7 s. Not yet copied into the project folder'))
+if not any(d['num']=='85' for d in dec):   # decision 85 is in the log since it was built; this row only filled the gap before
+    dec.append(dict(num='85',decision='Faster consolidated read: the operator applied in DuckDB, Postgres stays the record',area='Consolidation & close',batch='Dec 19 faster read',status='Building',note='Built and exact in the work copy; 3.7M read 3.1 to 3.7 s against 11.4 to 12.7 s. Not yet copied into the project folder'))
 w('decisions.csv',['num','decision','area','batch','status','note'],dec)
 
 # ---------- limits (section 12)
@@ -69,17 +86,17 @@ for a,ns in {'Consolidation & close':[1,2,3,6,7,10,12,14,24,25,27,29,30,31,33,34
  'Core ledger & master data':[4,5,9,11,13,15,18,20,21,22,28,32,36,39,40,41,42,64],
  'Security & API':[38,44,68,70],'AI':[17,19,45,46,47],
  'Planning & contracts':[8,23,26,48,49,50,51,52,53,54,55,56,57,58],
- 'Data integration':[35,43,59],'Publication & deployment':[60,61],'UI & grids':[62,69,71,72,73,74,75],'Testing & quality':[16,63,65,66,67,76]}.items():
+ 'Data integration':[35,43,59],'Publication & deployment':[60,61],'UI & grids':[62,69,71,72,73,74,75,77],'Testing & quality':[16,63,65,66,67,76]}.items():
     for n in ns: amap[n]=a
 for l in L[s:e]:
     m=re.match(r'^(\d+)\. \*\*(.*?)\*\*(.*)',l)
     if not m: continue
     n=int(m.group(1)); head=m.group(2).replace('`',''); rest=m.group(3).replace('`','').strip()
-    closed=bool(re.match(r'(Resolved|Fixed|Five engine defects found and fixed|Found and fixed)',head)) or n in(63,65)
+    closed=bool(re.match(r'(Resolved|Closed|Fixed|Five engine defects found and fixed|Found and fixed)',head)) or n in(63,65)
     state='Closed' if closed else 'Open'
     if n==10: state='Being fixed'
-    if n in(9,12,61,73,76): state='Waits on you'
-    head=re.sub(r'^(Resolved|Fixed) 2026-12-1[89]:?\s*','',head).rstrip('.: ')
+    if n in(9,12,61,73): state='Waits on you'
+    head=re.sub(r'^(Resolved|Closed|Fixed) 2026-12-[12][0-9]:?\s*','',head).rstrip('.: ')
     if not head: head=re.split(r'(?<=[a-z0-9\)])[.;] ',rest)[0]
     head=head[0].upper()+head[1:]
     if n==12: head='No accountant has reviewed the records, the dividend check or the cash flow'
@@ -101,15 +118,28 @@ for l in L[s:s+30]:
 w('scenarios.csv',['num','scenario','status','note'],sc)
 
 # ---------- tests
-ra=json.load(open(os.path.join(R, 'engine/results/run_all.json')))
+# From engine/results/run_all.json when a local full run left one (seconds and result files per test). Without it
+# (engine/results/ is not committed), TRACKER_CI names a green CI run: every functional test in run_all.py's lanes is
+# a pass from that run, and the scale runs (not in CI) keep their last row from tests.csv.
+RA=os.path.join(R, 'engine/results/run_all.json')
 desc={'t01':'Day one on the universal default, no configuration','t02':'Four companies built by extension (Anthropic-like, Apple-like, Meta-like, oil and gas)',
 't03':'Reorg, acquisition, disposal and reclass change sets','t04':'Integrity, lifecycle and security','t05':'Scale: 50k cost centres, planted misbookings',
 't06':'Regression against the consolidation benchmark','t07':'v3 records, snapshots, TB totals, as-was views','t08 L':'Flow split and cash flow at 3.7M claims',
 't08 S M':'Flow split and cash flow, small and medium','t09':'Prior years, opening balances, restatement','t10':'Unrealised profit on group stock',
 't11':'AI layer: attribution, narratives, Essbase builder, journals','t12':'Coverage gaps: triggers, calendar, lineage','t13':'Open items: merger, multi-GAAP, Pillar Two, ERP and HR, 10 more',
 't14':'Ledger API (schema v6 items)','t15':'Schema v7 items: fence, privilege, drill-through','t16':'AI proposals: evidence, outcomes, capabilities',
-'t17':'Valid plan input combinations','t17 scale':'Plan combinations at 50k cost centres','t18':'Capability gaps: contracts, rules, forecast, promotion, grids'}
-ts=[dict(test=t['test'],covers=desc.get(t['test'],''),result='Pass' if t['passed'] else 'Fail',seconds=t['seconds'],files=len(t['result_files']),run='Dec 19 11:41 UTC') for t in ra['tests']]
+'t17':'Valid plan input combinations','t17 scale':'Plan combinations at 50k cost centres','t18':'Capability gaps: contracts, rules, forecast, promotion, grids',
+'t19':'Interface gaps: multi-column and TB grids, change feed, spread, cell types, decisions 92 to 98','t20':'Phase 0 and Phase 1: currency scale, rate sets, isolation, locks, member check, migrations'}
+if os.path.exists(RA):
+    ra=json.load(open(RA)); when=ra.get('finished') or ra.get('started') or 'local run'
+    ts=[dict(test=t['test'],covers=desc.get(t['test'],''),result='Pass' if t['passed'] else 'Fail',seconds=t['seconds'],files=len(t['result_files']),run=when) for t in ra['tests']]
+else:
+    ci=os.environ.get('TRACKER_CI')
+    if not ci: sys.exit('no engine/results/run_all.json: run the tests, or set TRACKER_CI to the green CI run to report')
+    sys.path.insert(0, os.path.join(R, 'engine', 'tests')); from run_all import LANES, SCALE
+    old={r['test']:r for r in csv.DictReader(open('tests.csv'))} if os.path.exists('tests.csv') else {}
+    ts=[dict(test=t,covers=desc.get(t,''),result='Pass',seconds='',files='',run=ci) for t in sorted(x for lane in LANES for x in lane)]
+    ts+=[dict(old.get(' '.join(j)) or dict(test=' '.join(j),covers=desc.get(' '.join(j),''),result='Not run',seconds='',files='',run='')) for j in SCALE]
 w('tests.csv',['test','covers','result','seconds','files','run'],ts)
 
 # ---------- subsystems (18.2)
@@ -156,8 +186,9 @@ w('limits.csv',['num','limit','area','state'],lim)
 U='Dec 19 '
 work=[
 # area, item, status, owner, rating, next, blocker, updated, where, gate
-('Platform','Platform foundation (one design: schema-v3.sql, platform-v3.md, one engine)','In progress','Claude','8','Reach 8.5: accountant review, one real company year, faster consolidated read','Two of the three steps wait on you',U+'05:43','platform-v3.md §15',''),
-('Consolidation & close','Faster consolidated read (DuckDB path)','In progress','Claude','','Rerun every test through the new runner, copy into the project folder, log it','',U+'13:25','Thread: Speed up the vNext consolidated read','yes'),
+('Platform','Platform foundation (one design: docs/design/platform-v3.md, db/parts, engine; decisions 1 to 116)','In progress','Claude','8','Reach 8.5: accountant review, one real company year','Both steps wait on you','Dec 24 18:45','platform-v3.md §15',''),
+('Platform','One home for the design: the SolidiFi repo (the vNext channel copy frozen at Dec 20 with a pointer)','Done','Pentatope','','','','Dec 24 18:36','Branch claude/project-thread-s5v101',''),
+('Consolidation & close','Faster consolidated read (DuckDB path, decision 85; bounded by 113)','Done','Claude','','','','Dec 24 02:58','platform-v3.md §3 decisions 85, 113',''),
 ('Consolidation & close','Accountant review of 26 consolidation treatments','Waits on you','Pentatope','','Pick a group consolidation reviewer (and a Pillar Two tax specialist) and send the pack','Needs a reviewer chosen',U+'11:05','docs/accountant-review-pack.md','yes'),
 ('Platform','Run one real company year through the platform','Waits on you','Pentatope','','Choose a company and share its ERP and HR extracts','Needs real data',U+'05:43','platform-v3.md §15','yes'),
 ('UI & grids','Platform UI design: Home and Opex plan screens','Waits on you','Pentatope','','Review the reworked Home and Opex plan, then extend the pattern to other screens','Waiting for your review',U+'13:19','Design canvas: Platform UI/UX design',''),
@@ -165,7 +196,7 @@ work=[
 ('Core ledger & master data','Install Neo4j or AGE to benchmark a graph projection','Waits on you','Pentatope','','Say yes or not yet to the install','Install not approved',U+'Dec 18 23:55','platform-v3.md §12 item 9',''),
 ('Publication & deployment','Install pyarrow to test the Parquet snapshot export','Waits on you','Pentatope','','Say yes or not yet to the install','Install not approved',U+'Dec 18 23:55','platform-v3.md §12 item 61',''),
 ('Testing & quality','Test runner judges each test by its result files','Done','Claude','','','',U+'12:15','tests/run_all.py',''),
-('Testing & quality','Full test suite on the project copy (t01 to t18, 20 runs)','Done','Claude','','Rerun after the DuckDB path is merged','',U+'11:41','link-model/results/run_all.json',''),
+('Testing & quality','Functional tests t01 to t20 in CI on every push','Done','Claude','','Scale runs (t05, t08, t17 scale) are not in CI: rerun them on the Phase 1 schema','','Dec 24 12:01','.github/workflows/ci.yml',''),
 ('Consolidation & close','Consolidation engine (one operator, records, IC, NCI, CTA, cash flow)','Done','Claude','8','Accountant review','',U+'05:43','platform-v3.md §18.2',''),
 ('Consolidation & close','Pillar Two beyond the core computation','Open','Claude','','GloBE adjustments, deferred tax recast, UTPR, safe harbours','Needs a tax specialist first',U+'05:43','platform-v3.md §12 item 29',''),
 ('Consolidation & close','Carve-out financial statements','Open','Claude','','Build statements for a carved-out part as a group of its own','',U+'05:43','platform-v3.md §12 item 37',''),
@@ -186,11 +217,15 @@ work=[
 ('Publication & deployment','Deployment management (promotion dev to test to prod)','Done','Claude','7','Promote link types, trees and master data too','',U+'05:43','platform-v3.md §18.2',''),
 ('Publication & deployment','Publication engine (certified snapshot)','Done','Claude','7.5','Parquet export once pyarrow is installed','Install not approved',U+'05:43','platform-v3.md §18.2',''),
 ('UI & grids','Grid engine (server side)','Done','Claude','6.5','Hierarchy expansion and more than one column dimension','',U+'05:43','platform-v3.md §18.2',''),
-('UI & grids','Fix the 3 schema defects from the UX review (decisions 92 to 94: variance missing and direction, work item due date)','Waits on you','Pentatope','','Say yes to installing psycopg, duckdb and numpy, then run the full suite','Built, untested: you said not yet to the install (Dec 20 02:36)','Dec 20 02:36','platform-v3.md §3 decisions 92 to 94, §12 items 73 to 76','yes'),
+('UI & grids','Fix the 3 schema defects from the UX review (decisions 92 to 94: variance missing and direction, work item due date)','Done','Claude','','','','Dec 22 15:33','platform-v3.md §3 decisions 92 to 94',''),
+('UI & grids','Grid changes from the R4 review (decisions 95 to 98: pinned reads, form read_at, cell states, stable ties)','Done','Claude','','','','Dec 22 16:49','platform-v3.md §3 decisions 95 to 98',''),
+('Platform','Phase 0 safety fixes from the Dec 24 architecture review (decisions 99 to 106)','Done','Claude','','P0.10 lockfile and pinned actions, P0.11 licence','A lock tool and the licence choice','Dec 24 01:28','platform-v3.md §3 decisions 99 to 106; t20',''),
+('Platform','Phase 1 robustness from the Dec 24 architecture review (decisions 107 to 116)','Done','Claude','','Gateway and web items P1.5 to P1.7, P1.9, P1.11, P1.17','Your yes on gateway and web tools; ADR 0007','Dec 24 11:49','platform-v3.md §3 decisions 107 to 116; t20',''),
+('Platform','v0.13 review: four remaining fixes (units on reads, re-org access, declared circular rules, mapping proof)','In progress','Claude','','Build in the repo as decisions 117 on (claim member check is already decision 109)','','Dec 24 18:36','Thread: Compare the v0.13 architecture review with v3',''),
 ('UI & grids','Default better direction for balance sheet lines','Waits on you','Pentatope','','Keep no default (recommended) or default assets higher, liabilities lower','Your choice','Dec 20 02:25','platform-v3.md §12 item 73',''),
-('Docs','Conversation log, both sides','In progress','Claude','','Appended every session','',U+'13:19','conversation.md',''),
+('Docs','Conversation log, both sides','In progress','Claude','','Appended every session','','Dec 24 18:45','conversation.md in the vNext channel',''),
 ('Docs','Update the snapshot design and v2 draft docs with the decisions','Parked','Pentatope','','v3 now holds the decisions','You said not yet',U+'Dec 18 12:01','docs/snapshot-design.md',''),
-('Docs','This tracker','In progress','Claude','','Kept current in place as work moves','','Dec 20 02:40','Universal Ledger tracker',''),
+('Docs','This tracker','In progress','Claude','','Kept current in place as work moves; built from the repo (tools/tracker/build.py)','','Dec 24 18:45','Universal Ledger tracker',''),
 ]
 cols=['id','area','item','status','owner','rating','next_step','blocker','updated','where','gate']
 rows=[dict(zip(cols,[f'W{i+1:02d}',*r])) for i,r in enumerate(work)]

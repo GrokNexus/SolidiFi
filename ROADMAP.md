@@ -16,7 +16,8 @@ session, so keep it to 30 lines or fewer.
 | Tests here (M0.3) | T01-repo-home | done: 21 of 21 here, 17 of 17 functional in CI | none | none | 2026-12-22 |
 | Grid contract from R4 (M1.3) | R4 comparison | built; 17 of 17 functional tests green here | push for review | the owner's yes to push | 2026-12-22 |
 | Phase 0 safety fixes (architecture review 2026-12-24) | Phase 0 | pushed to claude/project-thread-s5v101 (e118165): decisions 99 to 106, t20; all functional tests green | P0.10 lockfile and pinned actions, P0.11 licence | a lock tool; the licence choice | 2026-12-24 |
-| Phase 1 robustness (architecture review 2026-12-24) | Phase 1 | built, committed locally: decisions 107 to 116 (edit locks, error codes, member check, token per transaction, calc pinned, stale grid refused, DuckDB bounds, caps, migrations, statistics and logs), ADR 0007 proposed | gateway and web items (P1.5 to P1.7, P1.9, P1.11, P1.17) | the owner's yes to push; the owner's yes on gateway and web tools; ADR 0007 | 2026-12-24 |
+| Phase 1 robustness (architecture review 2026-12-24) | Phase 1 | pushed to claude/project-thread-s5v101 (b80e0c1), CI green: decisions 107 to 116 (edit locks, error codes, member check, token per transaction, calc pinned, stale grid refused, DuckDB bounds, caps, migrations, statistics and logs), ADR 0007 proposed | gateway and web items (P1.5 to P1.7, P1.9, P1.11, P1.17) | the owner's yes on gateway and web tools; ADR 0007 | 2026-12-24 |
+| One home and tracker | design home | done: this repo is the one design (the vNext channel copy frozen at its Dec 20 export); tools/tracker rebuilt to decisions 1 to 116 | v0.13 review fixes as decisions 117 on | none | 2026-12-24 |
 | Working grid (M1) | none yet | not started | M1.1 grid base ADR | M0.3 tests green here | 2026-12-20 |
 
 ---

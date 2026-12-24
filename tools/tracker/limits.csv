@@ -74,4 +74,5 @@ num,limit,area,state
 73,Balance sheet lines have no direction unless a grid states one,UI & grids,Waits on you
 74,The due date is not yet readable through the ledger API,UI & grids,Open
 75,A grid's variance rows are judged per row,UI & grids,Open
-76,Decisions 92 to 94 are untested,Testing & quality,Waits on you
+76,Decisions 92 to 94 are tested,Testing & quality,Closed
+77,"Decisions 95 to 98: tested, with limits",UI & grids,Open

@@ -103,7 +103,28 @@ num,decision,area,batch,status,note
 89,A change feed (gap 3),Security & API,Dec 19 interface gaps,Done,
 90,Spread a parent cell to its children on the server (gap 5),UI & grids,Dec 19 interface gaps,Done,
 91,"Text, date and list cells through the ledger API (gap 6)",UI & grids,Dec 19 interface gaps,Done,
-92,Missing stays missing in a variance,UI & grids,Dec 20 UX review defects,"Built, untested",the new checks have not run (section 12 item 76)
-93,No default direction (UX review 8.2 item 2),UI & grids,Dec 20 UX review defects,"Built, untested","section 12 item 76; your choice of default stays open, item 73"
-94,Work items carry a due date (UX review 8.2 item 6),Consolidation & close,Dec 20 UX review defects,"Built, untested","section 12 item 76; no ledger.* read of work items yet, item 74"
-85,"Faster consolidated read: the operator applied in DuckDB, Postgres stays the record",Consolidation & close,Dec 19 faster read,Building,Built and exact in the work copy; 3.7M read 3.1 to 3.7 s against 11.4 to 12.7 s. Not yet copied into the project folder
+92,Missing stays missing in a variance,UI & grids,Dec 20 UX review defects,Done,"2026-12-22 (SolidiFi repo): t18 and t19 pass. Their first run failed on two test faults, not on the schema: t19 called ledger.variance through the platform's ap"
+93,No default direction (UX review 8.2 item 2),UI & grids,Dec 20 UX review defects,Done,2026-12-22 (SolidiFi repo): t19's direction checks pass
+94,Work items carry a due date (UX review 8.2 item 6),Consolidation & close,Dec 20 UX review defects,Done,2026-12-22 (SolidiFi repo): t19's due-date checks pass
+95,A grid read is pinned to one commit,UI & grids,Dec 22 R4 grid review,Done,2026-12-22 (SolidiFi repo): t19's grid_contract checks pass (section 12 item 77 for limits)
+96,A form save names the commit the screen read it at,UI & grids,Dec 22 R4 grid review,Done,2026-12-22 (SolidiFi repo): t19's grid_contract checks pass (section 12 item 77 for limits)
+97,Every cell of a grid page has a state,UI & grids,Dec 22 R4 grid review,Done,2026-12-22 (SolidiFi repo): t19's grid_contract checks pass (section 12 item 77 for limits)
+98,"Rounding ties go by a stable key, never by position",UI & grids,Dec 22 R4 grid review,Done,2026-12-22 (SolidiFi repo): t19's grid_contract checks pass (section 12 item 77 for limits)
+99,Currency scale in every translation,Consolidation & close,Dec 24 Phase 0 safety fixes,Done,2026-12-24 (SolidiFi repo): t20 passes
+100,Translation reads the scenario's rate set,Consolidation & close,Dec 24 Phase 0 safety fixes,Done,2026-12-24 (SolidiFi repo): t20 passes
+101,"Silence made loud: missing rates, deep or looping hierarchies, CTA gaps raise",Consolidation & close,Dec 24 Phase 0 safety fixes,Done,2026-12-24 (SolidiFi repo): t20 passes. Not built: weights of a contract step that do not sum to 1 are still rescaled (section 12)
+102,"Tenant, scope and clearance per transaction; timeouts",Security & API,Dec 24 Phase 0 safety fixes,Done,2026-12-24 (SolidiFi repo): t20 passes. A gateway login (member of ledger_gateway) must carry the gateway settings itself
+103,A fiscal year's claim partitions exist before its first claim,Core ledger & master data,Dec 24 Phase 0 safety fixes,Done,2026-12-24 (SolidiFi repo): t20 passes
+104,Claims by id use an index; the schema rounds half to even,Core ledger & master data,Dec 24 Phase 0 safety fixes,Done,2026-12-24 (SolidiFi repo): t20 passes; check-repo ok
+105,The agent guard fails closed; a pack changes only what it may,AI,Dec 24 Phase 0 safety fixes,Done,2026-12-24 (SolidiFi repo): t20 passes. The promotion rollback is covered by reading only
+106,Tenant isolation whoever builds the schema,Security & API,Dec 24 Phase 0 safety fixes,Done,2026-12-24 (SolidiFi repo): check_rls passes in both builds
+107,Two people editing the same cells take turns,UI & grids,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
+108,Refusals carry a code and details a screen can act on,Security & API,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
+109,A claim names members of the right dimensions,Core ledger & master data,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
+110,An identity token works only in the transaction it was made for,Security & API,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
+111,A calculation as at a commit reads everything as at that commit,Planning & contracts,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
+112,A calculated grid never shows figures older than its inputs,UI & grids,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
+113,Consolidated reads are bounded,Consolidation & close,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
+114,Limits on one request,Security & API,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
+115,Schema changes come with a migration from day one,Publication & deployment,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
+116,"Statistics after bulk loads, and structured engine logs",Core ledger & master data,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
