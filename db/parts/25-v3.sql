@@ -3645,6 +3645,15 @@ begin
   exception when others then
     return query select 'rule_graph'::text, sqlerrm;
   end;
+  -- decision 119: a declared loop has exactly one solved rule, and all its rules calculate accounts of one model
+  return query select 'rule_loop'::text, x.loop || ': ' || x.problem from (
+    select d.body->'compiled'->'loop'->>'name' loop,
+           case when count(*) filter (where (d.body->'compiled'->'loop'->>'solved')::bool) <> 1
+                then format('%s rules marked solved, one is needed', count(*) filter (where (d.body->'compiled'->'loop'->>'solved')::bool))
+                when count(distinct d.body->'compiled'->'target'->>'model') > 1 then 'its rules calculate accounts of more than one model' end problem
+    from ul.definition d
+    where d.tenant_id = ul.t() and d.application_id = p_app and d.tx_to is null and d.status = 'active' and d.body->'compiled' ? 'loop'
+    group by 1) x where x.problem is not null;
 end $$;
 
 -- Decision 82: close status on the close calendar. Each task's state per period and entity (null = the group) is an
@@ -3855,7 +3864,7 @@ returns table (row_no int, row_key jsonb, cells jsonb, total_rows int, hidden_de
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
 #variable_conflict use_column
 declare b ul.login_binding := ul.bind_login(); g jsonb; sc text; v_from text; v_to text; v_filters jsonb; rw jsonb; colk text; sz int;
-        cols text[]; v_tb bool; v_read text; v_sc int; p0 date; p1 date; v_pids int[]; v_cp bool; v_drop text[]; v_fe int[]; v_fa int[]; tbdims text[] := array['Period', 'Scenario', 'Entity', 'Account', 'Counterparty'];
+        cols text[]; v_tb bool; v_read text; v_sc int; p0 date; p1 date; v_pids int[]; v_cp bool; v_drop text[]; v_fe int[]; v_fa int[]; tbdims text[] := array['Period', 'Scenario', 'Entity', 'Account', 'Counterparty', 'Unit']; v_ucol bool;
         v_tx bigint; v_model int; v_hash bytea; srt jsonb; ord text := ''; k text; v_caller text := current_setting('ul.clearance', true);
         v_scope text := current_setting('ul.entity_scope', true); obs text; base text;
         v_cut bigint; v_k bigint; v_k2 bigint; v_chg bigint; v_curs jsonb; v_pin text := 'fresh'; v_try int := 0; v_defv int; v_cx jsonb := '{}';
@@ -3893,6 +3902,10 @@ begin
      or exists (select 1 from jsonb_each(g->'variance'->'better') e where e.value not in ('"higher"', '"lower"'))) then
     raise exception 'variance better is {account code: "higher" or "lower"}'; end if;
   colk := array_to_string(cols, ' | ');
+  -- decision 117: amounts in different units never add. Every row carries its unit (the row key gets Unit unless Unit is
+  -- a column), so a grid without Entity shows EUR, GBP and USD as three rows, never one sum. Translation is the
+  -- consolidated read's job (decisions 13, 99, 100), not the grid's
+  v_ucol := 'Unit' = any (cols);
   -- decision 88: a ledger grid whose rows, columns and filters are all at the trial-balance grain reads the maintained
   -- TB totals (merged totals plus the unmerged log, one snapshot) instead of adding up claims; "read": "claims" opts out
   v_tb := coalesce(g->>'source', 'ledger') = 'ledger' and coalesce(p_params->>'read', g->>'read', 'auto') = 'auto'
@@ -3946,48 +3959,52 @@ begin
       -- while it has live claims (n > 0), so claims that net to zero read as 0 and only a total with none is missing
       -- (decision 92; it was dropped whenever its amount was zero, which made a real zero read as missing)
       insert into _pv
-      select jsonb_build_object('Entity', t.ent, 'Account', t.acc, 'Period', t.per, 'Counterparty', t.cp, 'Scenario', sc) - v_drop,
-             concat_ws(' | ', case cols[1] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc end,
-                              case cols[2] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc end,
-                              case cols[3] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc end,
-                              case cols[4] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc end),
+      select jsonb_build_object('Entity', t.ent, 'Account', t.acc, 'Period', t.per, 'Counterparty', t.cp, 'Scenario', sc, 'Unit', t.un)
+               - v_drop - case when v_ucol then array['Unit'] else array[]::text[] end,
+             concat_ws(' | ', case cols[1] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end,
+                              case cols[2] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end,
+                              case cols[3] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end,
+                              case cols[4] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end),
              t.amt, t.hid, t.acc
-      from (select p.label per, me.code ent, ma.code acc, mc.code cp, a.amt, a.hid
-            from (select x.period_id, x.entity_id, x.account_id, case when v_cp then x.counterparty_id else 0 end cp_id,
+      from (select p.label per, me.code ent, ma.code acc, mc.code cp, un.code un, a.amt, a.hid
+            from (select x.period_id, x.entity_id, x.account_id, case when v_cp then x.counterparty_id else 0 end cp_id, x.unit_id,
                          sum(x.amount)::numeric amt, bool_or(ul.sensitivity_rank(x.sensitivity) > ul.sensitivity_rank(v_caller)) hid
-                  from (select period_id, entity_id, account_id, counterparty_id, sensitivity, amount, n from ul.tb_total
+                  from (select period_id, entity_id, account_id, counterparty_id, unit_id, sensitivity, amount, n from ul.tb_total
                         where tenant_id = b.tenant_id and scenario_id = v_sc
                         union all
-                        select period_id, entity_id, account_id, counterparty_id, sensitivity, amount, n from ul.tb_write_log
+                        select period_id, entity_id, account_id, counterparty_id, unit_id, sensitivity, amount, n from ul.tb_write_log
                         where tenant_id = b.tenant_id and scenario_id = v_sc
                         -- decision 95: the totals as at the pinned commit are today's totals less every claim committed after it,
                         -- plus every claim retracted after it (in the same snapshot, so exact; empty when the commit is the newest)
                         union all
-                        select c.period_id, c.entity_id, c.account_id, coalesce(c.counterparty_id, 0), c.sensitivity, -c.amount, -1 from ul.claim c
+                        select c.period_id, c.entity_id, c.account_id, coalesce(c.counterparty_id, 0), c.unit_id, c.sensitivity, -c.amount, -1 from ul.claim c
                         where c.tenant_id = b.tenant_id and c.tx > v_cut and c.scenario_id = v_sc and c.workspace_id is null
                         union all
-                        select c.period_id, c.entity_id, c.account_id, coalesce(c.counterparty_id, 0), c.sensitivity, c.amount, 1
+                        select c.period_id, c.entity_id, c.account_id, coalesce(c.counterparty_id, 0), c.unit_id, c.sensitivity, c.amount, 1
                         from ul.claim_retraction r join ul.claim c on c.tenant_id = r.tenant_id and c.scenario_class = r.scenario_class
                           and c.fiscal_year = r.fiscal_year and c.claim_id = r.claim_id
                         where r.tenant_id = b.tenant_id and r.tx > v_cut and c.scenario_id = v_sc and c.workspace_id is null) x
                   where x.period_id = any (v_pids) and (v_fe is null or x.entity_id = any (v_fe)) and (v_fa is null or x.account_id = any (v_fa))
-                  group by 1, 2, 3, 4 having sum(x.n) > 0) a
+                  group by 1, 2, 3, 4, 5 having sum(x.n) > 0) a
             join ul.period p on p.tenant_id = b.tenant_id and p.period_id = a.period_id
+            join ul.unit un on un.tenant_id = b.tenant_id and un.unit_id = a.unit_id
             join ul.member me on me.tenant_id = b.tenant_id and me.member_id = a.entity_id
             join ul.member ma on ma.tenant_id = b.tenant_id and ma.member_id = a.account_id
             left join ul.member mc on mc.tenant_id = b.tenant_id and mc.member_id = nullif(a.cp_id, 0)) t
       where not exists (select 1 from jsonb_each(v_filters) f where not (f.value ? (case f.key when 'Entity' then t.ent when 'Account' then t.acc
-                          when 'Counterparty' then t.cp when 'Scenario' then sc end)));
+                          when 'Counterparty' then t.cp when 'Scenario' then sc when 'Unit' then t.un end)));
       perform set_config('ul.clearance', v_caller, true);
     elsif coalesce(g->>'source', 'ledger') = 'ledger' then
       insert into _pv
-      select (select jsonb_object_agg(d, case d when 'Entity' then x.entity when 'Account' then x.account when 'Period' then x.period
-                                                 when 'Counterparty' then x.counterparty when 'Scenario' then sc else x.dims->>d end) from jsonb_array_elements_text(rw) d),
+      select coalesce((select jsonb_object_agg(d, case d when 'Entity' then x.entity when 'Account' then x.account when 'Period' then x.period
+                                                 when 'Counterparty' then x.counterparty when 'Scenario' then sc when 'Unit' then x.unit else x.dims->>d end)
+                       from jsonb_array_elements_text(rw) d), '{}') || case when v_ucol then '{}'::jsonb else jsonb_build_object('Unit', x.unit) end,
              (select string_agg(coalesce(case c when 'Scenario' then sc when 'Period' then x.period when 'Entity' then x.entity
-                                       when 'Account' then x.account when 'Counterparty' then x.counterparty else x.dims->>c end, ''), ' | ' order by o)
+                                       when 'Account' then x.account when 'Counterparty' then x.counterparty when 'Unit' then x.unit else x.dims->>c end, ''), ' | ' order by o)
                 from unnest(cols) with ordinality u(c, o)),
              x.amount, x.hidden_detail, x.account
-      from ledger.grid(sc, v_from, v_to, v_filters - 'Scenario', v_cut) x;
+      from ledger.grid(sc, v_from, v_to, v_filters - 'Scenario' - 'Unit', v_cut) x
+      where not v_filters ? 'Unit' or (v_filters->'Unit') ? x.unit;
     else
       select model_id into v_model from ul.model where tenant_id = b.tenant_id and application_id = b.application_id and code = g->>'model';
       v_hash := ul.calc_rules_hash(b.application_id);
@@ -4013,15 +4030,18 @@ begin
       v_cx := v_cx || jsonb_build_object(sc, v_tx);
       as_of_tx := greatest(as_of_tx, v_tx);
       insert into _pv
-      select (select jsonb_object_agg(d, case d when 'Entity' then ul.member_code(c.entity_id) when 'Account' then ul.member_code(c.account_id)
+      select coalesce((select jsonb_object_agg(d, case d when 'Entity' then ul.member_code(c.entity_id) when 'Account' then ul.member_code(c.account_id)
                                                  when 'Period' then p.label when 'Counterparty' then ul.member_code(c.counterparty_id)
+                                                 when 'Unit' then (select code from ul.unit where tenant_id = c.tenant_id and unit_id = c.unit_id)
                                                  else case when ul.sensitivity_rank(c.sensitivity) > ul.sensitivity_rank(v_caller) then null
                                                       else (select ul.member_code(case dm.slot when 1 then c.d1 when 2 then c.d2 when 3 then c.d3 when 4 then c.d4
                                                             when 5 then c.d5 when 6 then c.d6 when 7 then c.d7 when 8 then c.d8 when 9 then c.d9 when 10 then c.d10 end)
                                                             from ul.dim dm where dm.tenant_id = c.tenant_id and dm.application_id = b.application_id and dm.code = d) end end)
-              from jsonb_array_elements_text(rw) d),
+              from jsonb_array_elements_text(rw) d), '{}')
+             || case when v_ucol then '{}'::jsonb else jsonb_build_object('Unit', (select code from ul.unit where tenant_id = c.tenant_id and unit_id = c.unit_id)) end,
              (select string_agg(coalesce(case cc when 'Scenario' then sc when 'Period' then p.label when 'Entity' then ul.member_code(c.entity_id)
                                        when 'Account' then ul.member_code(c.account_id) when 'Counterparty' then ul.member_code(c.counterparty_id)
+                                       when 'Unit' then (select code from ul.unit where tenant_id = c.tenant_id and unit_id = c.unit_id)
                                        else case when ul.sensitivity_rank(c.sensitivity) > ul.sensitivity_rank(v_caller) then null
                                             else (select ul.member_code(case dm.slot when 1 then c.d1 when 2 then c.d2 when 3 then c.d3 when 4 then c.d4
                                                   when 5 then c.d5 when 6 then c.d6 when 7 then c.d7 when 8 then c.d8 when 9 then c.d9 when 10 then c.d10 end)

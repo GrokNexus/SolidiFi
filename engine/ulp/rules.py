@@ -40,7 +40,7 @@ import psycopg
 from .engine import rnd, split_exact
 
 KEYWORDS = {'rule', 'contract', 'model', 'end', 'from', 'to', 'move', 'grain', 'timing', 'via', 'none', 'negate',
-            'same_month', 'lag', 'profile', 'straight_line', 'after', 'period', 'prior', 'ytd'}
+            'same_month', 'lag', 'profile', 'straight_line', 'after', 'period', 'prior', 'ytd', 'loop', 'solved'}
 FUNCS = {'min', 'max', 'round'}
 _TOK = re.compile(r'(?P<ws>[ \t\r]+)|(?P<nl>\n)|(?P<cm>#[^\n]*)|(?P<str>"[^"\n]*")|(?P<num>\d+(?:\.\d+)?%?)|'
                   r'(?P<arrow>->)|(?P<id>[A-Za-z_][A-Za-z_0-9]*)|(?P<op>[-+*/()\[\]=,:])|(?P<bad>.)')
@@ -198,11 +198,20 @@ class Parser:
         title = self.title()
         self.want('model')
         model = self.ident('a model')
+        loop = None
+        if self.peek()[1] == 'loop':          # decision 119: a rule that belongs to a declared loop
+            lt = self.take()
+            name = self.ident('the loop name')
+            solved = False
+            if self.peek()[1] == 'solved':
+                self.take()
+                solved = True
+            loop = dict(name=name[1], solved=solved, at=lt)
         target = self.ident('the target account')
         self.want('=')
         e = self.expr()
         self.want('end')
-        return dict(kind='rule', code=code[1], title=title, model=model, target=target, expr=e, at=start)
+        return dict(kind='rule', code=code[1], title=title, model=model, target=target, expr=e, at=start, loop=loop)
 
     def contract(self):
         start = self.want('contract')
@@ -491,10 +500,12 @@ def _check_rule(u, cat, src):
         if k not in [(x['account'], x['model']) for x in seen] and not (r['account'] == tgt and (r['shift'] or r['ytd'])):
             seen.append(r)
     lagged = sorted({r['account'] for r in reads if r['account'] == tgt and (r['shift'] or r['ytd'])})
+    compiled = dict(target=dict(account=tgt, model=model, type=tname(want)), expr=code,
+                    reads=[dict(account=r['account'], model=r['model']) for r in seen], own_history=lagged)
+    if u.get('loop'):                         # decision 119: only a rule in a loop carries it, so other rules' bodies are unchanged
+        compiled['loop'] = dict(name=u['loop']['name'], solved=u['loop']['solved'])
     return dict(kind='rule', code=u['code'], title=u['title'], lang='ulr', source=text,
-                source_sha256=hashlib.sha256(text.encode()).hexdigest(), model=model,
-                compiled=dict(target=dict(account=tgt, model=model, type=tname(want)), expr=code,
-                              reads=[dict(account=r['account'], model=r['model']) for r in seen], own_history=lagged))
+                source_sha256=hashlib.sha256(text.encode()).hexdigest(), model=model, compiled=compiled)
 
 
 def _check_contract(u, cat, src):
@@ -704,12 +715,18 @@ class Calc:
 
     # ---- order: rules and contracts by what they read and write (model and account), lagged own reads excluded
     def _order(self):
+        """Definitions in the order they can run. Decision 120: the rules of one declared loop are one step, so the cycle
+        between them is allowed; any other cycle, or one that passes outside the loop, is still refused."""
         writes = {}
         for d in self.defs:
             for t in ([d['compiled']['target']] if d['kind'] == 'rule' else d['compiled']['target']):
                 writes.setdefault((t['model'], t['account']), []).append(d['code'])
-        deps = {d['code']: {w for r in d['compiled']['reads'] for w in writes.get((r['model'], r['account']), []) if w != d['code']}
+        node = {d['code']: ('loop:' + d['compiled']['loop']['name'] if d['kind'] == 'rule' and d['compiled'].get('loop') else d['code'])
                 for d in self.defs}
+        deps = defaultdict(set)
+        for d in self.defs:
+            deps[node[d['code']]] |= {node[w] for r in d['compiled']['reads'] for w in writes.get((r['model'], r['account']), [])
+                                      if w != d['code'] and node[w] != node[d['code']]}
         order, done = [], set()
         while len(done) < len(deps):
             ready = sorted(c for c, ds in deps.items() if c not in done and ds <= done)
@@ -718,15 +735,130 @@ class Calc:
             order += ready
             done |= set(ready)
         by = {d['code']: d for d in self.defs}
-        return [by[c] for c in order]
+        groups = defaultdict(list)
+        for d in self.defs:
+            groups[node[d['code']]].append(d)
+        return [groups[c] if c.startswith('loop:') else by[c] for c in order]
 
     def _run(self):
         for d in self._order():
-            self.order.append(d['code'])
-            if d['kind'] == 'rule':
+            if isinstance(d, list):
+                self.order += [x['code'] for x in d]
+                self._solve(d)
+            elif d['kind'] == 'rule':
+                self.order.append(d['code'])
                 self._rule(d)
             else:
+                self.order.append(d['code'])
                 self._contract(d)
+
+    # ---- decision 119: a declared loop, solved to the cent
+    MAX_LOOP = 200
+
+    def _solve(self, group):
+        """Rules that read each other in the same month (interest on average debt, a draw that keeps minimum cash, the
+        debt the draw makes) are declared as one loop, and one of them is marked solved. For each month in time order and
+        each cell: start the solved account at 0, run the other rules of the loop in their order, run the solved rule,
+        and repeat until its value, rounded to its unit, comes back unchanged. A loop that does not settle within 200
+        rounds, or runs away, is refused. Each rule's value is rounded once where it is made, as everywhere else."""
+        name = group[0]['compiled']['loop']['name']
+        solved = [d for d in group if d['compiled']['loop']['solved']]
+        if len(solved) != 1:
+            raise ValueError(f'loop {name}: exactly one of its rules is marked solved, found {len(solved)}')
+        models = {d['compiled']['target']['model'] for d in group}
+        if len(models) != 1:
+            raise ValueError(f'loop {name}: its rules calculate accounts of one model, found {", ".join(sorted(models))}')
+        sd = solved[0]
+        m = sd['compiled']['target']['model']
+        others = [d for d in group if d is not sd]
+        tgt = {d['code']: d['compiled']['target']['account'] for d in group}
+        writer = {tgt[d['code']]: d['code'] for d in others}
+        # within the month: a read of an earlier month (prior, ytd) is already final, so it orders nothing
+        dep = {d['code']: {writer[r[1]] for r in self._refs(d['compiled']['expr']) if not r[3] and not r[4]
+                           and r[1] in writer and writer[r[1]] != d['code']} for d in others}
+        seq, done = [], set()
+        while len(done) < len(dep):
+            ready = sorted(c for c, ds in dep.items() if c not in done and ds <= done)
+            if not ready:
+                raise ValueError(f'loop {name}: {", ".join(sorted(set(dep) - done))} form a cycle that does not pass through '
+                                 f'the solved rule {sd["code"]}')
+            seq += ready
+            done |= set(ready)
+        by = {d['code']: d for d in group}
+        steps = [by[c] for c in seq] + [sd]
+        drive = defaultdict(set)
+        for d in group:
+            for pid, keys in self._drive(d['compiled']['expr'], m).items():
+                drive[pid] |= keys
+        for d in group:
+            self.cells[(m, tgt[d['code']])]          # every account of the loop has its table, even one with no cell yet
+        s_acc = tgt[sd['code']]
+
+        def put(d, k, pid, v, unit):
+            a = tgt[d['code']]
+            if v is None:
+                self.cells[(m, a)][pid].pop(k, None)
+                return None
+            v = self.value_of(self.amount_of(v, unit), unit)
+            self.cells[(m, a)][pid][k] = v
+            self.unitof[(m, a, k)] = unit
+            self.src[(m, a, k, pid)] = ('rule', [d['code'], d['version']])
+            return v
+
+        for pid in sorted(drive, key=self.pidx.get):
+            if self.closed(pid):
+                continue
+            for k in sorted(drive[pid], key=repr):
+                ov = {d['code']: self.overrides.get((m, tgt[d['code']], k, pid)) for d in group}
+                units = {d['code']: self._unit_for(tgt[d['code']], k) for d in group}
+
+                def run(d):
+                    o = ov[d['code']]
+                    if o:
+                        self.cells[(m, tgt[d['code']])][pid][k] = o[0]
+                        self.unitof[(m, tgt[d['code']], k)] = o[1]
+                        self.src[(m, tgt[d['code']], k, pid)] = ('override', [o[2]])
+                        return o[0]
+                    return put(d, k, pid, self.ev(d['compiled']['expr'], m, k, pid), units[d['code']])
+
+                x = run(sd) if ov[sd['code']] else put(sd, k, pid, F(0), units[sd['code']])
+                for n in range(self.MAX_LOOP):
+                    for d in steps[:-1]:
+                        run(d)
+                    if ov[sd['code']]:
+                        break
+                    y = self.ev(sd['compiled']['expr'], m, k, pid)
+                    if y is None:
+                        put(sd, k, pid, None, units[sd['code']])
+                        break
+                    y = self.value_of(self.amount_of(y, units[sd['code']]), units[sd['code']])
+                    if y == x:
+                        break
+                    if abs(y) > 10 ** 24:
+                        raise ValueError(f'loop {name} runs away at {s_acc}, {self._cell_text(k)}, period {pid}')
+                    x = put(sd, k, pid, y, units[sd['code']])
+                else:
+                    raise ValueError(f'loop {name} does not settle at {s_acc}, {self._cell_text(k)}, period {pid}, '
+                                     f'after {self.MAX_LOOP} rounds')
+
+    def _drive(self, x, m):
+        """The cells a rule calculates: wherever an unqualified account it reads has a value, in the months it reaches."""
+        drive = defaultdict(set)
+        for ref in self._refs(x):
+            if ref[2]:
+                continue
+            for pid, keys in self.cells.get((m, ref[1]), {}).items():
+                i = self.pidx[pid] + ref[3]
+                if ref[4]:
+                    fy = self.pfy[pid]
+                    targets = [p for p in self.plist[self.pidx[pid]:] if self.pfy[p] == fy]
+                elif i < len(self.plist):
+                    targets = [self.plist[i]]
+                else:
+                    targets = []
+                for p2 in targets:
+                    drive[p2] |= set(keys)
+        return drive
 
     # ---- one rule over every cell it drives
     def get(self, m, a, k, pid, ref=None):

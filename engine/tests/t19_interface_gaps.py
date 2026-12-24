@@ -81,7 +81,7 @@ def main():
     pv['planner_scope_kept'] = {r[1]['Entity'] for r in tbp} == {'OpsUS'}
     # exact between merges: an input lands in the write log; the TB route shows it before any merge
     before = {json.dumps(r[1], sort_keys=True): r[2] for r in piv(pl, 'tb_by_period')}; pl.commit()
-    key = json.dumps({'Entity': 'OpsUS', 'Account': 'Travel_Expense'}, sort_keys=True)
+    key = json.dumps({'Entity': 'OpsUS', 'Account': 'Travel_Expense', 'Unit': 'USD'}, sort_keys=True)     # decision 117: rows carry their unit
     unmerged = s.one("select count(*) from ul.tb_write_log where tenant_id = ul.t()")
     pl.execute("select ledger.submit(%s, 'input', %s)", (str(uuid.uuid4()), json.dumps([dict(scenario='Plan', period='FY2026 P04', entity='OpsUS',
                account='Travel_Expense', dims={'CostCentre': 'CC_OpsUS_00'}, model='Opex', amount=777_00)]))); pl.commit()
@@ -93,17 +93,20 @@ def main():
     pv['same_after_merge'] = merged == after
     # 87: Scenario x Period columns, against a sum of the claims worked out here
     exp = defaultdict(int)
-    for acc, sc, per, amt in s.q("""select a.code, sc.code, p.label, c.amount from ul.claim c join ul.member a on a.tenant_id = c.tenant_id and a.member_id = c.account_id
+    # decision 117: the whole group's rows are one per account and unit; until 2026-12-24 this check expected every
+    # entity's currency added into one row (EUR + GBP + USD), which is the defect decision 117 fixes
+    for acc, un, sc, per, amt in s.q("""select a.code, u.code, sc.code, p.label, c.amount from ul.claim c join ul.member a on a.tenant_id = c.tenant_id and a.member_id = c.account_id
+            join ul.unit u on u.tenant_id = c.tenant_id and u.unit_id = c.unit_id
             join ul.scenario sc on sc.tenant_id = c.tenant_id and sc.scenario_id = c.scenario_id join ul.period p on p.tenant_id = c.tenant_id and p.period_id = c.period_id
             where c.tenant_id = ul.t() and c.workspace_id is null and a.code in ('Rent', 'Travel_Expense', 'Salaries') and sc.code in ('Actual', 'Plan')
               and p.label in ('FY2026 P01', 'FY2026 P02', 'FY2026 P03') and p.grain = 'period'
               and not exists (select 1 from ul.claim_retraction r where r.tenant_id = c.tenant_id and r.scenario_class = c.scenario_class
                               and r.fiscal_year = c.fiscal_year and r.claim_id = c.claim_id)"""):
-        exp[(acc, f'{sc} | {per}')] += amt
+        exp[(acc, un, f'{sc} | {per}')] += amt
     sx = piv(ap, 'scen_x_period'); ap.commit()
-    got = {(r[1]['Account'], k): int(v) for r in sx for k, v in r[2].items()}
+    got = {(r[1]['Account'], r[1]['Unit'], k): int(v) for r in sx for k, v in r[2].items()}
     pv['scenario_x_period'] = dict(cells=len(got), routes=sorted({r[6] for r in sx}),
-                                   ok=got == {k: v for k, v in exp.items() if v != 0} and {k.split(' | ')[0] for a_, k in got} == {'Actual', 'Plan'} and sx[0][6] == 'tb_total')
+                                   ok=got == {k: v for k, v in exp.items() if v != 0} and {k.split(' | ')[0] for a_, u_, k in got} == {'Actual', 'Plan'} and sx[0][6] == 'tb_total')
     # 87 with a custom dimension in the columns: read from the claims, keys "Entity | CostCentre"
     ec = piv(ap, 'entity_x_cc'); ap.commit()
     exp2 = defaultdict(int)
@@ -362,7 +365,7 @@ def main():
     zline = lambda amt: dict(scenario='Plan', period='FY2026 P08', entity='OpsUS', account='Travel_Expense', dims={'CostCentre': 'CC_OpsUS_00'}, model='Opex', amount=amt)
     for amt in ([-int(tot)] if tot else [500_00, -500_00]):
         pl.execute("select ledger.submit(%s, 'input', %s)", (str(uuid.uuid4()), json.dumps([zline(amt)]))); pl.commit()
-    zkey = {'Entity': 'OpsUS', 'Account': 'Travel_Expense'}
+    zkey = {'Entity': 'OpsUS', 'Account': 'Travel_Expense', 'Unit': 'USD'}     # decision 117: rows carry their unit
     cell = lambda rows: [r[2].get('FY2026 P08') for r in rows if r[1] == zkey]
     tz, cz = piv(pl, 'tb_zero'), piv(pl, 'tb_zero', json.dumps({'read': 'claims'})); pl.commit()
     s.q("select ul.tb_merge()"); s.commit()
@@ -439,7 +442,7 @@ def main():
     # the pages put together are exactly the grid as it stood, and all carry the first page's commit
     for route, params in (('tb_total', {}), ('claims', {'read': 'claims'})):
         whole = piv2(ap, 'tb_by_period', params); ap.commit()
-        key_new = json.dumps({'Entity': 'OpsUS', 'Account': 'Other_Opex'}, sort_keys=True)
+        key_new = json.dumps({'Entity': 'OpsUS', 'Account': 'Other_Opex', 'Unit': 'USD'}, sort_keys=True)
         def write():
             pl.execute("select ledger.submit(%s, 'input', %s)", (str(uuid.uuid4()), json.dumps([
                 plan_line('Travel_Expense', 'FY2026 P02', ccs[0], 1_111_00), plan_line('Other_Opex', 'FY2026 P03', ccs[0], 222_00)]))); pl.commit()

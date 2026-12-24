@@ -220,12 +220,20 @@ end $$;
 
 -- The approver signs the fingerprint of the preview they saw
 create function ul.cs_approve(p_cs uuid, p_approver uuid, p_preview_hash bytea) returns void language plpgsql as $$
-declare c ul.change_set; t bigint;
+declare c ul.change_set; t bigint; v_who text; v_n int;
 begin
   select * into c from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs;
   if c.status <> 'submitted' then raise exception 'change set % is %, not submitted', c.title, c.status; end if;
   if p_preview_hash is distinct from ul.cs_fingerprint(p_cs) then
     raise exception 'the preview you approved is out of date; preview again'; end if;
+  -- decision 118: a structure change is an access change. Nobody approves one that would let its own requester, or the
+  -- approver, read members they cannot read today (moving a hidden entity under a node they are responsible for)
+  select string_agg(distinct coalesce(p.display_name, g.principal_id::text), ', '), count(distinct (g.principal_id, g.member_id)) into v_who, v_n
+  from ul.cs_access_gain(p_cs) g left join ul.principal p on p.tenant_id = ul.t() and p.principal_id = g.principal_id
+  where g.principal_id in (c.created_by, p_approver);
+  if v_n > 0 then
+    raise exception using errcode = 'UL403', message = format('change set %s would give %s access to %s more member(s); someone whose access it does not change must approve it, or it changes',
+      c.title, v_who, v_n), detail = jsonb_build_object('change_set', p_cs, 'gains', v_n)::text; end if;
   t := ul.begin_commit(p_approver, 'config', p_preview_hash);
   update ul.change_set set status = 'approved', approved_by = p_approver, approved_tx = t, preview_hash = p_preview_hash
   where tenant_id = ul.t() and change_set_id = p_cs;
@@ -533,6 +541,32 @@ begin
   where coalesce(l.props->>'access', 'write') not in ('none', 'deny');
   return n;
 end $$;
+
+-- Decision 118: who could read what at a change set's effective date, without it (p_with false) or with it applied
+-- (true). The same rule derive_security and entity_scope_for apply: a responsibility link grants its member and
+-- everything under it in every hierarchy of its dimension, read or write, less what a deny link removes. Every
+-- dimension, not only entities: moving a cost centre under someone's cost centre group widens their access too.
+create function ul.cs_access(p_cs uuid, p_with bool) returns table (principal_id uuid, member_id int) language sql stable as $$
+  with c as (select application_id app, effective d, case when p_with then p_cs end cs from ul.change_set
+             where tenant_id = ul.t() and change_set_id = p_cs),
+  lk as materialized (select l.* from c cross join lateral ul.links_at(c.d, null, c.cs) l),
+  resp as (select l.to_principal_id pr, l.from_member_id m, coalesce(l.props->>'access', 'write') acc
+           from lk l join ul.link_type t on t.tenant_id = ul.t() and t.link_type_id = l.link_type_id and t.semantic = 'responsibility'
+           join c on t.application_id = c.app
+           where l.to_principal_id is not null and coalesce(l.props->>'access', 'write') in ('write', 'read', 'deny')),
+  reach as (select r.pr, r.acc, x.member_id
+            from resp r join ul.member m on m.tenant_id = ul.t() and m.member_id = r.m cross join c
+            cross join lateral (select r.m member_id
+                                union
+                                select cl.descendant_id from ul.link_type h cross join lateral ul.closure(h.link_type_id, c.d, null, c.cs) cl
+                                where h.tenant_id = ul.t() and h.semantic = 'hierarchy' and h.from_dim_id = m.dim_id and cl.ancestor_id = r.m) x)
+  select pr, member_id from reach where acc in ('write', 'read')
+  except
+  select pr, member_id from reach where acc = 'deny' $$;
+
+-- What a change set would let someone read that they cannot read without it
+create function ul.cs_access_gain(p_cs uuid) returns table (principal_id uuid, member_id int) language sql stable as $$
+  select * from ul.cs_access(p_cs, true) except select * from ul.cs_access(p_cs, false) $$;
 
 -- The entity scope string the app puts in ul.entity_scope for a person: what they may read (granted for reading or
 -- writing, less what a deny exception removes)
@@ -985,7 +1019,10 @@ returns table (from_kind text, from_code text, to_kind text, to_code text, sourc
   join ul.definition d on d.tenant_id = ra.tenant_id and d.definition_id = ra.definition_id
   join ul.definition t on t.tenant_id = ta.tenant_id and t.definition_id = ta.definition_id
   where ra.tenant_id = ul.t() and ra.ref_role = 'reads' and ra.path like '$.reads[%].account'
-    and d.application_id = p_app and t.application_id = p_app and d.tx_to is null and t.tx_to is null and d.code <> t.code $$;
+    and d.application_id = p_app and t.application_id = p_app and d.tx_to is null and t.tx_to is null and d.code <> t.code
+    -- decision 119: rules of one declared loop read each other in the same month on purpose; the engine solves the loop
+    -- to the cent. Only edges inside the loop are left out, so a cycle that passes through any other rule is still refused
+    and (d.body->'compiled'->'loop'->>'name' is null or d.body->'compiled'->'loop'->>'name' is distinct from t.body->'compiled'->'loop'->>'name') $$;
 
 -- Rules in the order they can run: level 0 needs nothing, level n needs only lower levels. A cycle is refused.
 create function ul.rule_order(p_app int)

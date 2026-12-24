@@ -917,8 +917,13 @@ def _day_after(d):
     return date.fromordinal(date.fromisoformat(d).toordinal() + 1).isoformat()
 
 
-def build_erp_hr_pack(src, default_pack, fy_start_month=1):
-    """src: read_erp_hr(folder). Returns {pack, flags, source_names, account_map}. The pack declares; nothing loads."""
+def build_erp_hr_pack(src, default_pack, fy_start_month=1, history=None):
+    """src: read_erp_hr(folder). Returns {pack, flags, source_names, account_map}. The pack declares; nothing loads.
+    history (decision 120): the customer's reported statement lines for closed months, {'lines': {default account:
+    {'<company>|<period>': amount in minor units}}, 'learn': [periods], 'hold': [periods]}, one figure per company so
+    two currencies never add. With it, the placement of each posting account is proved
+    against those months (prove_mapping), repaired where history shows the account belongs on another line, and every
+    account history cannot place, and every line that does not tie on the held-back months, is flagged for a person."""
     spec = {m['code']: m for m in default_pack['members']['Account'] if isinstance(m, dict)}
     flags, amap = [], {}
     members = defaultdict(list)
@@ -1040,7 +1045,135 @@ def build_erp_hr_pack(src, default_pack, fy_start_month=1):
         'trees': trees, 'links': links, 'rates': rates,
         'definitions': [{'kind': 'report', 'code': 'erp_hr_view', 'hierarchy': 'erp_account', 'source_names': names,
                          'payroll_attr': {'attr': 'pillar_two', 'value': 'payroll'}}]}
-    return dict(pack=pack, flags=flags, source_names=names, account_map=amap)
+    proof = None
+    if history:
+        # one figure per company and month, in the company's own currency, so two currencies never meet in a gap
+        bal = defaultdict(lambda: defaultdict(int))
+        cos = sorted({t['company'] for t in src['tb']})
+        for t in src['tb']:
+            if t['period'] != 'OPEN' and t['account'] in amap:
+                bal[t['account']][f"{t['company']}|{t['period']}"] += int((Decimal(t['debit'] or 0) - Decimal(t['credit'] or 0)) * 100)
+        proof = prove_mapping(bal, history['lines'], {a: m['default'] for a, m in amap.items()},
+                              [f'{c}|{p}' for p in history['learn'] for c in cos], [f'{c}|{p}' for p in history['hold'] for c in cos])
+        for a, frm, to in proof['moved']:
+            amap[a].update(default=to, confidence='history', moved_from=frm)
+            for ln in links:
+                if ln['type'] == 'account_rollup' and ln['from'] == amap[a]['code']:
+                    ln['to'] = to
+            sp = {k: v for k, v in spec[to].items() if k != 'code'}
+            for mem in members['Account']:
+                if mem['code'] == amap[a]['code']:
+                    mem.clear(); mem.update(dict(sp, code=amap[a]['code']))
+            flags.append(dict(flag='moved_by_history', account=a, moved_from=frm, placed_under=to,
+                              detail='its description placed it on one line; the reported statements of the learning months put it on this one'))
+        for a in proof['not_provable']:
+            if a in amap:
+                flags.append(dict(flag='not_provable_from_history', account=a, placed_under=amap[a]['default'],
+                                  detail='no activity, or the same amounts as another account: history cannot confirm where it belongs; a person does'))
+        for ln, gap in proof['not_proved'].items():
+            flags.append(dict(flag='line_not_proved', line=ln, gap=gap, detail='mapped accounts do not reproduce the reported line; an open break for a person'))
+    return dict(pack=pack, flags=flags, source_names=names, account_map=amap, proof=proof)
+
+
+def prove_mapping(accounts, lines, mapping, learn, hold):
+    """Decision 120: an account mapping has to reproduce the past. The partition law (each account on exactly one line)
+    stops a mapping losing money; it cannot tell that travel went to marketing. History can: the customer's own reported
+    statement lines for closed months.
+
+    accounts: {account: {month: amount}}, amounts in minor units. lines: {line: {month: amount}}, the reported figures.
+    mapping: {account: line or None}. learn: months the proof may look at; hold: months it must not look at, used only
+    to check. Steps: on the learn months, each line's gap is reported less mapped. An account is moved from its line to
+    another when its history is exactly what that line lacks in every learn month (or two accounts are, together);
+    failing that, the one move that shrinks the two lines' gaps most. An account whose history another account shares
+    is never moved (history cannot say which of them belongs there). Repeat until the lines tie or no move helps. Then
+    every line is checked on the held-back months, which the repair never saw.
+
+    Returns mapping (repaired), moved [(account, from, to)], proved (lines that tie on learn and hold months),
+    not_proved {line: {month: gap}} (left as breaks for a person), not_provable (accounts history can never place:
+    no activity in any month, or exactly the same amounts as another account), ambiguous (moves refused for that reason).
+    Integer arithmetic only. Nothing is written: the result is a proposal, as every builder's is."""
+    months = list(learn) + list(hold)
+    acc = {a: {m: int(v.get(m, 0)) for m in months} for a, v in accounts.items()}
+    mp = dict(mapping)
+
+    def gaps(ms):
+        g = {ln: {m: int(lines[ln].get(m, 0)) for m in ms} for ln in lines}
+        for a, ln in mp.items():
+            if ln is not None and ln in g:
+                for m in ms:
+                    g[ln][m] -= acc.get(a, {}).get(m, 0)
+        return g
+    series = {a: tuple(acc[a][m] for m in learn) for a in acc}
+    by_series = defaultdict(list)
+    for a, sr in series.items():
+        by_series[sr].append(a)
+    idle = sorted(a for a in acc if all(v == 0 for v in acc[a].values()))
+    twins = sorted({a for sr, xs in by_series.items() if len(xs) > 1 and any(sr) for a in xs})
+    moved, ambiguous = [], set()
+
+    def move(a, to):
+        if len(by_series[series[a]]) > 1:           # history cannot say which of these accounts belongs there
+            ambiguous.update(by_series[series[a]])
+            for x in by_series[series[a]]:
+                series[x] = None
+            return False
+        moved.append((a, mp[a], to))
+        mp[a] = to
+        return True
+    for _ in range(2 * len(acc) + 1):
+        g = gaps(learn)
+        need = {ln: tuple(g[ln][m] for m in learn) for ln in lines if any(g[ln][m] for m in learn)}
+        if not need:
+            break
+        acted = False
+        # 1. an account whose history is exactly what a line lacks, in every learn month, belongs on that line
+        for ln, gv in need.items():
+            hits = [a for a, ln0 in mp.items() if ln0 != ln and series.get(a) == gv]
+            if hits:
+                acted = move(hits[0], ln) or True
+                break
+        if acted:
+            continue
+        # 2. two accounts that together are exactly what a line lacks
+        for ln, gv in need.items():
+            pool = {}
+            for a, ln0 in mp.items():
+                if ln0 != ln and series.get(a) and any(series[a]):
+                    pool.setdefault(series[a], a)
+            for sr, a in pool.items():
+                rest = tuple(x - y for x, y in zip(gv, sr))
+                b = pool.get(rest)
+                if b is not None and b != a:
+                    move(a, ln)
+                    if series.get(b) is not None:
+                        move(b, ln)
+                    acted = True
+                    break
+            if acted:
+                break
+        if acted:
+            continue
+        # 3. otherwise the single move that shrinks the two lines' gaps most, summed over the learn months
+        best = None
+        for a, frm in mp.items():
+            sr = series.get(a)
+            if not sr or not any(sr):
+                continue
+            for to in need:
+                if to == frm:
+                    continue
+                gain = sum(abs(g[to][m]) + (abs(g[frm][m]) if frm in g else 0) - abs(g[to][m] - sr[i])
+                           - (abs(g[frm][m] + sr[i]) if frm in g else 0) for i, m in enumerate(learn))
+                if gain > 0 and (best is None or gain > best[0]):
+                    best = (gain, a, to)
+        if best is None:
+            break
+        move(best[1], best[2])
+    g_all = gaps(months)
+    proved = sorted(ln for ln in lines if all(v == 0 for v in g_all[ln].values()))
+    not_proved = {ln: {m: v for m, v in g_all[ln].items() if v} for ln in lines if ln not in proved}
+    return dict(mapping=mp, moved=moved, proved=proved, not_proved=not_proved,
+                not_provable=sorted(set(idle) | set(twins)), ambiguous=sorted(ambiguous))
 
 
 def load_erp_tb(s, actor, src, names, scenario='Actual'):

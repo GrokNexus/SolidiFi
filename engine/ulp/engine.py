@@ -1726,7 +1726,33 @@ class Engine:
                             tgt.add((str(pr), d))
         return out - deny
 
-    def preview(self, cs, scenario, period, node, paths=(), statement_tree=None, verify=False):
+    def preview(self, cs, scenario, period, node, paths=(), statement_tree=None, verify=False, reader=None):
+        """The preview a person sees (decision 118). With reader set, it runs as that person (their clearance and
+        entity scope, under row security) with the access they have before the change: a change that would bring an
+        entity they cannot read today into what the preview consolidates shows no consolidated figures (balances,
+        eliminations, CTA, NCI, cash flow, statement lines), only that they are withheld and how many entities cause it.
+        Otherwise it is the platform service's full preview, for the approver's screen and the tests. Moving a hidden
+        entity under your own node and reading it in the dry run is the leak this closes; ul.cs_approve refuses the
+        approval that would widen the requester's access."""
+        if reader is None:
+            return self._preview(cs, scenario, period, node, paths, statement_tree, verify)
+        eff = self.s.one("select effective from ul.change_set where tenant_id = ul.t() and change_set_id = %s", (cs,))
+        scope = self.s.one("select ul.entity_scope_for(%s, %s)", (reader, self.app))
+        ids = {int(x) for x in scope.strip('{}').split(',') if x}
+        dates = [self.pend[period], eff]
+        hidden = (self.node_entities(node, dates) | self.node_entities(node, dates, cs)) - ids
+        cons_parts = {'consolidation', 'cta_by_entity', 'nci', 'cash_flow', 'statement'}
+        with self.as_reader(reader) as who:
+            out = self._preview(cs, scenario, period, node, paths, statement_tree, verify, skip=cons_parts if hidden else frozenset())
+        out['reader'] = who
+        if hidden:
+            out['withheld'] = dict(parts=sorted(cons_parts & set(out['computed'] + out.get('withheld_parts', []))),
+                                   entities=len(hidden),
+                                   reason='the change reads entities you cannot read today, so its consolidated figures are not shown to you')
+        out.pop('withheld_parts', None)
+        return out
+
+    def _preview(self, cs, scenario, period, node, paths=(), statement_tree=None, verify=False, skip=frozenset()):
         """What a structure change set would change, before anyone approves it. Each link type declares the effects
         its changes can have (its semantic's set, or a narrower one); the preview computes only the parts those
         words name (ul.link_effect maps each word to a part): consolidated balances and eliminations, CTA, NCI,
@@ -1742,8 +1768,12 @@ class Engine:
         part_of = dict(s.q("select code, preview_part from ul.link_effect"))
         want = {part_of[w] for w in words}
         run = set(part_of.values()) if verify else want
+        withheld_parts = sorted(run & set(skip))
+        run -= set(skip)
         cs_types = {r[0] for r in s.q("select distinct link_type_id from ul.link where tenant_id = ul.t() and change_set_id = %s", (cs,))}
         out = dict(effective=str(eff), effects=sorted(words), computed=sorted(run), skipped=sorted(set(part_of.values()) - run))
+        if withheld_parts:
+            out['withheld_parts'] = withheld_parts
         moved = set()
         cons_parts = {'consolidation', 'cta_by_entity', 'nci', 'cash_flow', 'statement'}
         if run & cons_parts:
