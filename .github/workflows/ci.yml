@@ -60,6 +60,8 @@ jobs:
         run: sh scripts/test_import.sh
       - name: build and load the schema
         run: make db
+      - name: tenant isolation whoever builds the schema (decision 106)
+        run: sh scripts/check_rls.sh
       - name: functional tests
         run: make test
       - name: keep the results and logs

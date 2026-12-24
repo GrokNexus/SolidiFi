@@ -15,6 +15,7 @@ session, so keep it to 30 lines or fewer.
 | v3 import (M0.2) | T01-repo-home | done | built schema equals the tested one; loads clean (94 tables) | none | 2026-12-20 |
 | Tests here (M0.3) | T01-repo-home | done: 21 of 21 here, 17 of 17 functional in CI | none | none | 2026-12-22 |
 | Grid contract from R4 (M1.3) | R4 comparison | built; 17 of 17 functional tests green here | push for review | the owner's yes to push | 2026-12-22 |
+| Phase 0 safety fixes (architecture review 2026-12-24) | Phase 0 | built: decisions 99 to 106, t20; all functional tests green here | push for review; P0.10 lockfile and pinned actions, P0.11 licence | the owner's yes to push; a lock tool; the licence choice | 2026-12-24 |
 | Working grid (M1) | none yet | not started | M1.1 grid base ADR | M0.3 tests green here | 2026-12-20 |
 
 ---

@@ -129,6 +129,7 @@ def verdict(res, expect_false=(), info=(), extra=None):
     """Pass when every boolean the test recorded is true, except the paths in expect_false (which must be false) and
     keys named in info (figures, not checks), and every extra condition holds. Returns (pass, failed paths)."""
     failed = []
+    seen = [0]
 
     def walk(x, p):
         if isinstance(x, dict):
@@ -140,13 +141,17 @@ def verdict(res, expect_false=(), info=(), extra=None):
             for i, v in enumerate(x):
                 walk(v, f'{p}[{i}]')
         elif isinstance(x, bool):
+            seen[0] += 1
             want = not any(p.endswith(s) for s in expect_false)
             if x != want:
                 failed.append(p)
     walk(res, '')
     for name, ok in (extra or {}).items():
+        seen[0] += 1
         if not ok:
             failed.append(name)
+    if not seen[0]:                       # P0.9: a result that checked nothing does not pass
+        failed.append('no checks recorded')
     return not failed, failed
 
 

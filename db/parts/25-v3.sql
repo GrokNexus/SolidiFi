@@ -323,6 +323,13 @@ begin
      case when lk.tx_to is null then 'ownership link unchanged' else 'the ownership link this record rests on was changed' end);
 end $$;
 
+-- A rate a calculation needs: missing is an error, never zero (decision 101).
+create function ul.need_rate(p_value numeric, p_unit int) returns numeric language plpgsql immutable as $$
+begin
+  if p_value is null then raise exception 'no rate for unit % in this period (decision 101)', p_unit; end if;
+  return p_value;
+end $$;
+
 -- The fifth check (decision 4): every dividend paid by a controlled entity, the payer's declaration x the
 -- direct owner's share at the payer's average rate, against the owner's dividend income from that payer at
 -- its own average rate. Indirect owners are not covered yet (open gap, platform-v3.md).
@@ -340,7 +347,8 @@ begin
   with own as (select * from ul.ownership_at(pend) where method = 'full'),
   cpe as (select l.from_member_id cp, l.to_member_id ent from ul.links_at(pend) l
           join ul.link_type t on t.tenant_id = ul.t() and t.link_type_id = l.link_type_id where t.semantic = 'equivalence'),
-  rt as (select from_unit_id u, value from ul.rate where tenant_id = ul.t() and tx_to is null and to_unit_id = rep
+  rt as (select from_unit_id u, value * ul.unit_factor(from_unit_id, rep) value from ul.rate
+         where tenant_id = ul.t() and tx_to is null and to_unit_id = rep and rate_scenario_id = ul.rate_set_of(p_scenario)
            and period_id = p_period and rate_type = 'average'),
   cl as (select c.entity_id, c.counterparty_id, c.unit_id, a.consol_role, sum(c.amount) amt
          from ul.claim c join ul.account_class a on a.tenant_id = c.tenant_id and a.account_id = c.account_id and a.tx_to is null
@@ -350,18 +358,18 @@ begin
                            and x.fiscal_year = c.fiscal_year and x.claim_id = c.claim_id)
          group by 1, 2, 3, 4),
   paid as (select o.entity_id payer, o.investor_id payee,
-                  sum(c.amt * o.share * case when c.unit_id = rep then 1 else coalesce(r.value, 0) end) v
+                  sum(c.amt * o.share * case when c.unit_id = rep then 1 else ul.need_rate(r.value, c.unit_id) end) v
            from cl c join own o on o.entity_id = c.entity_id left join rt r on r.u = c.unit_id
            where c.consol_role = 'ic_dividend_paid' group by 1, 2),
   recv as (select c.entity_id payee, e.ent payer,
-                  -sum(c.amt * case when c.unit_id = rep then 1 else coalesce(r.value, 0) end) v
+                  -sum(c.amt * case when c.unit_id = rep then 1 else ul.need_rate(r.value, c.unit_id) end) v
            from cl c join cpe e on e.cp = c.counterparty_id
            join own o on o.entity_id = e.ent and o.investor_id = c.entity_id
            left join rt r on r.u = c.unit_id
            where c.consol_role = 'ic_dividend_income' group by 1, 2)
   -- income with no declaration, or a declaration with no income, is a break too
-  select coalesce(p.payer, r.payer), coalesce(p.payee, r.payee), round(coalesce(p.v, 0), 2), round(coalesce(r.v, 0), 2),
-         round(coalesce(p.v, 0) - coalesce(r.v, 0), 2),
+  select coalesce(p.payer, r.payer), coalesce(p.payee, r.payee), ul.round_half_even(coalesce(p.v, 0), 2), ul.round_half_even(coalesce(r.v, 0), 2),
+         ul.round_half_even(coalesce(p.v, 0) - coalesce(r.v, 0), 2),
          abs(coalesce(p.v, 0) - coalesce(r.v, 0)) * 10000 > p_tol_bp * abs(coalesce(p.v, 0))
   from paid p full join recv r on r.payer = p.payer and r.payee = p.payee
   where coalesce(p.v, 0) <> 0 or coalesce(r.v, 0) <> 0;
@@ -766,7 +774,7 @@ begin
        gap as (select count(*) g from act a where not exists (
                  select 1 from pln p join ma x on x.m = a.a and x.node = p.a join mb y on y.m = a.b and y.node = p.b)),
        best as (select ga, gb from per where n > 0 and mat >= 0.8 * n order by ga + gb desc, ga desc limit 1)
-  select per.la, per.lb, per.ga, per.gb, per.n::int, per.mat::int, round(per.sh, 4), per.np::int, per.nboth::int, (select g from gap)::int,
+  select per.la, per.lb, per.ga, per.gb, per.n::int, per.mat::int, ul.round_half_even(per.sh, 4), per.np::int, per.nboth::int, (select g from gap)::int,
          coalesce((per.ga, per.gb) = (select ga, gb from best), false)
   from per order by per.ga, per.gb $q$, cols[1], cols[2]) using p_actual, p_plan, p_period, p_material;
   perform set_config('ul.clearance', v_caller, true);
@@ -947,7 +955,7 @@ begin
           if v_total = 0 then code := 'percent_of_zero'; detail := pend || ' ' || tok[1]; return next;
           else shown := cited * 100 / v_total;
             if abs(abs(shown) - num) > 0.5 * power(10, -dec) then
-              code := 'figure_mismatch'; detail := pend || ' ' || tok[1] || ' is ' || round(shown, 2) || '% of the total'; return next; end if; end if;
+              code := 'figure_mismatch'; detail := pend || ' ' || tok[1] || ' is ' || ul.round_half_even(shown, 2) || '% of the total'; return next; end if; end if;
         else
           tol := 0.5 * power(10, -dec) * mult * power(10, v_scale);
           if abs(abs(cited) - num * mult * power(10, v_scale)) > greatest(tol, 0.5) then
@@ -983,7 +991,7 @@ begin
     if v_abs > 0 and abs((s->>'amount')::numeric) >= 0.25 * v_abs
        and not (s->>'id' = any (cites))
        and not exists (select 1 from jsonb_array_elements(p_table->'lines') l where l->>'step' = s->>'id' and l->>'id' = any (cites)) then
-      code := 'material_step_not_cited'; detail := (s->>'id') || ' carries ' || round(100 * abs((s->>'amount')::numeric) / v_abs) || '% of the movement';
+      code := 'material_step_not_cited'; detail := (s->>'id') || ' carries ' || ul.round_half_even(100 * abs((s->>'amount')::numeric) / v_abs, 0) || '% of the movement';
       return next; end if;
   end loop;
 end $$;
@@ -1395,13 +1403,13 @@ begin
   n := v_view->'source_names';
   with
   tb as (select x->>'period' per, x->>'company' co, x->>'account' acc, x->>'cost_centre' cc, x->>'partner' pt,
-                round(((x->>'debit')::numeric - (x->>'credit')::numeric) * 100)::bigint v from ul.import_csv(p_source, 'tb') x),
+                ul.round_half_even(((x->>'debit')::numeric - (x->>'credit')::numeric) * 100, 0)::bigint v from ul.import_csv(p_source, 'tb') x),
   coa as (select x->>'account' acc, x->>'type' typ, x->>'summary' = 'Y' summ, nullif(x->>'parent', '') par from ul.import_csv(p_source, 'coa') x),
   cos as (select x->>'company' co, x->>'currency' cur, nullif(x->>'parent', '') par, nullif(x->>'owner_share', '') sh from ul.import_csv(p_source, 'companies') x),
   ccs as (select x->>'cost_centre' cc, nullif(x->>'company', '') co from ul.import_csv(p_source, 'cost_centres') x),
   ros as (select x from ul.import_csv(p_source, 'roster') x),
   pay as (select x->>'period' per, x->>'company' co, x->>'cost_centre' cc,
-                 round(((x->>'gross_pay')::numeric + (x->>'employer_costs')::numeric) * 100)::bigint v from ul.import_csv(p_source, 'payroll') x),
+                 ul.round_half_even(((x->>'gross_pay')::numeric + (x->>'employer_costs')::numeric) * 100, 0)::bigint v from ul.import_csv(p_source, 'payroll') x),
   -- the pack
   pm as (select d.key dim, m->>'code' code, m->>'class' cls, m->'attrs' attrs from jsonb_each(p_pack->'members') d, jsonb_array_elements(d.value) m),
   pl as (select l->>'type' typ, l->>'from' f, l->>'to' t, l->>'weight' w, l->>'from_date' fd, l->>'to_date' td from jsonb_array_elements(p_pack->'links') l),
@@ -1608,16 +1616,21 @@ create trigger definition_activation_guard before insert or update on definition
 -- state or rate row in a commit it makes. It stages a link in a change set, writes claims only in a workspace (claim
 -- guard) and proposes definitions as drafts; a person applies them.
 create function ul.agent_main_line_guard() returns trigger language plpgsql as $$
-declare ak text;
+declare ak text; v_tx bigint;
 begin
+  -- decision 105 (fail closed): the commit is the open one, else the row's own; a change that belongs to no commit is
+  -- refused, instead of passing with no actor to check (it used to pass when ul.tx was unset)
+  v_tx := coalesce(nullif(current_setting('ul.tx', true), '')::bigint, (to_jsonb(new)->>'tx_from')::bigint, (to_jsonb(new)->>'created_tx')::bigint);
+  if v_tx is null then
+    raise exception 'a change to % on the main line belongs to a commit, and none is open (decision 105)', tg_table_name; end if;
   select p.kind into ak from ul.commit_log c join ul.principal p on p.tenant_id = c.tenant_id and p.principal_id = c.actor_id
-   where c.tenant_id = new.tenant_id and c.tx = nullif(current_setting('ul.tx', true), '')::bigint;
+   where c.tenant_id = new.tenant_id and c.tx = v_tx;
   if ak = 'agent' and not (tg_table_name = 'link' and to_jsonb(new)->>'change_set_id' is not null)
                   and not (tg_table_name = 'definition' and to_jsonb(new)->>'status' = 'draft') then
     raise exception 'an AI agent cannot change % on the main line; it can only propose (change set, workspace or draft definition)', tg_table_name; end if;
   -- decision 72: staging a link needs the propose_structure capability, over the entity when the link starts at one
   if ak = 'agent' and tg_table_name = 'link' and not ul.agent_can(
-       (select actor_id from ul.commit_log where tenant_id = new.tenant_id and tx = nullif(current_setting('ul.tx', true), '')::bigint),
+       (select actor_id from ul.commit_log where tenant_id = new.tenant_id and tx = v_tx),
        (select application_id from ul.link_type where tenant_id = new.tenant_id and link_type_id = (to_jsonb(new)->>'link_type_id')::int),
        'propose_structure',
        (select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id and d.role = 'entity'
@@ -1699,12 +1712,33 @@ begin
   return id;
 end $$;
 
--- the closing rate of a unit to the reporting unit in a period (1 for the reporting unit itself)
-create function ul.closing_rate(p_app int, p_unit int, p_period int) returns numeric language sql stable as $$
+-- The rate set a scenario's translation uses (decision 100): the set it names, else the tenant's only rate set.
+-- With two or more sets and none named it refuses, instead of picking whichever row comes first.
+create function ul.rate_set_of(p_scenario int) returns int language plpgsql stable as $$
+declare rs int; n int;
+begin
+  select rate_scenario_id into rs from ul.scenario_setting where tenant_id = ul.t() and scenario_id = p_scenario and tx_to is null;
+  if rs is not null then return rs; end if;
+  select count(*), min(scenario_id) into n, rs from ul.scenario where tenant_id = ul.t() and purpose = 'rate_set';
+  if n > 1 then
+    raise exception 'scenario % names no rate set and % rate sets exist: set its scenario_setting.rate_scenario_id (decision 100)', p_scenario, n;
+  end if;
+  return rs;
+end $$;
+
+-- Reporting minor units per minor unit of p_unit at a rate of 1 (decision 99): a rate is quoted per major unit
+-- (1 JPY = 0.0067 USD) and a claim holds minor units (yen at scale 0, cents at scale 2).
+create function ul.unit_factor(p_unit int, p_to int) returns numeric language sql stable as $$
+  select power(10::numeric, t.scale - f.scale) from ul.unit f, ul.unit t
+  where f.tenant_id = ul.t() and f.unit_id = p_unit and t.tenant_id = ul.t() and t.unit_id = p_to $$;
+
+-- the closing rate of a unit to the reporting unit in a period (1 for the reporting unit itself), per major unit,
+-- from the scenario's rate set (decision 100); multiply by ul.unit_factor to apply it to a claim's minor units
+create function ul.closing_rate(p_app int, p_unit int, p_period int, p_scenario int default null) returns numeric language sql stable as $$
   select case when p_unit = a.reporting_unit_id then 1::numeric else
-         (select r.value from ul.rate r join ul.scenario s on s.tenant_id = r.tenant_id and s.scenario_id = r.rate_scenario_id
-          where r.tenant_id = ul.t() and s.purpose = 'rate_set' and r.from_unit_id = p_unit and r.to_unit_id = a.reporting_unit_id
-            and r.period_id = p_period and r.rate_type = 'closing' and r.tx_to is null limit 1) end
+         (select r.value from ul.rate r
+          where r.tenant_id = ul.t() and r.rate_scenario_id = ul.rate_set_of(p_scenario) and r.from_unit_id = p_unit
+            and r.to_unit_id = a.reporting_unit_id and r.period_id = p_period and r.rate_type = 'closing' and r.tx_to is null) end
   from ul.application a where a.tenant_id = ul.t() and a.application_id = p_app $$;
 
 -- What an event rests on, checked against the store now:
@@ -1748,7 +1782,7 @@ begin
     select 'basis', na <> (v.basis->>'net_assets_local')::numeric, (v.basis->>'net_assets_local')::numeric, na,
            'net assets of the merged entity before the date, as the claims say now' where v.kind = 'merger'
     union all
-    select 'rate', round(x, 12) <> round(xn, 12), round(x, 12), round(xn, 12),
+    select 'rate', ul.round_half_even(x, 12) <> ul.round_half_even(xn, 12), ul.round_half_even(x, 12), ul.round_half_even(xn, 12),
            'the frozen cross rate against the closing rates of the month before the date' where v.kind <> 'hyperinflation'
     union all
     select 'index', missing > 0, 0::numeric, missing::numeric, 'periods with no price index from the date to the latest claim'
@@ -1854,7 +1888,9 @@ begin
   perform set_config('ul.entity_scope', 'all', true);
   with cp as (select l.from_member_id cp, l.to_member_id e from ul.links_at(pe) l
               join ul.link_type t on t.tenant_id = ul.t() and t.link_type_id = l.link_type_id and t.semantic = 'equivalence')
-  select coalesce(sum(c.amount * ul.closing_rate(p_app, c.unit_id, p_period)), 0) into d
+  select coalesce(sum(c.amount * ul.closing_rate(p_app, c.unit_id, p_period, p_scenario)
+                      * ul.unit_factor(c.unit_id, (select reporting_unit_id from ul.application
+                                                   where tenant_id = ul.t() and application_id = p_app))), 0) into d
   from ul.claim c join ul.account_class a on a.tenant_id = c.tenant_id and a.account_id = c.account_id and a.tx_to is null
   join ul.period p on p.tenant_id = c.tenant_id and p.period_id = c.period_id
   join cp on cp.cp = c.counterparty_id
@@ -1874,7 +1910,7 @@ declare id uuid := gen_random_uuid(); d numeric; o uuid; t bigint; pe date;
 begin
   select ends into pe from ul.period where tenant_id = ul.t() and period_id = p_period;
   d := ul.ic_pair_difference(p_app, p_scenario, p_period, p_a, p_b);
-  if abs(d) <= p_threshold then raise exception 'the intercompany difference (%) is within the threshold: nothing to dispute', round(d, 2); end if;
+  if abs(d) <= p_threshold then raise exception 'the intercompany difference (%) is within the threshold: nothing to dispute', ul.round_half_even(d, 2); end if;
   if exists (select 1 from ul.ic_dispute x where x.tenant_id = ul.t() and x.application_id = p_app and x.scenario_id = p_scenario
              and least(x.entity_id, x.partner_id) = least(p_a, p_b) and greatest(x.entity_id, x.partner_id) = greatest(p_a, p_b)
              and not exists (select 1 from ul.ic_dispute_event v where v.tenant_id = x.tenant_id and v.dispute_id = x.dispute_id
@@ -1908,7 +1944,7 @@ begin
   d := ul.ic_pair_difference(x.application_id, x.scenario_id, coalesce(p_period, x.period_id), x.entity_id, x.partner_id);
   if p_status = 'resolved' and abs(d) > x.threshold then
     raise exception 'the difference is still % minor units of the reporting currency (threshold %): correct the bookings, or write it off',
-      round(d, 2), x.threshold; end if;
+      ul.round_half_even(d, 2), x.threshold; end if;
   if p_status = 'written_off' and p_actor = x.owner_id then raise exception 'the owner of a dispute cannot write it off'; end if;
   if p_status = 'written_off' and coalesce(p_note, '') = '' then raise exception 'a write-off needs a reason'; end if;
   select coalesce(max(seq), 0) + 1 into n from ul.ic_dispute_event where tenant_id = ul.t() and dispute_id = p_dispute;
@@ -2658,8 +2694,9 @@ language sql immutable security definer set search_path = pg_catalog, ul, pg_tem
 -- favourable and favourable_pct stay null. Any direction other than -1, 1 or null gives no row.
 create function ledger.variance(p_observed numeric, p_baseline numeric, p_benefit_sign int)
 returns table (delta numeric, pct numeric, favourable numeric, favourable_pct numeric) language sql immutable as $$
-  select p_observed - p_baseline, round(100 * (p_observed - p_baseline) / nullif(abs(p_baseline), 0), 4), (p_observed - p_baseline) * p_benefit_sign,
-         round(100 * (p_observed - p_baseline) * p_benefit_sign / nullif(abs(p_baseline), 0), 4)
+  -- round-ok: display percentages at 4 decimals, not money; a ledger function cannot reach ul.round_half_even (decision 63)
+  select p_observed - p_baseline, round(100 * (p_observed - p_baseline) / nullif(abs(p_baseline), 0), 4), (p_observed - p_baseline) * p_benefit_sign, -- round-ok
+         round(100 * (p_observed - p_baseline) * p_benefit_sign / nullif(abs(p_baseline), 0), 4) -- round-ok
   where p_benefit_sign is null or p_benefit_sign in (-1, 1) $$;
 create function ledger.account_variance(p_account text, p_observed numeric, p_baseline numeric)
 returns table (delta numeric, pct numeric, favourable numeric, favourable_pct numeric) language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
@@ -2742,7 +2779,7 @@ end $$;
 create trigger claim_retraction_period_fence after insert on claim_retraction referencing new table as new_rows for each statement execute function ul.retraction_fence();
 
 -- Decision 63: a login finds its own binding before any tenant is set (bind_login, section G), and nothing else.
-drop policy tenant_isolation on login_binding;
+drop policy if exists tenant_isolation on login_binding;   -- decision 106: absent when no event trigger made it
 create policy login_binding_access on login_binding using (
   login_name = ul.caller_login() or tenant_id = nullif(current_setting('ul.tenant', true), '')::uuid);
 
@@ -2931,7 +2968,7 @@ select r.tenant_id, l.actor_id as author_id, p.display_name as author, p.kind as
        r.body->>'op' as kind, count(*) as proposals, count(d.proposal_request) as decided,
        count(*) filter (where d.outcome = 'accepted') as accepted, count(*) filter (where d.outcome = 'modified') as modified,
        count(*) filter (where d.outcome = 'rejected') as rejected,
-       round(count(*) filter (where d.outcome = 'accepted')::numeric / nullif(count(d.proposal_request), 0), 4) as acceptance_rate,
+       ul.round_half_even(count(*) filter (where d.outcome = 'accepted')::numeric / nullif(count(d.proposal_request), 0), 4) as acceptance_rate,
        count(*) filter (where e.checks_passed) as checks_passed_when_proposed
 from receipt r join commit_log l on l.tenant_id = r.tenant_id and l.tx = r.tx
 join principal p on p.tenant_id = l.tenant_id and p.principal_id = l.actor_id

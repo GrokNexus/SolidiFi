@@ -36,6 +36,7 @@ from collections import defaultdict
 from fractions import Fraction as F
 from decimal import Decimal
 
+import psycopg
 from .engine import rnd, split_exact
 
 KEYWORDS = {'rule', 'contract', 'model', 'end', 'from', 'to', 'move', 'grain', 'timing', 'via', 'none', 'negate',
@@ -572,6 +573,7 @@ class Calc:
         self.src = {}                                         # (model, account, key, pid) -> how it was made
         self.recon = {}
         self.order = []
+        self.findings = []                                    # decision 101: what the run met that leaves a cell empty
         self._load()
         self._run()
 
@@ -610,11 +612,13 @@ class Calc:
         at a grain the caller is not cleared for are hidden when read (value and trace), never dropped from the totals."""
         if not pids:
             return []
-        self.s.q("select set_config('ul.clearance', 'restricted', false)")
+        # decision 102: raised for this one statement's transaction only, never for the connection
+        self.s.q("select set_config('ul.clearance', 'restricted', true)")
         try:
             rows = self._read(scenario, pids, actual)
         finally:
-            self.s.q("select set_config('ul.clearance', %s, false)", (self.clearance or '',))
+            if self.s.conn.info.transaction_status == psycopg.pq.TransactionStatus.INTRANS:
+                self.s.q("select set_config('ul.clearance', %s, true)", (self.clearance or '',))
         return rows
 
     def _read(self, scenario, pids, actual=False):
@@ -755,7 +759,10 @@ class Calc:
             return None
         if t == '*':
             return a * b
-        return None if b == 0 else a / b
+        if b == 0:                            # decision 101: still an empty cell, but recorded, never silent
+            self.findings.append(dict(kind='division_by_zero', model=m, cell=k, period=pid))
+            return None
+        return a / b
 
     def _refs(self, x):
         if x[0] == 'ref':
@@ -857,7 +864,7 @@ class Calc:
                                                                   period=self.e.periods[self.pidx[pid]][1], amount=a))
                                 continue
                             ws = [w for _, w in tos]
-                            for (t, w), part in zip(tos, split_exact([a * w / sum(ws) for w in ws])):
+                            for (t, w), part in zip(tos, split_exact([a * w / sum(ws) for w in ws], [self.e.code.get(t, t) for t, _ in tos])):
                                 nxt.append((tuple(t if j == ti else (None if j == si else kk[j]) for j in range(len(kk))), part))
                         pieces = nxt
                     for kk, a in pieces:
@@ -1012,7 +1019,7 @@ class Calc:
                from jsonb_to_recordset(%s) r(m int, a int, p int, e int, cp int, d int[], u smallint, amt bigint, h text, sv text, how text)""",
             (self.sc, tx, h, self.ws, json.dumps(rows)))
         s.commit()
-        return dict(cells=len(rows), as_of_tx=tx, rules_hash=bytes(h).hex())
+        return dict(cells=len(rows), as_of_tx=tx, rules_hash=bytes(h).hex(), findings=len(self.findings))
 
     # ---- dependency analysis
     def upstream(self, model, account):

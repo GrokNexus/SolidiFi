@@ -149,7 +149,7 @@ def run(size):
     out['tb_rows_through_december'] = len(rows_tb)
     # the engine's trial balance (ul.claim_tb, from the maintained totals) against a scan of the claims themselves
     t1 = time.time()
-    s.q("select set_config('ul.clearance', 'restricted', false)")
+    s.set_reader('restricted', s.scope)
     scan = s.q("""select c.entity_id, c.account_id, c.flow_id, coalesce(c.counterparty_id, 0), c.unit_id::int, c.period_id, sum(c.amount)
         from ul.claim c join ul.period p on p.tenant_id = c.tenant_id and p.period_id = c.period_id
         join ul.account_class a on a.tenant_id = c.tenant_id and a.account_id = c.account_id and a.tx_to is null
@@ -158,7 +158,7 @@ def run(size):
           and not exists (select 1 from ul.claim_retraction r where r.tenant_id = c.tenant_id and r.scenario_class = c.scenario_class
                           and r.fiscal_year = c.fiscal_year and r.claim_id = c.claim_id)
         group by 1, 2, 3, 4, 5, 6 having sum(c.amount) <> 0""", (sc, e.pend[p12].replace(day=1), g.fy))
-    s.q("select set_config('ul.clearance', 'internal', false)"); s.commit()
+    s.set_reader('internal', s.scope); s.commit()
     T['tb_scan_of_claims_s'] = round(time.time() - t1, 3)
     a_ = sorted((r[0], r[1], r[2], r[3], r[4], r[5], int(r[6])) for r in scan)
     b_ = sorted((r[0], r[1], r[2], r[3] or 0, r[4], r[5], int(r[6])) for r in rows_tb)

@@ -41,7 +41,7 @@ def integrity(s, e, L):
     r['ownership_wrong_dims'] = try_apply(s, L, {'link_types': [{'code': 'cc_owns', 'semantic': 'ownership', 'from': 'CostCentre', 'to': 'CostCentre'}]}, 'ownership')
     r['link_delete'] = refused(s, "delete from ul.link where tenant_id = ul.t() and link_id = (select min(link_id) from ul.link where tenant_id = ul.t())", None, 'never deleted')
     r['link_edit'] = refused(s, "update ul.link set weight = 0.5 where tenant_id = ul.t() and link_id = (select min(link_id) from ul.link where tenant_id = ul.t())", None, 'closed')
-    r['semantic_registry_edit'] = refused(s, "update ul.link_semantic set code = code", None, '')
+    r['semantic_registry_edit'] = refused(s, "update ul.link_semantic set code = code", None, 'is append-only')
     r['sensitivity_lowered'] = refused(s, "update ul.dim set sensitivity = 'none' where tenant_id = ul.t() and code = 'Position'", None, 'never lowered')
     r['slot_moved'] = refused(s, "update ul.dim set slot = 6 where tenant_id = ul.t() and code = 'CostCentre'", None, 'never moves')
     return r
@@ -130,7 +130,7 @@ def security(s, e):
     scope = s.one("select ul.entity_scope_for(%s, 1)", (who(s, 'Planner'),))
     r['derived_rows'] = n
     r['planner_entity_scope'] = [e.code[int(x)] for x in scope.strip('{}').split(',') if x]
-    pl.q("select set_config('ul.entity_scope', %s, false)", (scope,))
+    pl.set_reader(pl.clearance, scope)
     r['planner_scoped_entities_in_claims'] = sorted(e.code[x] for (x,) in pl.q("select distinct entity_id from ul.claim where tenant_id = ul.t()"))
     r['planner_scoped_tb_entities'] = sorted({e.code[x[0]] for x in ep.local_tb(sc, p)})
     pl.close(); ad.close()

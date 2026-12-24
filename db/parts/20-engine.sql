@@ -48,15 +48,21 @@ returns table (start_id int, end_id int, weight numeric) language sql stable as 
     from walk w join steps st on st.step = w.n + 1 join lk l on l.link_type_id = st.lt and l.from_member_id = w.e)
   select s, e, sum(w) from walk where n = cardinality(p_path) and e is not null group by s, e $$;
 
--- Transitive closure of one hierarchy-like link type (every ancestor of every member, with depth and product weight)
+-- Raise from inside a SQL expression (a plain SQL function cannot raise): decision 101, silence made loud.
+create function ul.fail_numeric(p_message text) returns numeric language plpgsql immutable as $$
+begin raise exception '%', p_message; end $$;
+
+-- Transitive closure of one hierarchy-like link type (every ancestor of every member, with depth and product weight).
+-- Decision 101: a hierarchy deeper than 64 levels, or a cycle, is refused instead of being cut off silently.
 create function ul.closure(p_type int, p_date date, p_tx bigint default null, p_cs uuid default null)
 returns table (descendant_id int, ancestor_id int, depth int, weight numeric) language sql stable as $$
   with recursive lk as materialized (select from_member_id, to_member_id, weight from ul.links_at(p_date, p_tx, p_cs) where link_type_id = p_type),
   up as (
     select from_member_id d, to_member_id a, 1 as n, weight w from lk
     union all
-    select up.d, lk.to_member_id, up.n + 1, up.w * lk.weight from up join lk on lk.from_member_id = up.a where up.n < 64)
-  select d, a, n, w from up $$;
+    select up.d, lk.to_member_id, up.n + 1, up.w * lk.weight from up join lk on lk.from_member_id = up.a where up.n < 65)
+  select d, a, n, case when n > 64 then ul.fail_numeric(format('link type %s: a hierarchy deeper than 64 levels or a cycle above member %s (decision 101)', p_type, d)) else w end
+  from up $$;
 
 -- The value a member-typed attribute used to give: the one member a mapping link points at
 create function ul.mapped(p_app int, p_type_code text, p_member int, p_date date, p_tx bigint default null)
@@ -358,7 +364,7 @@ begin
     if t.weights = 'sum_to_one' then
       return query
       select 'weights', t.code, (select code from ul.member where tenant_id = ul.t() and member_id = l.from_member_id),
-             'shares sum to ' || round(sum(l.weight), 6)
+             'shares sum to ' || ul.round_half_even(sum(l.weight), 6)
       from _lk l where l.link_type_id = t.link_type_id group by l.from_member_id, l.qualifier_member_id having sum(l.weight) <> 1;
     end if;
     -- cycles where forbidden; where allowed (reciprocal allocation) report them so the engine solves them.
@@ -721,7 +727,7 @@ begin
                  sum(case when c.account_id = $7 then c.amt * pm.weight / 100 end) hc,
                  count(distinct c.pos) filter (where c.account_id = $7)::int n
           from c join pm on pm.start_id = c.pos group by 1)
-    select end_id, coalesce(hc, 0), n, case when n >= $8 then round(pay) end, n < $8 from g$q$, v_slot, v_slot)
+    select end_id, coalesce(hc, 0), n, case when n >= $8 then ul.round_half_even(pay, 0) end, n < $8 from g$q$, v_slot, v_slot)
     using p_app, p_path, v_date, p_scenario, p_period, v_m, v_h, p_k;
   perform set_config('ul.clearance', v_caller, true);
 end $$;

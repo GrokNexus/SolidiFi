@@ -8,7 +8,7 @@ PGDATA ?= $(CURDIR)/.pgdata
 PGBIN ?= $(shell pg_config --bindir 2>/dev/null || echo /usr/lib/postgresql/16/bin)
 T ?=
 
-.PHONY: help deps deps-dev db-local db-local-stop db-up db-down schema db test test-all scale test-harness canvas tracker check lint ci import-v3
+.PHONY: check-rls help deps deps-dev db-local db-local-stop db-up db-down schema db test test-all scale test-harness canvas tracker check lint ci import-v3
 
 help:            ## list the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | expand -t 18
@@ -69,6 +69,9 @@ lint:            ## Python errors that would break at run time (ruff, real error
 check:           ## repo rules: text diagrams only, one design, no secrets, links, decisions have tests, code compiles
 	sh scripts/check-repo.sh
 	$(PY) scripts/check_decisions.py
+
+check-rls:       ## tenant isolation holds when a non-superuser owner builds the schema (needs the database)
+	sh scripts/check_rls.sh
 
 ci:              ## what CI runs, locally: check, lint, harness tests, then the schema and the functional tests
 	$(MAKE) check

@@ -45,6 +45,13 @@ for f in sys.stdin.read().split():
 print("\n".join(bad))')
 [ -z "$links" ] || bad "broken relative links: $links"
 
+# Decision 104 (P0.12): money is rounded half to even everywhere. A bare round() in the schema rounds half away from
+# zero, so it is refused outside the one function that implements half to even, comments, and a line marked
+# "-- round-ok" with its reason (a display percentage in a ledger function, which cannot reach ul).
+rnd=$(grep -nE '(^|[^_[:alnum:]])round\(' db/parts/*.sql | grep -vE '^[^:]+:[0-9]+:[[:space:]]*--' \
+      | grep -v 'select round((n + case when r > 0.5' | grep -v -- '-- round-ok' || true)
+[ -z "$rnd" ] || bad "plain round() in db/parts (use ul.round_half_even): $rnd"
+
 # Shell scripts parse; Python compiles.
 for s in $(echo "$files" | grep -E '\.sh$'); do sh -n "$s" || bad "shell syntax: $s"; done
 python3 -m compileall -q engine db tools web .claude/hooks >/dev/null || bad "python does not compile"

@@ -21,6 +21,7 @@ def login(name):
 
 
 def refused(c, sql, args=(), needle=''):
+    assert needle and needle.strip(), 'a refusal check names the message it expects (P0.9: an empty one passes on any error)'
     try:
         c.execute(sql, args)
         c.rollback()
@@ -194,6 +195,7 @@ def main():
     w['author_rechecked_at_approval'] = refused(approver, "select ledger.submit(%s, 'approve', %s)", (str(uuid.uuid4()), json.dumps([prop2])), 'no longer')
     tx = s.begin(P['Admin'], 'config', 'planner back')
     s.q("update ul.principal set active = true where tenant_id = ul.t() and principal_id = %s", (P['Planner'],)); s.commit()
+    s._ensure()   # the raw connection gets the session's tenant for this transaction (decision 102)
     w['actual_input_refused_for_the_service_too'] = refused(s.conn, """insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id,
           account_id, flow_id, origin_id, unit_id, amount, kind) select tenant_id, 'actual', 2026, ul.begin_commit(%s, 'input', '\\x00'), 1, 1, %s, %s, %s, %s, %s, %s, 1, 100, 'input'
           from ul.tenant where tenant_id = ul.t()""", (P['Admin'], e.scenario['Actual'], e.pid['FY2026 P06'], _mid(e, 'Entity', 'OpsUS'), e.acc['Travel_Expense'], e.flow['F_MVT'], e.origin['O_LEDGER']), 'never as a manual')
@@ -233,7 +235,7 @@ def main():
     planner.rollback()
     from ulp.engine import rnd, split_exact
     m['half_even'] = [rnd(F(5, 2)), rnd(F(7, 2)), rnd(F(-5, 2)), rnd(F(-7, 2))] == [2, 4, -2, -4]
-    m['split_exact'] = split_exact([F(100, 3)] * 3) == [34, 33, 33] and split_exact([F(-10, 3)] * 3) == [-3, -3, -4]
+    m['split_exact'] = split_exact([F(100, 3)] * 3) == [34, 33, 33] and split_exact([F(-10, 3)] * 3) == [-4, -3, -3]   # negatives split by absolute value, as ul.spread (decision 98, P0.4)
     # allocations on a company that has them (Meta-like: shared services, infrastructure to apps, reciprocal):
     # every sender's lines now add up to what it gives; per-line rounding (the old rule) did not always
     from tests.t03_scenarios import build_company
@@ -271,10 +273,12 @@ def main():
     usd = [u for u, c_ in e.unit_code.items() if c_ == 'USD'][0]
     args = lambda tx_, j=None, sens='none', d1=None: (tx_, mdl, e.scenario['Plan'], e.pid['FY2026 P11'], _mid(e, 'Entity', 'OpsUS'), e.acc['Travel_Expense'],
                                                      e.flow['F_MVT'], e.origin['O_LEDGER'], usd, j, sens, d1)
+    s._ensure()   # the raw connection gets the session's tenant for this transaction (decision 102)
     k['claim_under_another_transactions_commit_refused'] = refused(s.conn, ins, args(tx_old), 'not open in this transaction')
     def fresh(j=None, sens='none', d1=None):
         tx_ = s.begin(P['Admin'], 'input', 'x')
         return args(tx_, j, sens, d1)
+    s._ensure()   # the raw connection gets the session's tenant for this transaction (decision 102)
     k['unknown_journal_refused'] = refused(s.conn, ins, fresh(j=str(uuid.uuid4())), 'claim_journal_fk')
     s.q(ins, fresh(sens='restricted', d1=_mid(e, 'CostCentre', 'CC_OpsUS_00'))); s.commit()
     a_ = su(); a_.execute("select set_config('ul.tenant', %s, false)", (s.tenant,))

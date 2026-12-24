@@ -19,7 +19,7 @@ Platform code: names no company, dimension other than the conformed roles, or Es
 """
 import csv, hashlib, json, re, time, uuid
 from collections import defaultdict
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_EVEN
 from fractions import Fraction as F
 
 from .db import Session
@@ -30,10 +30,13 @@ STEP_WORDS = {'volume': 'Claim volume', 'booking': 'Bookings against the declare
               'rate_closing': 'The closing rate', 'rate_average': 'Average and historical rates', 'rate': 'Exchange rates'}
 
 
-def money(cents):
-    """Exact dollars and cents, no sign (the sentence carries the direction)."""
-    c = abs(int(cents))
-    return f'${c // 100:,}.{c % 100:02d}'
+def money(minor, scale=2, symbol='$'):
+    """An exact amount from minor units at the currency's scale, no sign (the sentence carries the direction).
+    Decision 99: a narrative in a scale-0 currency (yen) has no decimals; one at scale 3 has three."""
+    c, scale = abs(int(minor)), int(scale)
+    if scale == 0:
+        return f'{symbol}{c:,}'
+    return f'{symbol}{c // 10 ** scale:,}.{c % 10 ** scale:0{scale}d}'
 
 
 def path_text(p):
@@ -585,8 +588,9 @@ def target_of(s, app=1):
 
 
 # ------------------------------------------------------------------------------------------------ reconciliation
-def parse_export(path):
-    """Essbase column export: "Period" "Scenario" "Entity" "Account" value -> {(period, entity, account): cents}."""
+def parse_export(path, scale=2):
+    """Essbase column export: "Period" "Scenario" "Entity" "Account" value -> {(period, entity, account): minor units}
+    at the export currency's scale, half to even (decision 99; this used to truncate at two decimals)."""
     out = {}
     with open(path) as fh:
         for line in fh:
@@ -595,7 +599,7 @@ def parse_export(path):
             if len(vals) != 5:
                 continue
             per, scn, ent, acc, v = vals
-            out[(per, ent, acc)] = int(Decimal(v) * 100)
+            out[(per, ent, acc)] = int(Decimal(v).scaleb(scale).to_integral_value(rounding=ROUND_HALF_EVEN))
     return out
 
 
@@ -673,6 +677,7 @@ def reconcile(built, outline, export, retrieve, default_pack, base_tenant_pack=N
                     p = pid[pmap[m]]
                     rows.append((s.tenant, 'actual', fy[p], tx, 1, model, scn, p, emid[ec[e]], aid, fl[flow], fl['O_LEDGER'],
                                  unit.get(aid, usd), amt, 'fact'))
+    s._ensure()
     s.cur.executemany("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id,
                          entity_id, account_id, flow_id, origin_id, unit_id, amount, kind) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", rows)
     s.commit()
@@ -1040,7 +1045,7 @@ def load_erp_tb(s, actor, src, names, scenario='Actual'):
     staged as they arrived, then derived (amount and currency), converted (period and flow: OPEN as opening balances in
     the first month), mapped through the one mapping table (company, account, cost centre, partner as IC counterparty)
     and filtered (zero balances), each a recorded step; the lines must add up to the file's own totals per currency."""
-    from .engine import Engine
+    from .engine import Engine, to_minor
     from .pack import Stager
     e = Engine(s)
     cur = {c['company']: c['currency'] for c in src['companies']}
@@ -1058,15 +1063,18 @@ def load_erp_tb(s, actor, src, names, scenario='Actual'):
                    values (ul.t(), 'inbound', %s, %s, %s, %s, %s, '(,)', %s)""", (system, dims[dim], field, src_code, code_m[member], tx))
     s.commit()
     st = Stager(s, actor, 'ERP', 'trial_balance', e.app)
+    # decision 99: each line in its currency's minor units (yen at scale 0, cents at 2); a line with more decimals
+    # than its currency carries is refused, never truncated
+    scl = {e.unit_code[u]: e.unit_scale[u] for u in e.unit_code}
     totals = {}
     for t in src['tb']:
-        amt = int((Decimal(t['debit']) - Decimal(t['credit'])) * 100)
+        amt = to_minor(Decimal(t['debit']) - Decimal(t['credit']), scl[cur[t['company']]])
         totals[cur[t['company']]] = totals.get(cur[t['company']], 0) + amt
     st.stage('tb.csv', src['tb'], dict(rows=len(src['tb']), amount_by_unit=totals))
     st.step('derive', 'erp_trial_balance', lambda v: dict({k: x for k, x in v.items() if k not in ('debit', 'credit')},
-                                                          amount=int((Decimal(v['debit']) - Decimal(v['credit'])) * 100),
+                                                          amount=to_minor(Decimal(v['debit']) - Decimal(v['credit']), scl[cur[v['company']]]),
                                                           unit=cur[v['company']], scenario=scenario),
-            dict(amount='(debit - credit) x 100', unit='currency of the company'))
+            dict(amount='(debit - credit) in minor units at the currency scale', unit='currency of the company'))
     st.step('convert', 'erp_trial_balance', lambda v: dict({k: x for k, x in v.items() if k != 'period'}, period=names['period'][v['period']],
                                                            flow='F_OPEN' if v['period'] == 'OPEN' else 'F_MVT'),
             dict(period='ERP period to month; OPEN to the first month as opening balances', periods=names['period']))

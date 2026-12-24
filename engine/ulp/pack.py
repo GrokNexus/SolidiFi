@@ -71,7 +71,8 @@ class Loader:
             for p in pack['principals']:
                 s.q("insert into ul.principal (tenant_id, principal_id, kind, display_name, clearance) values (ul.t(), gen_random_uuid(), %s, %s, %s)",
                     (p.get('kind', 'person'), p['name'], p.get('clearance', 'internal')))
-        self.tx = s.begin(self.actor, 'config', json.dumps(pack, sort_keys=True, default=str)[:100000] + label, proposal)
+        # decision 105: the commit hashes the whole pack (it used to hash the first 100,000 characters)
+        self.tx = s.begin(self.actor, 'config', json.dumps(pack, sort_keys=True, default=str) + label, proposal)
         # a vendor industry pack (decision 51): installed only as a published release; what it declares is the vendor's
         self.vendor = None
         self.upgrading = False
@@ -143,7 +144,13 @@ class Loader:
         for u in pack.get('link_type_updates', []):
             # only the operational settings a declared type allows to move (the trigger refuses anything else)
             sets = {k: (json.dumps(v) if k == 'observed' else v) for k, v in u.items() if k != 'code'}
-            s.q("update ul.link_type set " + ', '.join(f"{k} = %s" for k in sets) + " where tenant_id = ul.t() and application_id = %s and code = %s",
+            # decision 105: a pack names columns; only real, non-identity columns are accepted, and they are quoted
+            bad = sorted(set(sets) - self._link_type_settable())
+            if bad:
+                raise ValueError(f"link_type_updates for {u['code']}: {', '.join(bad)} cannot be changed by a pack")
+            from psycopg import sql
+            s.q(sql.SQL("update ul.link_type set {} where tenant_id = ul.t() and application_id = %s and code = %s").format(
+                    sql.SQL(', ').join(sql.SQL('{} = %s').format(sql.Identifier(k)) for k in sets)),
                 (*sets.values(), self.app, u['code']))
             self._n('link_type_updates')
         for tr in pack.get('trees', []):
@@ -175,9 +182,28 @@ class Loader:
             s.q("select ul.set_state(%s, %s, %s, %s)", (self.member(st['dim'], st['code']), st['state'], st['from'], self.actor))
         return self.counts
 
+    def _link_type_settable(self):
+        """The operational settings of a link type a pack may move (decision 105); what a type means (its dims,
+        semantic, weights, cycles, purpose, owner) is never changed by a pack. The table's triggers still judge the values."""
+        return {'observed', 'change_control', 'max_per_from', 'min_per_from', 'max_per_to', 'sensitivity', 'effects', 'input_check'}
+
     def _member(self, dim_code, m):
         did = self.dim(dim_code)
-        if self.s.one("select 1 from ul.member where tenant_id = ul.t() and dim_id = %s and code = %s", (did, m['code'])):
+        # decision 101: avg, min, max, first and last are declared in the schema but no reader rolls up that way yet,
+        # so a member asking for one is refused rather than silently summed
+        if m.get('agg', 'sum') not in ('sum', 'none', 'recalc'):
+            raise ValueError(f"member {dim_code}.{m['code']}: aggregation {m['agg']!r} is not supported yet (sum, none or recalc)")
+        old = self.s.q("""select m.measure_type, m.agg_op, u.code from ul.member m left join ul.unit u on u.tenant_id = m.tenant_id
+                          and u.unit_id = m.default_unit_id where m.tenant_id = ul.t() and m.dim_id = %s and m.code = %s""", (did, m['code']))
+        if old:
+            # decision 101: declaring a member again is fine only when it says the same; a different declaration was
+            # ignored silently before (a pack meant to change it, and nothing changed)
+            measure, agg, unit = old[0]
+            diff = [k for k, a, b in (('agg', m.get('agg', agg), agg), ('unit', m.get('unit', unit), unit),
+                                      ('measure', m.get('measure', measure), measure)) if a != b]
+            if diff:
+                raise ValueError(f"member {dim_code}.{m['code']} is already declared with another {', '.join(diff)}; "
+                                 'a pack extends and never edits (change it through a change set)')
             return
         mid = self.next_id('member', 'member_id')
         unit = self.unit(m['unit']) if 'unit' in m else None
@@ -630,6 +656,9 @@ def apply_promotion(dst, promotion, actor, app=1):
                 bad += [f'{m}.{a}' for a in accs if (m, a, r) not in ma]
         dst.q("select count(*) from ul.rule_order(%s)", (app,))
         rec = dict(ok=not bad, definitions=len(pack.get('definitions', [])), different=bad, counts=L.counts)
+        if bad:
+            # decision 105: a promotion whose reconciliation lists differences is not applied; nothing it loaded stays
+            raise ValueError('the promotion does not reconcile: ' + ', '.join(bad))
         dst.q("update ul.promotion set status = 'applied', reconcile = %s where tenant_id = ul.t() and promotion_id = %s", (json.dumps(rec, default=str), promotion))
         dst.commit()
         return rec

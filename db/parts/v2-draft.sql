@@ -668,6 +668,8 @@ create index claim_read on claim (tenant_id, scenario_id, period_id, entity_id, 
 create index claim_ws on claim (tenant_id, workspace_id, tx) where workspace_id is not null;
 create index claim_tx on claim (tenant_id, tx);
 create index claim_journal on claim (tenant_id, journal_id) where journal_id is not null;
+-- decision 104: a retraction (and every lookup by claim id) uses an index, not a scan of every partition
+create index claim_by_id on claim (tenant_id, claim_id);
 create trigger claim_append_only before update or delete on claim for each row execute function ul.append_only();
 
 -- Partitions: one list partition per scenario class, each split by fiscal year.
@@ -685,6 +687,31 @@ create table claim_actual_default   partition of claim_actual   default;
 create table claim_plan_default     partition of claim_plan     default;
 create table claim_forecast_default partition of claim_forecast default;
 create table claim_whatif_default   partition of claim_whatif   default;
+
+-- Decision 103: a fiscal year's claim partitions exist before its first claim. Creating a period creates its year's
+-- partitions (all four classes); the default partitions refuse rows, so a claim can never land in one (adding the
+-- year's partition later would then fail on the rows already there). Runs as the schema owner: the platform service
+-- creates no tables itself.
+alter table claim_actual_default   add constraint claim_default_empty check (false) not valid;
+alter table claim_plan_default     add constraint claim_default_empty check (false) not valid;
+alter table claim_forecast_default add constraint claim_default_empty check (false) not valid;
+alter table claim_whatif_default   add constraint claim_default_empty check (false) not valid;
+create function ul.period_claim_years() returns trigger language plpgsql security definer
+set search_path = pg_catalog, ul, pg_temp as $$
+declare y smallint; c text;
+begin
+  for y in select distinct fiscal_year from new_periods loop
+    if not exists (select 1 from pg_class where relname = 'claim_actual_' || y and relnamespace = 'ul'::regnamespace) then
+      perform pg_advisory_xact_lock(hashtext('ul.add_claim_year'));
+      foreach c in array array['actual', 'plan', 'forecast', 'whatif'] loop
+        perform ul.add_claim_year(c, y);
+      end loop;
+    end if;
+  end loop;
+  return null;
+end $$;
+create trigger period_claim_years after insert on period referencing new table as new_periods
+  for each statement execute function ul.period_claim_years();
 
 -- Checks on every claim insert: partition keys agree with period and scenario; AI agents may write
 -- only into a workspace (D8); the main line respects data locks.
@@ -1199,6 +1226,11 @@ select * from work_item where kind = 'planning_unit';
 -- O. Row-level security
 -- ===========================================================================================
 
+-- Decision 106: the build runs as the schema owner, who is not a superuser on a hosted database (RDS) and so does not
+-- bypass row security. Every later ALTER that validates rows (a CHECK or foreign key added to a table) reads under the
+-- forced policies, which need ul.tenant: the build sets a tenant no row has. The tables are empty while it builds.
+do $$ begin perform set_config('ul.tenant', '00000000-0000-0000-0000-000000000000', false); end $$;
+
 -- Tenant isolation on every table with tenant_id, partitions included. Fail closed if ul.tenant is unset.
 -- With a transaction-pooling connection pooler, set ul.tenant with SET LOCAL inside each transaction.
 do $$ declare t record; begin
@@ -1236,8 +1268,15 @@ begin
     end if;
   end loop;
 end $$;
-create event trigger ul_rls_on_new_tables on ddl_command_end when tag in ('CREATE TABLE')
-  execute function ul.rls_on_new_tables();
+-- Decision 106: creating an event trigger needs a superuser (on RDS, rds_superuser). Isolation never depends on it:
+-- 30-roles.sql puts the policy on every tenant table the build made, and new year partitions are read through their
+-- parent's policies. Without the right the build goes on and says so.
+do $$ begin
+  create event trigger ul_rls_on_new_tables on ddl_command_end when tag in ('CREATE TABLE')
+    execute function ul.rls_on_new_tables();
+exception when insufficient_privilege then
+  raise notice 'event trigger ul_rls_on_new_tables not created (needs a superuser); 30-roles.sql applies row security to every table';
+end $$;
 
 -- The application role reads and writes through the parent tables only; direct partition access is
 -- revoked when partitions are created (grant script, not in this draft).

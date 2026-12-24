@@ -58,6 +58,7 @@ T0 = time.time()
 
 def refused(s, fn, needle):
     """Run fn; True when the database refuses it with a message containing needle."""
+    assert needle and needle.strip(), 'a refusal check names the message it expects (P0.9: an empty one passes on any error)'
     s.commit()
     try:
         fn()

@@ -6,3 +6,4 @@ shown at the start of every session. Threads meet only through the `ledger.*` AP
 | Id | Goal | Decisions or milestone | Layers | Owns (files and folders) | Branch | State | Updated |
 |---|---|---|---|---|---|---|---|
 | T01-repo-home | Repo layout, CI, plan, working rules, v3 import | M0 | all (docs, CI, scripts) | everything until M0.2 lands | claude/project-thread-uxtwip | review | 2026-12-20 |
+| T02-phase0 | Phase 0 safety fixes from the 2026-12-24 architecture review | decisions 99 to 106 | db, engine, tests, CI | db/parts (rates, rounding, partitions, roles), engine/ulp (db, engine, rules, pack, ai), engine/tests/t20, scripts/check_rls.sh | claude/project-thread-s5v101 | review | 2026-12-24 |

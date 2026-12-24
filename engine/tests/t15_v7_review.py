@@ -74,12 +74,12 @@ def main():
     # a: a posting is open when the close starts: the close waits for it, the posting lands before the close
     A, B = Session(s.tenant), Session(s.tenant)
     post_fact(A, 'FY2026 P08', 808)
-    B.conn.execute("set lock_timeout = '1500ms'")
+    B.q("set lock_timeout = '1500ms'")
     try:
         close(B, 'FY2026 P08'); f['close_waits_for_open_posting'] = False
     except Exception as x:
         f['close_waits_for_open_posting'] = 'lock timeout' in str(x)
-    B.rollback(); B.conn.execute("set lock_timeout = 0"); B.commit()
+    B.rollback(); B.q("set lock_timeout = 0"); B.commit()
     A.commit()
     close(B, 'FY2026 P08'); B.commit()
     f['posting_before_close_kept'] = in_period('FY2026 P08', 808) == 1
@@ -124,7 +124,7 @@ def main():
     # e: two postings into the same period do not wait for each other (the fence is shared)
     A2, A3 = Session(s.tenant), Session(s.tenant)
     post_fact(A2, 'FY2026 P11', 1112)
-    A3.conn.execute("set lock_timeout = '1500ms'")
+    A3.q("set lock_timeout = '1500ms'")
     try:
         post_fact(A3, 'FY2026 P11', 1113); A3.commit(); f['postings_do_not_block_each_other'] = True
     except Exception as x:
@@ -147,8 +147,11 @@ def main():
         except Exception as x:
             lp[name + '_refused'] = 'permission denied' in str(x)
     a.execute("reset role")
+    # decision 103's one exception: the trigger that creates a fiscal year's claim partitions runs as the owner (the
+    # service creates no tables). A trigger function cannot be called directly, so it gives no one a right to call
     lp['no_definer_function_in_ul'] = a.execute("""select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                                                    where n.nspname in ('ul', 'ul_cache') and p.prosecdef""").fetchone()[0] == 0
+                                                    where n.nspname in ('ul', 'ul_cache') and p.prosecdef
+                                                      and not (p.proname = 'period_claim_years' and p.prorettype = 'trigger'::regtype)""").fetchone()[0] == 0
     a.execute("select set_config('ul.tenant', '', false)")
     a.execute("set role ledger_owner")
     lp['binding_hidden_before_tenant'] = a.execute("select count(*) from ul.login_binding").fetchone()[0] == 0

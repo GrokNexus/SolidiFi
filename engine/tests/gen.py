@@ -94,6 +94,7 @@ class Gen:
             s_id = sid[scen]
             rows.append((self.s.tenant, cls[s_id], fy[pid], tx, self.e.app, self.model, s_id, pid, e, a, f, o, c, d1, d2, d3, d4, d5, d6, u, amt,
                          'input' if cls[s_id] in ('plan', 'forecast') else kind, book))
+        self.s._ensure()
         self.s.cur.executemany("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id,
                                 account_id, flow_id, origin_id, counterparty_id, d1, d2, d3, d4, d5, d6, unit_id, amount, kind, book_id)
                                 values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", rows)

@@ -85,6 +85,7 @@ class Svc:
         """One statement, as a load writes it. Returns True, or the refusal."""
         try:
             tx = self.s.begin(self.actor, 'load', str(uuid.uuid4()))
+            self.s._ensure()
             self.s.cur.executemany("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id,
                 period_id, entity_id, account_id, flow_id, origin_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, unit_id, amount, kind)
                 select ul.t(), r.c, r.fy, %s, 1, r.mo, r.sc, r.p, r.e, r.a, r.f, r.o, r.d1, r.d2, r.d3, r.d4, r.d5, r.d6, r.d7, r.d8, r.d9, r.d10, r.u, r.amt, r.k

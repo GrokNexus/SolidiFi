@@ -1,3 +1,19 @@
+-- Decision 106: row security on every tenant table, applied here at the end of the build whatever made the table, so
+-- isolation never depends on the event trigger (which a non-superuser owner cannot create). Same policy as v2-draft O.
+do $$ declare t record; begin
+  for t in select n.nspname, c.relname, c.relrowsecurity rls, c.relforcerowsecurity frc,
+                  exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polpermissive) pol   -- its own policy (login_binding) counts
+           from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           where n.nspname in ('ul','ul_cache') and c.relkind in ('r','p')
+             and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped)
+  loop
+    if not t.rls then execute format('alter table %I.%I enable row level security', t.nspname, t.relname); end if;
+    if not t.frc and t.relname <> 'tenant' then execute format('alter table %I.%I force row level security', t.nspname, t.relname); end if;
+    if not t.pol then
+      execute format('create policy tenant_isolation on %I.%I using (tenant_id = current_setting(''ul.tenant'')::uuid) with check (tenant_id = current_setting(''ul.tenant'')::uuid)', t.nspname, t.relname);
+    end if;
+  end loop; end $$;
+
 -- Roles for the extension-only test. "app" can read and write rows but cannot create, alter or drop
 -- anything: every company is built through it, so any need for a core change fails loudly.
 do $$ begin
@@ -35,10 +51,15 @@ grant usage, select on all sequences in schema ul to ledger_owner;
 grant execute on all functions in schema ul to ledger_owner;
 grant usage on schema ledger to ledger_owner, ledger_login;
 do $$ declare f record; begin
+  -- decision 106: an owner that is not a superuser may hand a function to ledger_owner only as a member of it
+  if not (select rolsuper from pg_roles where rolname = current_user) then
+    execute format('grant ledger_owner to %I', current_user); end if;
+  grant create on schema ledger to ledger_owner;           -- a new owner needs CREATE on the schema; only while handing over
   for f in select p.oid::regprocedure sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'ledger' loop
     execute format('alter function %s owner to ledger_owner', f.sig);
     execute format('grant execute on function %s to ledger_login', f.sig);
   end loop;
+  revoke create on schema ledger from ledger_owner;
 end $$;
 -- Decision 86: the gateway keys are read by ledger_owner alone (inside ledger.assume); the platform service neither
 -- reads nor writes them, and assertions are appended only by ledger.assume. Only gateways may call it.
@@ -49,3 +70,18 @@ grant execute on function ledger.assume(text) to ledger_gateway;
 -- Decision 91: the ledger API closes a cell value when a new one replaces it (tx_to only; the close_only trigger refuses
 -- any other change) and appends the new one.
 grant insert, update (tx_to) on ul.cell_value to ledger_owner;
+
+-- Decision 102: timeouts, so one stuck session cannot hold back the sealer (approvals and certification wait for
+-- every older transaction to end) or a lock forever. Per database, so other databases on the cluster are untouched.
+-- The platform service runs loads and consolidations, so its statement limit is long; the gateway's is short. A
+-- gateway login (a member of ledger_gateway) must carry the gateway's settings itself: role settings do not inherit.
+do $$ begin
+  execute format('alter role app in database %I set idle_in_transaction_session_timeout = %L', current_database(), '15min');
+  execute format('alter role app in database %I set lock_timeout = %L', current_database(), '60s');
+  execute format('alter role app in database %I set statement_timeout = %L', current_database(), '30min');
+  execute format('alter role ledger_gateway in database %I set idle_in_transaction_session_timeout = %L', current_database(), '60s');
+  execute format('alter role ledger_gateway in database %I set lock_timeout = %L', current_database(), '5s');
+  execute format('alter role ledger_gateway in database %I set statement_timeout = %L', current_database(), '30s');
+end $$;
+
+reset ul.tenant;

@@ -23,6 +23,7 @@ def mid(e, dim, code):
 
 
 def refused(s, sql, args, expect):
+    assert expect and expect.strip(), 'a refusal check names the message it expects (P0.9: an empty one passes on any error)'
     try:
         s.q(sql, args)
         s.rollback()
@@ -320,6 +321,7 @@ def effects_rules():
     # a type declared with no effects inherits its semantic's set
     r['inherits'] = s.one("select effects = (select effects from ul.link_semantic where code = 'allocation') from ul.link_type where tenant_id = ul.t() and code = 'cc_allocation'")
     # widening is refused on declaration and on a later change
+    s.begin(who(s, 'Admin'), 'config', 'widen on declare')   # decision 105: a declaration belongs to a commit
     r['widen_on_declare_refused'] = refused(s, "insert into ul.link_type (tenant_id, link_type_id, application_id, code, semantic, from_dim_id, to_dim_id, max_per_from, effects) "
                                             "select ul.t(), 999, 1, 'cc_function_wide', 'mapping', from_dim_id, to_dim_id, 1, '{mappings,cta}' from ul.link_type "
                                             "where tenant_id = ul.t() and code = 'cc_function'", None, 'may narrow')

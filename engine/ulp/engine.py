@@ -9,6 +9,7 @@ other than the conformed roles, or a link type code: link types are found by sem
 from collections import defaultdict
 from contextlib import contextmanager
 from datetime import timedelta
+from decimal import Decimal, ROUND_HALF_EVEN
 from fractions import Fraction as F
 import math
 import hashlib, json
@@ -21,17 +22,34 @@ def rnd(x):
     return round(F(x))
 
 
-def split_exact(parts):
+def split_exact(parts, keys=None):
     """Integers, one per exact part, that add up to rnd(sum(parts)) exactly: each part's floor, then one unit more
-    for the largest remainders (ties to the earlier part). Decision 58: an allocation's lines add to its total."""
+    for the largest remainders. Decision 58: an allocation's lines add to its total. Decision 98: a tie goes to the
+    smaller key (text order, as ul.spread), then the earlier part, so the same split in another order lands the cent on
+    the same line. All parts negative: split the absolute values and put the sign back, as ul.spread does."""
     parts = [F(p) for p in parts]
+    if keys is not None and len(keys) != len(parts):
+        raise ValueError('split_exact needs one key for each part')
+    if parts and all(p <= 0 for p in parts) and any(p < 0 for p in parts):
+        return [-v for v in split_exact([-p for p in parts], keys)]
     target = rnd(sum(parts, F(0)))
     base = [math.floor(p) for p in parts]
     short = target - sum(base)
-    order = sorted(range(len(parts)), key=lambda i: (-(parts[i] - base[i]), i))
+    order = sorted(range(len(parts)), key=lambda i: (-(parts[i] - base[i]), str(keys[i]) if keys is not None else '', i))
     for i in order[:short]:
         base[i] += 1
     return base
+
+
+def to_minor(amount, scale):
+    """A source amount in major units (text, Decimal or int) as an integer in the unit's minor units (decision 99).
+    Refuses an amount with more decimals than the unit carries, so a file never loses a fraction silently."""
+    d = Decimal(str(amount))
+    q = d.scaleb(int(scale))
+    n = q.to_integral_value(rounding=ROUND_HALF_EVEN)
+    if n != q:
+        raise ValueError(f'{amount} has more decimals than its unit carries ({scale})')
+    return int(n)
 
 
 class Engine:
@@ -55,6 +73,7 @@ class Engine:
         self.rep_unit = s.one("select reporting_unit_id from ul.application where tenant_id = ul.t() and application_id = %s", (app,))
         self.unit_code = dict(q("select unit_id, code from ul.unit where tenant_id = ul.t()"))
         self.unit_kind = dict(q("select unit_id, kind from ul.unit where tenant_id = ul.t()"))
+        self.unit_scale = dict(q("select unit_id, scale from ul.unit where tenant_id = ul.t()"))
         # money accounts: what a view that adds accounts together adds when no accounts are named (found 2026-12-19:
         # headcount posted in a currency had been added into profit-centre and functional P&L totals)
         self.money_accounts = [m for m, in q("""select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
@@ -65,11 +84,19 @@ class Engine:
         self.pprev = {self.periods[i][0]: self.periods[i - 1][0] for i in range(1, len(self.periods))}
         self.ltypes = q("select link_type_id, code, semantic, from_dim_id, to_dim_id, weights from ul.link_type where tenant_id = ul.t() and application_id = %s", (app,))
         self.ltype_code = {r[0]: r[1] for r in self.ltypes}
-        self.rates = defaultdict(dict)
-        for u, p, typ, v in q("select from_unit_id, period_id, rate_type, value from ul.rate where tenant_id = ul.t() and tx_to is null and to_unit_id = %s", (self.rep_unit,)):
-            self.rates[(u, p)][typ] = F(v)
+        # Rates by rate set (decision 100): a scenario reads the set its settings name (scenario_setting.rate_scenario_id); with no set
+        # named in scenario_setting, the tenant's only set. With two or more sets and none named, a read refuses instead of mixing them.
+        self.rate_sets = defaultdict(lambda: defaultdict(dict))
+        for rs, u, p, typ, v in q("""select rate_scenario_id, from_unit_id, period_id, rate_type, value from ul.rate
+                                     where tenant_id = ul.t() and tx_to is null and to_unit_id = %s""", (self.rep_unit,)):
+            self.rate_sets[rs][(u, p)][typ] = F(v)
+        self.rate_of_scenario = dict(q("""select scenario_id, rate_scenario_id from ul.scenario_setting
+                                          where tenant_id = ul.t() and tx_to is null and rate_scenario_id is not null"""))
+        self.rates = (next(iter(self.rate_sets.values())) if len(self.rate_sets) == 1 else
+                      defaultdict(dict) if not self.rate_sets else None)
         self.scenario = dict(q("select code, scenario_id from ul.scenario where tenant_id = ul.t() and application_id = %s", (app,)))
         self.acc = {self.code[a]: a for a in self.acls}
+        self.rate_fallbacks = set()
 
     # ------------------------------------------------------------------ lookups
     def members_of(self, dim_code):
@@ -95,13 +122,35 @@ class Engine:
     def links(self, date, cs=None, tx=None):
         return self.s.q("select link_type_id, from_member_id, qualifier_member_id, to_member_id, to_principal_id, weight, props, staged from ul.links_at(%s, %s, %s)", (date, tx, cs))
 
-    def rate(self, unit, period, typ):
+    def scale_factor(self, unit):
+        """Minor units of the reporting currency per minor unit of unit at a rate of 1: a stored rate is quoted per
+        major unit (1 JPY = 0.0067 USD), while claims hold minor units (yen at scale 0, cents at scale 2). Decision 99."""
+        return F(10) ** (self.unit_scale[self.rep_unit] - self.unit_scale[unit])
+
+    def rates_for(self, scenario):
+        """The rate set a read of scenario uses (decision 100)."""
+        rs = self.rate_of_scenario.get(scenario)
+        if rs is not None:
+            return self.rate_sets.get(rs, {})
+        if self.rates is None:
+            raise ValueError(f'scenario {scenario} names no rate set and {len(self.rate_sets)} rate sets exist: '
+                             'set its scenario_setting.rate_scenario_id (decision 100)')
+        return self.rates
+
+    def rate(self, unit, period, typ, rates=None):
+        """The rate that turns an amount of unit, in its minor units, into reporting-currency minor units, from
+        rates (a rate set from rates_for) or the tenant's only rate set."""
         if unit == self.rep_unit:
             return F(1)
-        r = self.rates.get((unit, period), {})
+        rates = self.rates if rates is None else rates
+        if rates is None:
+            raise ValueError(f'{len(self.rate_sets)} rate sets exist and this read names none (decision 100)')
+        r = rates.get((unit, period), {})
         if typ == 'historical' and 'historical' not in r:
-            typ = 'closing'
-        return r[typ]
+            typ = 'closing'                   # decision 101: reported, so a missing historical rate is never silent
+            if hasattr(self, 'rate_fallbacks'):
+                self.rate_fallbacks.add((unit, period))
+        return r[typ] * self.scale_factor(unit)
 
     # ------------------------------------------------------------------ structure as at a date
     def entity_tree(self, tree=None):
@@ -138,8 +187,8 @@ class Engine:
         seen = {node}
         while node in st['parent']:
             node = st['parent'][node]
-            if node in seen:
-                break
+            if node in seen:                  # decision 101: a cycle is an error, never a silently shorter path
+                raise ValueError(f'the entity hierarchy has a cycle through {self.code.get(node, node)}')
             seen.add(node)
             out.append(node)
         return out
@@ -154,7 +203,9 @@ class Engine:
     def group_share(self, st, e):
         """Effective share of the top parent in entity e (product along the ownership chain)."""
         sh, x, n = F(1), e, 0
-        while x in st['owner'] and n < 64:
+        while x in st['owner']:
+            if n >= 64:                       # decision 101: refuse an ownership cycle instead of cutting it off
+                raise ValueError(f'ownership deeper than 64 levels or a cycle above {self.code.get(e, e)}')
             sh *= st['share'][x]
             x = st['owner'][x]
             n += 1
@@ -333,6 +384,10 @@ class Engine:
         return con
 
     def group(self, scenario, period, cs=None, book_view=None, date=None, tree=None, currency_check=True):
+        with self.s.read_snapshot():          # decision 102: the TB copy, links, records and rates from one snapshot
+            return self._group(scenario, period, cs, book_view, date, tree, currency_check)
+
+    def _group(self, scenario, period, cs=None, book_view=None, date=None, tree=None, currency_check=True):
         """Everything the consolidation operator reads, from the store as it stands at the read: ownership links
         (with a change set's staged edits when cs is given) month by month through the fiscal year, the entity
         hierarchy, counterparty-to-entity links, account roles and rate types, rates, and the frozen consolidation
@@ -407,14 +462,15 @@ class Engine:
                 if e in merged and k >= m:                # the merged entity is a branch of its survivor from the merger
                     own[(e, k)] = (merged[e][0], F(1), 'full')
         rates = {}
+        rset = self.rates_for(scenario)
 
         def base_rate(e, m, typ):
             if e in fcc:                                  # IAS 21.37: the old currency's amounts become the new one's at the
                 mc, ou, nu, x = fcc[e]                    # rate on the date of change; from then on they move with it
                 if P >= mc:
-                    return self.rate(nu, mp[m], typ) if m >= mc else self.rate(ou, mp[m], typ) / x
-                return self.rate(ou, mp[m], typ)
-            return self.rate(eunit.get(e, rep), mp[m], typ)
+                    return self.rate(nu, mp[m], typ, rset) if m >= mc else self.rate(ou, mp[m], typ, rset) / x
+                return self.rate(ou, mp[m], typ, rset)
+            return self.rate(eunit.get(e, rep), mp[m], typ, rset)
 
         def rate(e, m, typ):
             k = (e, m, typ)
@@ -592,11 +648,16 @@ class Engine:
             out[self.code[e]] = -tot
         return out
 
-    def consolidate(self, scenario, period, node, cs=None, book_view=None, date=None, tree=None, currency_check=True):
+    def consolidate(self, scenario, period, node, cs=None, book_view=None, date=None, tree=None, currency_check=True,
+                    allow_breaks=False):
         """Consolidated lines by entity (and 'elim') and flow for one node at the end of one period, computed on
         read by the one consolidation operator (ulp.consolidation) from what the store holds. tree: the entity
-        hierarchy (default: the management tree); book_view: a book view (a GAAP, decision 43)."""
+        hierarchy (default: the management tree); book_view: a book view (a GAAP, decision 43).
+        Decision 101: a CTA that differs from its exact value by more than the rounding of the lines it balances, or an
+        elimination residue larger than the rounding of the elimination lines, refuses the read (allow_breaks=True
+        returns it for diagnosis). Rates that fell back from historical to closing are returned in rate_fallbacks."""
         from ulp.consolidation import evaluate, ELIM
+        self.rate_fallbacks = set()
         G, cells, ctx = self.group(scenario, period, cs, book_view, date, tree, currency_check)
         P, mp = ctx['P'], ctx['mp']
         fx, fdisp, facq, fopen = self.flow['F_FX'], self.flow['F_DISP'], self.flow['F_ACQ'], self.flow['F_OPEN']
@@ -666,14 +727,21 @@ class Engine:
             cta_check[n] = (tot, rd(cta_exact[n]), abs(tot - rd(cta_exact[n])) <= (nlines[n] + 1) // 2)
         eadj = G.out['consol_equity_adj']
         res = defaultdict(int)
+        nelim = defaultdict(int)
         for (a, f), v in elim.items():
             r = rd(v)
             if r:
                 lines[('elim', a, f)] += r
+                nelim[f] += 1
             res[f] -= r
         for f, v in res.items():
             if v:
                 lines[('elim', eadj, f)] += v
+        breaks = [f'CTA of {self.code.get(n, n)}: {c[0]} against exact {c[1]}' for n, c in cta_check.items() if not c[2]]
+        breaks += [f'elimination residue {v} on flow {self.flow_code.get(f, f)} exceeds the rounding of {nelim[f]} lines'
+                   for f, v in res.items() if abs(v) > (nelim[f] + 1) // 2]
+        if breaks and not allow_breaks:
+            raise ValueError('consolidation refused (decision 101): ' + '; '.join(breaks))
         elims, elims_exact = [], []
         for (kind, n, e), ls in kinds.items():
             if inscope(n):
@@ -693,7 +761,9 @@ class Engine:
         return dict(scenario=scenario, period=period, book_view=book_view, tree=tree, tr=tr, lines={k: v for k, v in lines.items() if v},
                     tb={a: v for a, v in tb.items() if v}, exact={a: F(v, D) for a, v in exact.items() if v}, elims=elims,
                     elims_exact=elims_exact,
-                    cta_check=cta_check, ents=ents, acquired={self.code[e]: mp[d] for e, d in acq.items()},
+                    cta_check=cta_check, breaks=breaks,
+                    rate_fallbacks=sorted((self.unit_code.get(u, u), p) for u, p in self.rate_fallbacks),
+                    ents=ents, acquired={self.code[e]: mp[d] for e, d in acq.items()},
                     consideration=rnd(consideration),
                     disposed={self.code[e]: str(ctx['disp_day'][e]) for e, L in G.loc.items() if G.y0 <= L <= P and inscope(e) and e in ctx['disp_day']},
                     disposed_earlier_year={self.code[e]: str(ctx['disp_day'][e]) for e, L in G.loc.items() if L < G.y0 and inscope(e) and e in ctx['disp_day']},
@@ -741,14 +811,15 @@ class Engine:
         missing = sorted(self.code.get(e, str(e)) for e in entities if e not in ids)
         if missing:
             raise PermissionError(f"this reader's entity scope does not cover {', '.join(missing)}; the explanation would read a different number")
-        was = self.s.q("select current_setting('ul.clearance', true), current_setting('ul.entity_scope', true)")[0]
-        self.s.q("select set_config('ul.clearance', %s, false), set_config('ul.entity_scope', %s, false)", (clr, scope))
+        was = (self.s.clearance, self.s.scope)
+        self.s.set_reader(clr, scope)          # decision 102: per transaction, kept by the session, never on the connection
         try:
             yield dict(principal=str(reader), clearance=clr, scope=sorted(ids))
         except BaseException:
-            self.s.rollback()       # a refused read aborts the transaction; the rollback also undoes the reader's settings
+            self.s.rollback()       # a refused read aborts the transaction
+            self.s.clearance, self.s.scope = was
             raise
-        self.s.q("select set_config('ul.clearance', %s, false), set_config('ul.entity_scope', %s, false)", (was[0] or '', was[1] or 'all'))
+        self.s.set_reader(*was)
 
     def node_entities(self, node, dates, cs=None):
         """The entities a consolidation of node reads at any of the dates: node itself and everything under it."""
@@ -2034,7 +2105,7 @@ class Engine:
         rounded = {}
         for f in shares:
             idx = [i for i, l in enumerate(out_lines) if l[0] == f]
-            for i, v in zip(idx, split_exact([out_lines[i][2] for i in idx])):
+            for i, v in zip(idx, split_exact([out_lines[i][2] for i in idx], [self.code[out_lines[i][1]] for i in idx])):
                 rounded[i] = v
         res = dict(rule=rule_code, _exact=out_lines, senders={self.code[f]: rnd(total_out[f]) for f in shares},
                    lines=[(self.code[f], self.code[t], rounded[i]) for i, (f, t, a) in enumerate(out_lines)],
@@ -2286,7 +2357,7 @@ class Engine:
                         continue
                     kg = F(v) / 10 ** scale.get(u, 0) * f_
                 else:
-                    kg = F(v) / 100 * self.rate(u, p, 'average') * spend[a]
+                    kg = F(v) * self.rate(u, p, 'average') / 10 ** self.unit_scale[self.rep_unit] * spend[a]
                 out[(ent, scope.get(a))] += kg
         w = {}
         for e in {k[0] for k in out}:

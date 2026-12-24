@@ -469,7 +469,7 @@ def tb_totals():
     s.commit()
     r['exact_after_retractions'] = direct(s, P(6)) == via_tb(s, P(6)); s.commit()
     # entity scope applies to the totals as it does to claims
-    sc_ = Session(s.tenant); sc_.q("select set_config('ul.entity_scope', %s, false)", ('{%d}' % USON,)); sc_.commit()
+    sc_ = Session(s.tenant); sc_.set_reader(sc_.clearance, '{%d}' % USON); sc_.commit()
     ents = {k[0] for k in via_tb(sc_, P(6))}
     r['entity_scope_applies'] = ents == {USON}
     t1 = time.time(); [direct(s, P(6)) for _ in range(5)]; td = (time.time() - t1) / 5

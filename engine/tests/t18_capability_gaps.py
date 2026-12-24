@@ -42,6 +42,7 @@ def ok(d):
 
 
 def refused(s, fn, needle):
+    assert needle and needle.strip(), 'a refusal check names the message it expects (P0.9: an empty one passes on any error)'
     try:
         fn()
         s.rollback()
@@ -580,7 +581,7 @@ def rule_language():
     R['downstream_expected'] = down == {('Workforce', 'Salaries'), ('Workforce', 'Benefits'), ('Opex', 'Salaries'), ('Opex', 'Benefits'),
                                         ('CashFlow', 'CF_Payroll_Paid'), ('CashFlow', 'CF_Net')}
     # what a reader not cleared for positions sees: totals, never a position's cell
-    s.q("select set_config('ul.clearance', 'internal', false)"); s.commit()
+    s.set_reader('internal', s.scope); s.commit()
     c2 = Calc(Engine(s), 'Plan')
     pos_cell = next(k for m, a, k, pid, amt, how in c.rows('Workforce') if a == 'Salaries' and k[5] is not None)
     R['position_cell_hidden'] = refused(s, lambda: c2.value('Workforce', 'Salaries', pos_cell, 'FY2026 P06'), 'not cleared')

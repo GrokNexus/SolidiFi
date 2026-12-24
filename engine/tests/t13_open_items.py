@@ -563,7 +563,7 @@ def plan_grain_one(name):
         # outline, a combination the links do not allow, which the plan input check now refuses
         g.post(e.code[ccg[0]][len('CCG_'):], 'Other_Opex', 500_000_00, p6, dims={'CostCentre': e.code[ccg[0]]}, scen='Plan')
     g.flush(); s.commit()
-    s.q("select set_config('ul.clearance', 'restricted', false)"); s.commit()
+    s.set_reader('restricted', s.scope); s.commit()
     out = {'core_unchanged': same, 'pairs': {}}
     for A, B in PAIRS + [(PAIRS[0][0], None)]:
         got = [list(x) for x in s.q("select * from ul.plan_grain(1, %s, %s, %s, %s, %s)", (json.dumps(A), json.dumps(B) if B else None, sc, plan, p6))]

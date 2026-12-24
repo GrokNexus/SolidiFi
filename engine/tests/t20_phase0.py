@@ -1,0 +1,240 @@
+"""Phase 0 safety fixes (decisions 99 to 106), each against an expected value worked out by hand or read from the
+store independently, never from the engine function it checks.
+
+  99  unit scale: a rate is quoted per major unit, a claim holds minor units. Y1,000,000 at 0.0067 is 670,000 US
+      cents ($6,700.00), not 6,700; 1.000 BHD (1,000 fils) at 2.65 is 265 cents. A JPY subsidiary's translated cash
+      equals round(local yen x closing rate x 100), from the rate row as stored.
+  100 rate sets: with two sets and none named a read refuses; a scenario that names a set reads that set, whatever
+      order the rows went in.
+  101 silence made loud: rate fallbacks reported, x/0 recorded, a cycle raises, unsupported aggregation and a
+      conflicting redeclaration refused, a missing dividend rate is an error and never zero.
+  98  one split rule: Python split_exact equals SQL ul.spread, whatever the order of the parts, negatives included.
+  102 tenant per transaction: a pooled connection carries no tenant into the next transaction; a multi-statement
+      read sees one snapshot; role timeouts are set.
+  103 year partitions: every fiscal year with periods has its partitions; the default partitions hold nothing.
+  104 claim id index and half-even rounding in SQL.
+  105 the agent guard fails closed: an agent's row is refused when no commit is open; a pack may move only a link
+      type's operational settings.
+  106 row security on every tenant table (scripts/check_rls.sh checks the non-superuser build).
+
+Runs on its own database (PGDATABASE, default lm20).
+"""
+import os, sys, json, time
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+os.environ.setdefault('PGDATABASE', 'lm20')
+from decimal import Decimal, ROUND_HALF_EVEN
+from fractions import Fraction as F
+import psycopg
+from tests.common import build, node, finish, verify
+from ulp.db import Session, connect, PG
+from ulp.engine import Engine, split_exact, to_minor, rnd
+from ulp.rules import Calc
+from ulp.ai import money
+
+T0 = time.time()
+R = {}
+OUT = dict(entities=[('HoldCo', 'USD', None, 1, 'full', 'Corporate'), ('OpsJP', 'JPY', 'HoldCo', 1, 'full', 'Japan'),
+                     ('OpsUS', 'USD', 'HoldCo', 1, 'full', 'Americas')],
+           locations={'APAC': ['TYO'], 'NA': ['NYC']}, ccs_per_entity=2, positions_per_cc=2,
+           products={'Japan': ['P1'], 'Americas': ['P2']}, ic=[('OpsUS', 'OpsJP')], dividends=[], holding={'HoldCo': True})
+
+
+def raised(fn, needle):
+    assert needle and needle.strip()
+    try:
+        fn()
+        return dict(refused=False)
+    except Exception as x:
+        m = str(x).split('\n')[0]
+        return dict(refused=needle.lower() in m.lower(), message=m)
+
+
+def sql_refused(s, sql, args, needle):
+    def go():
+        try:
+            s.q(sql, args)
+        finally:
+            s.rollback()
+    return raised(go, needle)
+
+
+s, e, g, core_same, L = build('phase0', OUT, extension={'units': [{'code': 'BHD', 'kind': 'currency', 'scale': 3}]})
+R['core_unchanged'] = core_same
+u = {v: k for k, v in e.unit_code.items()}
+usd, jpy, bhd = u['USD'], u['JPY'], u['BHD']
+sc, p = e.scenario['Actual'], e.pid['FY2026 P06']
+rs = s.one("select scenario_id from ul.scenario where tenant_id = ul.t() and purpose = 'rate_set'")
+actor = s.one("select principal_id from ul.principal where tenant_id = ul.t() and kind = 'person' order by display_name limit 1")
+
+# ---------------------------------------------------------------------------------------- 99 unit scale
+a = {}
+tx = s.begin(actor, 'load', 'fixed rates for the unit-scale check')
+s.q("""update ul.rate set tx_to = %s where tenant_id = ul.t() and tx_to is null and period_id = %s and from_unit_id in (%s, %s)""", (tx, p, jpy, bhd))
+for unit, typ, v in ((jpy, 'closing', '0.0067'), (jpy, 'average', '0.0067'), (bhd, 'closing', '2.65'), (bhd, 'average', '2.65')):
+    s.q("""insert into ul.rate (tenant_id, rate_scenario_id, from_unit_id, to_unit_id, period_id, rate_type, value, tx_from)
+           values (ul.t(), %s, %s, %s, %s, %s, %s, %s)""", (rs, unit, usd, p, typ, v, tx))
+s.commit()
+e = Engine(s)
+a['yen_million_is_6700_dollars'] = e.to_rep(1_000_000, jpy, p) == 670_000
+a['one_dinar_is_265_cents'] = e.to_rep(1_000, bhd, p) == 265
+a['usd_unchanged'] = e.to_rep(12_345, usd, p) == 12_345
+a['sql_unit_factor'] = [s.one("select ul.unit_factor(%s, %s)", (jpy, usd)), s.one("select ul.unit_factor(%s, %s)", (bhd, usd))] == [Decimal(100), Decimal('0.1')]
+a['to_minor'] = (to_minor('12.34', 2), to_minor('1000', 0), to_minor(Decimal('-0.125'), 3)) == (1234, 1000, -125)
+a['to_minor_refuses_a_lost_fraction'] = raised(lambda: to_minor('1.5', 0), 'more decimals')['refused']
+a['money_by_scale'] = (money(1234567, 0, '¥'), money(1234, 3, 'BD'), money(-123456)) == ('¥1,234,567', 'BD1.234', '$1,234.56')
+con = e.consolidate(sc, p, node(e, 'TOTAL'))
+jp = node(e, 'OpsJP')
+cash = e.acc['Cash']
+local = sum(amt for en, ac, f, cp, unit, pid, amt in e.local_tb(sc, p) if en == jp and ac == cash)
+raw = F(s.one("select value from ul.rate where tenant_id = ul.t() and tx_to is null and rate_scenario_id = %s and from_unit_id = %s and period_id = %s and rate_type = 'closing'", (rs, jpy, p)))
+want = int((Decimal(local) * Decimal(str(float(raw))) * 100).to_integral_value(rounding=ROUND_HALF_EVEN))
+got = sum(v for (en, ac, f, cp), v in con['tr'].items() if en == jp and ac == cash)
+a['jpy_cash_translated'] = dict(local_yen=local, closing=str(raw), want_cents=want, got_cents=got, ok=got == want)
+a['jpy_cash_not_100x_small'] = local != 0 and abs(got) > abs(local * raw) * 50
+a['invariants'] = verify(e, con, e.cash_flow(con))
+R['unit_scale'] = a
+
+# ---------------------------------------------------------------------------------------- 100 rate sets
+b = {}
+tb_one_set = dict(con['tb'])
+tx = s.begin(actor, 'config', 'a second rate set')
+alt = s.one("select coalesce(max(scenario_id), 0) + 1 from ul.scenario where tenant_id = ul.t()")
+s.q("insert into ul.scenario (tenant_id, scenario_id, application_id, code, scenario_class, purpose) values (ul.t(), %s, %s, 'Rates_Alt', 'actual', 'rate_set')", (alt, e.app))
+s.q("""insert into ul.rate (tenant_id, rate_scenario_id, from_unit_id, to_unit_id, period_id, rate_type, value, tx_from)
+       select tenant_id, %s, from_unit_id, to_unit_id, period_id, rate_type, value * 2, %s from ul.rate
+       where tenant_id = ul.t() and tx_to is null and rate_scenario_id = %s""", (alt, tx, rs))
+s.commit()
+e2 = Engine(s)
+b['two_sets_none_named_refused'] = raised(lambda: e2.rate(jpy, p, 'closing'), 'decision 100')['refused']
+b['consolidation_refused_without_a_set'] = raised(lambda: e2.consolidate(sc, p, node(e2, 'TOTAL')), 'names no rate set')['refused']
+s.rollback()
+b['sql_refused_without_a_set'] = sql_refused(s, "select ul.closing_rate(%s, %s, %s, %s)", (e.app, jpy, p, sc), 'names no rate set')['refused']
+
+
+def name_set(which):
+    tx = s.begin(actor, 'config', f'Actual reads rate set {which}')
+    if s.one("select 1 from ul.scenario_setting where tenant_id = ul.t() and scenario_id = %s and tx_to is null", (sc,)):
+        s.q("update ul.scenario_setting set tx_to = %s where tenant_id = ul.t() and scenario_id = %s and tx_to is null", (tx, sc))
+        s.q("""insert into ul.scenario_setting (tenant_id, scenario_id, start_period_id, actuals_through_period_id, horizon_periods, rolling,
+                 leaf_grain, annual_after_period_id, inherits_from_scenario_id, rate_scenario_id, price_case_scenario_id, tx_from)
+               select tenant_id, scenario_id, start_period_id, actuals_through_period_id, horizon_periods, rolling, leaf_grain, annual_after_period_id,
+                      inherits_from_scenario_id, %s, price_case_scenario_id, %s
+               from ul.scenario_setting where tenant_id = ul.t() and scenario_id = %s and tx_to = %s""", (which, tx, sc, tx))
+    else:
+        s.q("insert into ul.scenario_setting (tenant_id, scenario_id, rate_scenario_id, tx_from) values (ul.t(), %s, %s, %s)", (sc, which, tx))
+    s.commit()
+
+
+name_set(rs)
+e3 = Engine(s)
+b['named_set_gives_the_one_set_result'] = e3.consolidate(sc, p, node(e3, 'TOTAL'))['tb'] == tb_one_set
+b['sql_reads_the_named_set'] = s.one("select ul.closing_rate(%s, %s, %s, %s)", (e.app, jpy, p, sc)) == Decimal('0.0067')
+name_set(alt)
+e4 = Engine(s)
+b['other_set_gives_another_result'] = e4.consolidate(sc, p, node(e4, 'TOTAL'))['tb'] != tb_one_set
+b['sql_reads_the_other_set'] = s.one("select ul.closing_rate(%s, %s, %s, %s)", (e.app, jpy, p, sc)) == Decimal('0.0134')
+name_set(rs)
+e = Engine(s)
+R['rate_sets'] = b
+
+# ---------------------------------------------------------------------------------------- 101 silence made loud
+c = {}
+con = e.consolidate(sc, p, node(e, 'TOTAL'))
+c['no_breaks_on_good_data'] = con['breaks'] == []
+c['rate_fallbacks_reported'] = isinstance(con['rate_fallbacks'], list)
+calc = Calc(e, sc)
+v = calc.ev(('/', ('num', (1, 1)), ('num', (0, 1))), 1, (None,) * 12, p)
+c['division_by_zero_recorded'] = v is None and len(calc.findings) == 1 and calc.findings[0]['kind'] == 'division_by_zero'
+c['cycle_in_python_raises'] = raised(lambda: e.ancestors({'parent': {1: 2, 2: 1}}, 1), 'cycle')['refused']
+c['sql_fail_numeric_raises'] = sql_refused(s, "select ul.fail_numeric('stop here')", None, 'stop here')['refused']
+c['unsupported_aggregation_refused'] = raised(lambda: L.apply({'members': {'Account': [{'code': 'Avg_Thing', 'class': 'statistical', 'agg': 'avg'}]}}, 'test'), 'not supported yet')['refused']
+s.rollback()
+c['conflicting_redeclaration_refused'] = raised(lambda: L.apply({'members': {'Account': [{'code': 'Revenue', 'class': 'revenue', 'agg': 'none'}]}}, 'test'), 'already declared')['refused']
+s.rollback()
+c['same_redeclaration_accepted'] = not raised(lambda: L.apply({'members': {'Account': [{'code': 'Revenue', 'class': 'revenue'}]}}, 'test'), 'already declared')['refused']
+s.rollback()
+c['need_rate_refuses_a_missing_rate'] = sql_refused(s, "select ul.need_rate(null, 1)", None, 'no rate')['refused']
+R['loud'] = c
+
+# ---------------------------------------------------------------------------------------- 98 one split rule
+d = {}
+
+
+def sql_spread(total, weights, keys):
+    return [a for i, a in s.q("select position_no, amount from ul.spread(%s, %s::numeric[], %s::text[]) order by position_no", (total, weights, keys))]
+
+
+def py_spread(total, weights, keys):
+    return split_exact([F(total) * F(w) / sum(F(x) for x in weights) for w in weights], keys)
+
+
+cases = [(100, [1, 1, 1], ['x', 'y', 'z']), (100, [1, 1, 1], ['z', 'y', 'x']), (-1001, [1, 1, 1], ['a', 'b', 'c']),
+         (-5, [1, 1], ['a', 'b']), (7, [2, 1, 1], ['k1', 'k2', 'k3']), (1, [1, 1, 1, 1], ['d', 'c', 'b', 'a'])]
+d['python_equals_sql'] = [dict(total=t, weights=w, keys=k, py=py_spread(t, w, k), sql=sql_spread(t, w, k)) for t, w, k in cases]
+d['all_equal'] = all(x['py'] == x['sql'] for x in d['python_equals_sql'])
+d['cent_follows_the_key_not_the_order'] = (dict(zip(['x', 'y', 'z'], py_spread(100, [1, 1, 1], ['x', 'y', 'z'])))
+                                            == dict(zip(['z', 'y', 'x'], py_spread(100, [1, 1, 1], ['z', 'y', 'x']))))
+d['negative_by_absolute_value'] = split_exact([F(-1001, 3)] * 3, ['a', 'b', 'c']) == [-334, -334, -333]
+s.rollback()
+R['split'] = d
+
+# ---------------------------------------------------------------------------------------- 102 tenant per transaction
+t = {}
+with connect('app') as cx:
+    cx.execute("select set_config('ul.tenant', %s, true)", (s.tenant,))
+    t['set_in_a_transaction'] = cx.execute("select count(*) from ul.period").fetchone()[0] > 0
+    cx.commit()
+    try:
+        cx.execute("select count(*) from ul.period").fetchone()
+        t['next_transaction_has_no_tenant'] = False
+    except psycopg.Error as x:            # refused: unset, or left empty by the last transaction (not a uuid)
+        t['next_transaction_has_no_tenant'] = dict(message=str(x).split('\n')[0], ok=True)
+        cx.rollback()
+s.commit()
+t['session_connection_holds_no_tenant'] = s.conn.execute("select coalesce(current_setting('ul.tenant', true), '')").fetchone()[0] == ''
+s.conn.rollback()
+t['session_sets_it_per_transaction'] = s.one("select current_setting('ul.tenant')") == s.tenant
+s.commit()
+with s.read_snapshot() as rr:
+    t['snapshot_is_repeatable_read'] = rr and s.one("select current_setting('transaction_isolation')") == 'repeatable read'
+t['after_the_read_writes_are_read_committed'] = s.one("select current_setting('transaction_isolation')") == 'read committed'
+s.commit()
+s.begin(actor, 'load', 'a write before a read')
+with s.read_snapshot() as rr:
+    t['snapshot_stays_in_a_writing_transaction'] = rr is False
+s.rollback()
+settings = s.one("""select string_agg(array_to_string(setconfig, ','), ';') from pg_db_role_setting rs join pg_roles r on r.oid = rs.setrole
+                    join pg_database d on d.oid = rs.setdatabase where r.rolname = 'app' and d.datname = current_database()""") or ''
+t['app_timeouts'] = all(x in settings for x in ('idle_in_transaction_session_timeout=15min', 'lock_timeout=60s', 'statement_timeout=30min'))
+s.commit()
+R['tenant_per_transaction'] = t
+
+# ---------------------------------------------------------------------------------------- 103, 104, 105 schema
+k = {}
+with psycopg.connect(user=os.environ.get('PGUSER', 'postgres'), autocommit=True, **PG) as su:
+    years = [y for y, in su.execute("select distinct fiscal_year from ul.period order by 1").fetchall()]
+    have = {r for r, in su.execute("select relname from pg_class where relnamespace = 'ul'::regnamespace and relname like 'claim\\_%%\\_____' escape '\\'").fetchall()}
+    k['every_year_has_partitions'] = dict(years=years, ok=all(f'claim_{c}_{y}' in have for y in years for c in ('actual', 'plan', 'forecast', 'whatif')))
+    k['default_partitions_empty'] = sum(su.execute(f"select count(*) from ul.claim_{c}_default").fetchone()[0]
+                                        for c in ('actual', 'plan', 'forecast', 'whatif')) == 0
+    k['claim_id_index'] = su.execute("select 1 from pg_indexes where schemaname = 'ul' and indexname = 'claim_by_id'").fetchone() is not None
+    su.execute("set enable_seqscan = off")
+    plan = '\n'.join(r for r, in su.execute("explain select * from ul.claim where tenant_id = %s and claim_id = 1", (s.tenant,)).fetchall())
+    k['lookup_uses_an_index'] = 'Index' in plan and 'Seq Scan' not in plan
+    k['round_half_even'] = [su.execute("select ul.round_half_even(%s, 0)", (x,)).fetchone()[0] for x in ('-2.5', '-3.5', '2.5', '0.125')] == [-2, -4, 2, 0]
+# 105: an agent's commit, then a row written with no commit open: refused by its own commit's actor
+agent = s.one("insert into ul.principal (tenant_id, principal_id, kind, display_name) values (ul.t(), gen_random_uuid(), 'agent', 'Agent P0') returning principal_id")
+s.commit()
+atx = s.begin(agent, 'proposal', 'an agent commit')
+s.commit()
+k['agent_row_without_open_commit_refused'] = sql_refused(
+    s, """insert into ul.rate (tenant_id, rate_scenario_id, from_unit_id, to_unit_id, period_id, rate_type, value, tx_from)
+          values (ul.t(), %s, %s, %s, %s, 'closing', 1, %s)""", (rs, bhd, usd, e.pid['FY2026 P01'], atx), 'AI agent cannot change')['refused']
+k['pack_cannot_move_a_link_type_meaning'] = raised(lambda: L.apply({'link_type_updates': [{'code': 'cc_entity', 'semantic': 'mapping'}]}, 'test'),
+                                                   'cannot be changed by a pack')['refused']
+s.rollback()
+R['schema'] = k
+
+R['seconds'] = round(time.time() - T0, 1)
+sys.exit(finish(R, os.path.join(os.environ.get('UL_ROOT', os.path.dirname(HERE)), 'results', 't20_phase0.json')))
