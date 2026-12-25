@@ -1,4 +1,4 @@
-"""Decisions 124 to 127 and 129: the rule language widened in place (phase G0.1 to G0.4 of the grid, design mode and formula plan,
+"""Decisions 124 to 127, 129 and 130: the rule language widened in place (phase G0.1 to G0.4 of the grid, design mode and formula plan,
 Pentatope's "Start G0", 2026-12-24 23:59).
 
   124  logic and maths: if then else, and, or, not, comparisons, is missing, ifmissing, divide, abs, sign, floor,
@@ -9,6 +9,7 @@ Pentatope's "Start G0", 2026-12-24 23:59).
        or over it to the parent a hierarchy names; a balance is never added over periods
   127  allocate(total, driver, over Dim) with the one rounding rule; pmt, ipmt, ppmt, fv, pv, npv, irr
   129  a change recalculates only the steps that read it, and the result equals a full calculation (recalc_checks)
+  130  a linear rule is worked a column at a time, with exactly the cells of the cell-by-cell path (set_based_checks)
 
 Nine rules over two entities (USD and EUR), their four cost centres each and 24 months, written as a planner would,
 compiled by the platform, activated in the database and calculated on read. Every expected cell is worked out here
@@ -242,6 +243,7 @@ def language():
     R['trace_reads_back'] = tr.get('how') == 'rule' and 'if' in tr.get('expression', '') and tr.get('definition') == 'g_adj'
     R['figures'] = dict(seconds=secs, months=len(months), inputs=sum(len(v) for v in I.values()),
                         expected_cells=sum(len(v) for v in X.values()), findings=len(c.findings))
+    R['set_based'] = set_based_checks(e)
     R['recalc'] = recalc_checks(e, c, I, cur, scale, ents, ccs, months)
     return R
 
@@ -304,6 +306,24 @@ def recalc_checks(e, c, I, cur, scale, ents, ccs, months):
     R['remove_then_restore'] = gone and snapshot(c)[0] == snap[0]
     R['refuses_a_calculated_account'] = refused_value(lambda: c.recalc({('Opex', 'G_Adj', kid(en0, 'CC_OpsUS_00'), pid(months[2])): Fr(1)}))
     R['figures'] = dict(full_seconds=round(t_full, 3), recalc_seconds=round(t_inc, 3), rerun=out['rerun'], kept=out['kept'])
+    return R
+
+
+def set_based_checks(e):
+    """Decision 130: the rules the set-based path works give exactly the cells the cell-by-cell path gives."""
+    R = {}
+    Calc.SET_BASED = False
+    try:
+        slow = Calc(e, 'Plan')
+    finally:
+        Calc.SET_BASED = True
+    fast = Calc(e, 'Plan')
+    a, b = snapshot(fast), snapshot(slow)
+    R['columns_used'] = sorted(fast.set_based)
+    R['some_rules_worked_by_column'] = len(fast.set_based) >= 3
+    R['same_cells_both_ways'] = a[0] == b[0]
+    R['same_sources_and_findings'] = a[1] == b[1] and a[2] == b[2]
+    R['cells'] = len(a[0])
     return R
 
 

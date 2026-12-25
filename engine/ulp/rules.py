@@ -53,6 +53,7 @@ import re, json, hashlib
 from collections import defaultdict
 from fractions import Fraction as F
 from decimal import Decimal
+from math import gcd
 
 import psycopg
 from .engine import rnd, split_exact
@@ -900,6 +901,22 @@ def _check_contract(u, cat, src):
 
 
 # ------------------------------------------------------------------------------------------- calculation on read
+def _linear(x):
+    """Decision 130: true for an expression the set-based path works (see Calc._rule_columns)."""
+    t = x[0]
+    if t == 'num':
+        return True
+    if t == 'ref':
+        return not x[2] and not x[4] and not (len(x) > 5 and x[5])
+    if t == 'neg':
+        return _linear(x[1])
+    if t == '/':
+        return _linear(x[1]) and x[2][0] == 'num' and x[2][1][0] != 0
+    if t in ('+', '-', '*'):
+        return _linear(x[1]) and _linear(x[2])
+    return False
+
+
 class Calc:
     """Every model of the application calculated on read, as at a commit, optionally with a workspace on top.
     Stored claims are the only inputs; rules and contracts run in dependency order; each calculated cell is rounded
@@ -1097,6 +1114,7 @@ class Calc:
         return [groups[c] if c.startswith('loop:') else by[c] for c in order]
 
     def _run(self):
+        self.set_based = []                   # decision 130: the rules worked a column at a time
         self.steps = self._order()
         self.step_findings = []
         for d in self.steps:
@@ -1801,6 +1819,9 @@ class Calc:
         drive = self._drive(x, m)             # pid -> keys
         self._target = (m, tgt)               # Decision 127: allocate splits in the target account's minor units
         self._alloc = {}
+        if self.SET_BASED and _linear(x) and self._rule_columns(d, m, tgt, x, drive):
+            self.set_based.append(d['code'])
+            return
         out = self.cells[(m, tgt)]
         for pid in sorted(drive, key=self.pidx.get):          # in time order: a rule may read its own earlier months
             if self.closed(pid):
@@ -1819,6 +1840,117 @@ class Calc:
                 out[pid][k] = self.value_of(self.amount_of(v, unit), unit)    # rounded once, where it is made
                 self.unitof[(m, tgt, k)] = unit
                 self.src[(m, tgt, k, pid)] = ('rule', [d['code'], d['version']])
+
+    # ---- decision 130: a linear rule is worked a column at a time
+    SET_BASED = True
+    INT_LIMIT = 1 << 62
+
+    def _rule_columns(self, d, m, tgt, x, drive):
+        """A rule of sums, differences, products, negation, numbers and division by a number, over references with no
+        qualifier but a period shift, is worked one period at a time over every cell it drives at once: each column is
+        exact integers over one shared denominator, missing kept as a mask (added: skipped; multiplied: missing), and the
+        result rounded half-even to each cell's unit with integer arithmetic. Any column that could pass 2**62 sends the
+        whole rule back to the cell-by-cell path, which gives the same cells. Returns False to fall back."""
+        import numpy as np
+        L = self.INT_LIMIT
+        unit_of = {}
+        plan = []
+        for pid in sorted(drive, key=self.pidx.get):
+            if self.closed(pid):
+                continue
+            keys = [k for k in drive[pid] if not self.overrides.get((m, tgt, k, pid))]
+            plan.append((pid, keys))
+            for k in keys:
+                if k not in unit_of:
+                    unit_of[k] = self._unit_for(tgt, k)
+        out = self.cells[(m, tgt)]
+        staged = []
+
+        def col(node, pid, keys, n):
+            t = node[0]
+            if t == 'num':
+                a, b = node[1]
+                if abs(a) >= L or b >= L:
+                    raise OverflowError
+                return np.full(n, a, dtype=np.int64), b, np.ones(n, bool), abs(a)
+            if t == 'ref':
+                ps = self._ref_periods(node[3], False, None, pid)
+                cells = self.cells.get((m, node[1]), {}).get(ps[0], {}) if ps else {}
+                vals = [cells.get(k) for k in keys]
+                den = 1
+                for v in vals:
+                    if v is not None and v.denominator != 1:
+                        den = den * v.denominator // gcd(den, v.denominator)
+                if den >= L:
+                    raise OverflowError
+                nums = [0 if v is None else v.numerator * (den // v.denominator) for v in vals]
+                bound = max((abs(v) for v in nums), default=0)
+                if bound >= L:
+                    raise OverflowError
+                return np.array(nums, dtype=np.int64), den, np.array([v is not None for v in vals], bool), bound
+            if t == 'neg':
+                a, da, ma, ba = col(node[1], pid, keys, n)
+                return -a, da, ma, ba
+            if t == '/':
+                a, da, ma, ba = col(node[1], pid, keys, n)
+                p, q = node[2][1]
+                if p < 0:
+                    a, p = -a, -p
+                if ba * q >= L or da * p >= L:
+                    raise OverflowError
+                return a * q, da * p, ma, ba * q
+            a, da, ma, ba = col(node[1], pid, keys, n)
+            b, db, mb, bb = col(node[2], pid, keys, n)
+            if t == '*':
+                if ba * bb >= L or da * db >= L:
+                    raise OverflowError
+                return a * b, da * db, ma & mb, ba * bb
+            lcm = da * db // gcd(da, db)
+            fa, fb = lcm // da, lcm // db
+            if lcm >= L or ba * fa + bb * fb >= L:
+                raise OverflowError
+            return (a * fa + b * fb) if t == '+' else (a * fa - b * fb), lcm, ma | mb, ba * fa + bb * fb
+
+        try:
+            for pid, keys in plan:
+                if keys:
+                    num, den, mask, bound = col(x, pid, keys, len(keys))
+                    groups = defaultdict(list)
+                    for i, k in enumerate(keys):
+                        groups[unit_of[k]].append(i)
+                    for unit, idx in groups.items():
+                        code_, kind, scale = self.cat.unit[unit]
+                        mult = 100 * 10 ** scale if kind == 'ratio' else 10 ** scale
+                        if bound * mult >= L:
+                            raise OverflowError
+                        ix = np.array(idx)
+                        tt = num[ix] * mult
+                        q, r = np.divmod(tt, den)
+                        up = (2 * r > den) | ((2 * r == den) & (q % 2 != 0))
+                        amt = q + up
+                        mk = mask[ix]
+                        for j, i in enumerate(idx):
+                            if mk[j]:
+                                staged.append((pid, keys[i], int(amt[j]), unit))
+                    # a rule may read its own earlier months: this period's cells are written before the next is worked
+                    for pid_, k, a_, unit in staged:
+                        out[pid_][k] = self.value_of(a_, unit)
+                        self.unitof[(m, tgt, k)] = unit
+                        self.src[(m, tgt, k, pid_)] = ('rule', [d['code'], d['version']])
+                    staged = []
+                for k in drive[pid]:
+                    ov = self.overrides.get((m, tgt, k, pid))
+                    if ov:
+                        out[pid][k] = ov[0]
+                        self.unitof[(m, tgt, k)] = ov[1]
+                        self.src[(m, tgt, k, pid)] = ('override', [ov[2]])
+        except OverflowError:
+            for pid in list(out):           # nothing half done: clear what this rule wrote and work it cell by cell
+                for k in [k for k in out[pid] if (self.src.get((m, tgt, k, pid)) or ('',))[0] in ('rule', 'override')]:
+                    del out[pid][k]
+                    del self.src[(m, tgt, k, pid)]
+            return False
+        return True
 
     # ---- one contract
     def links_at(self, pid):
