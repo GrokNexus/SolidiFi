@@ -1097,16 +1097,90 @@ class Calc:
         return [groups[c] if c.startswith('loop:') else by[c] for c in order]
 
     def _run(self):
-        for d in self._order():
-            if isinstance(d, list):
-                self.order += [x['code'] for x in d]
-                self._solve(d)
-            elif d['kind'] == 'rule':
-                self.order.append(d['code'])
-                self._rule(d)
+        self.steps = self._order()
+        self.step_findings = []
+        for d in self.steps:
+            self.order += [x['code'] for x in d] if isinstance(d, list) else [d['code']]
+            self.step_findings.append(self._step(d))
+
+    def _step(self, d):
+        """Run one step (a rule, a contract or a declared loop) and return the findings it met."""
+        n0 = len(self.findings)
+        if isinstance(d, list):
+            self._solve(d)
+        elif d['kind'] == 'rule':
+            self._rule(d)
+        else:
+            self._contract(d)
+        return self.findings[n0:]
+
+    # ---- decision 129: a change recalculates only what reads it
+    DERIVED = ('rule', 'override', 'contract')
+
+    @staticmethod
+    def _step_io(d):
+        ds = d if isinstance(d, list) else [d]
+        reads, writes = set(), set()
+        for x in ds:
+            c = x['compiled']
+            reads |= {(r['model'], r['account']) for r in c['reads']}
+            writes |= {(t['model'], t['account']) for t in ([c['target']] if x['kind'] == 'rule' else c['target'])}
+        return reads, writes
+
+    def recalc(self, changes):
+        """Apply changes to input cells and recalculate in place only the steps downstream of them, in the run's order.
+        changes: {(model, account, key, period_id): value (a Fraction in the account's unit) or None to remove}; only
+        input accounts can change. A step is rerun when it reads an account a change or an earlier rerun step wrote, and
+        so is every other step writing an account a rerun step writes (a received account can have several contracts).
+        Each rerun step starts from its targets' state before the run (claims and actuals kept, everything a rule,
+        override or contract made cleared), so the result is the full calculation's, cell for cell; the steps no change
+        reaches are not run. Returns the steps rerun and kept."""
+        roles = self.cat.roles
+        dirty = set()
+        for (m, a, k, pid), v in changes.items():
+            if roles.get(m, {}).get(a) != 'input':
+                raise ValueError(f'{a} in {m} is not an input account; only inputs change')
+            if self.closed(pid):
+                raise ValueError(f'{a} in {m}: period {pid} is closed, its actuals stand')
+            cell = self.cells[(m, a)][pid]
+            if v is None:
+                cell.pop(k, None)
+                self.src.pop((m, a, k, pid), None)
             else:
-                self.order.append(d['code'])
-                self._contract(d)
+                cell[k] = v
+                self.unitof.setdefault((m, a, k), self._unit_for(a, k))
+                self.src[(m, a, k, pid)] = ('change', [])
+            dirty.add((m, a))
+        io = [self._step_io(d) for d in self.steps]
+        rerun = set()
+        grew = True
+        while grew:
+            grew = False
+            hot = set(dirty)
+            for i, (r, w) in enumerate(io):
+                if i in rerun or r & hot:
+                    if i not in rerun:
+                        rerun.add(i)
+                        grew = True
+                    hot |= w
+            for i, (r, w) in enumerate(io):
+                if i not in rerun and any(w & io[j][1] for j in rerun):
+                    rerun.add(i)
+                    grew = True
+            dirty = hot
+        for i in sorted(rerun):
+            for ma in io[i][1]:
+                for pid, keys in self.cells.get(ma, {}).items():
+                    for k in [k for k in keys if (self.src.get((ma[0], ma[1], k, pid)) or ('',))[0] in self.DERIVED]:
+                        del keys[k]
+                        del self.src[(ma[0], ma[1], k, pid)]
+        for i in sorted(rerun):
+            self.findings = []
+            self.step_findings[i] = self._step(self.steps[i])
+        self.findings = [f for fs in self.step_findings for f in fs]
+        code = lambda d: [x['code'] for x in d] if isinstance(d, list) else [d['code']]
+        return dict(rerun=[c for i in sorted(rerun) for c in code(self.steps[i])],
+                    kept=[c for i in range(len(self.steps)) if i not in rerun for c in code(self.steps[i])])
 
     # ---- decision 119: a declared loop, solved to the cent
     MAX_LOOP = 200
@@ -2089,14 +2163,21 @@ def goal_seek(e, scenario, target, driver, goal, tx=None, workspace=None, lo=Non
     dunit = base.unitof.get((driver['model'], driver['account'], dk)) or base._unit_for(driver['account'], dk)
     ents = {dk[0], base.cell_key(target['cell'])[0]}
     runs = [0]
+    before = (base.value(driver['model'], driver['account'], driver['cell'], driver['period']),
+              base.value(target['model'], target['account'], target['cell'], target['period']))
+    # decision 129: an input driver is changed in place and only what reads it is recalculated
+    incremental = base.cat.roles.get(driver['model'], {}).get(driver['account']) == 'input' and not base.closed(dpid)
 
     def f(amount):
         runs[0] += 1
+        if incremental:
+            base.recalc({(driver['model'], driver['account'], dk, dpid): base.value_of(amount, dunit)})
+            return base.value(target['model'], target['account'], target['cell'], target['period']) or 0
         ov = {(driver['model'], driver['account'], dk, dpid): base.value_of(amount, dunit)}
         c = Calc(e, scenario, tx=tx, workspace=workspace, entities=ents, overlay=ov)
         return c.value(target['model'], target['account'], target['cell'], target['period']) or 0
 
-    x0 = base.value(driver['model'], driver['account'], driver['cell'], driver['period']) or 0
+    x0 = before[0] or 0
     y0 = f(x0)
     x1 = x0 * 2 if x0 else 10 ** base.cat.unit[dunit][2]
     y1 = f(x1)
@@ -2114,8 +2195,7 @@ def goal_seek(e, scenario, target, driver, goal, tx=None, workspace=None, lo=Non
                 if abs(goal - y) < best[0]:
                     best = (abs(goal - y), nb, y)
             return dict(found=True, driver_amount=best[1], reaches=best[2], residual=goal - best[2], runs=runs[0],
-                        driver_before=base.value(driver['model'], driver['account'], driver['cell'], driver['period']),
-                        target_before=base.value(target['model'], target['account'], target['cell'], target['period']), unit=dunit)
+                        driver_before=before[0], target_before=before[1], unit=dunit, incremental=incremental)
         x0, y0, x1, y1 = x1, y1, xi, yi
     return dict(found=False, reason='did not converge', runs=runs[0])
 

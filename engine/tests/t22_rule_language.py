@@ -1,4 +1,4 @@
-"""Decisions 124 to 127: the rule language widened in place (phase G0.1 to G0.4 of the grid, design mode and formula plan,
+"""Decisions 124 to 127 and 129: the rule language widened in place (phase G0.1 to G0.4 of the grid, design mode and formula plan,
 Pentatope's "Start G0", 2026-12-24 23:59).
 
   124  logic and maths: if then else, and, or, not, comparisons, is missing, ifmissing, divide, abs, sign, floor,
@@ -8,6 +8,7 @@ Pentatope's "Start G0", 2026-12-24 23:59).
   126  lookups and aggregation: Dim = via link_type (a member-typed attribute is a link here, so attr() is refused); sum, avg, wavg, count, min, max over a dimension,
        or over it to the parent a hierarchy names; a balance is never added over periods
   127  allocate(total, driver, over Dim) with the one rounding rule; pmt, ipmt, ppmt, fv, pv, npv, irr
+  129  a change recalculates only the steps that read it, and the result equals a full calculation (recalc_checks)
 
 Nine rules over two entities (USD and EUR), their four cost centres each and 24 months, written as a planner would,
 compiled by the platform, activated in the database and calculated on read. Every expected cell is worked out here
@@ -241,7 +242,77 @@ def language():
     R['trace_reads_back'] = tr.get('how') == 'rule' and 'if' in tr.get('expression', '') and tr.get('definition') == 'g_adj'
     R['figures'] = dict(seconds=secs, months=len(months), inputs=sum(len(v) for v in I.values()),
                         expected_cells=sum(len(v) for v in X.values()), findings=len(c.findings))
+    R['recalc'] = recalc_checks(e, c, I, cur, scale, ents, ccs, months)
     return R
+
+
+def snapshot(c):
+    return {(m, a, k, pid): v for (m, a), ps in c.cells.items() for pid, ks in ps.items() for k, v in ks.items()}, \
+           {k: v for k, v in c.src.items()}, sorted(map(repr, c.findings))
+
+
+def recalc_checks(e, c, I, cur, scale, ents, ccs, months):
+    """Decision 129: a change recalculates only the rules downstream of it, and the result is the full calculation's."""
+    R = {}
+    kid = lambda en, cc: c.cell_key({'Entity': en, 'CostCentre': cc} if cc else {'Entity': en})
+    pid = lambda per: e.pid[per]
+    base = snapshot(c)
+    rnd_ = random.Random(129)
+    # which rules each input reaches
+    reach = {}
+    for acc, cc in (('G_Rate', 'CC_OpsUS_01'), ('G_Drv', 'CC_OpsUS_01'), ('G_Flag', 'CC_OpsUS_01'), ('G_Spend', 'CC_OpsUS_01')):
+        k = kid('OpsUS', cc)
+        old = c.cells[('Opex', acc)][pid(months[5])].get(k)
+        out = c.recalc({('Opex', acc, k, pid(months[5])): (old or 0) + Fr(1, 100)})
+        reach[acc] = out['rerun']
+        c.recalc({('Opex', acc, k, pid(months[5])): old})
+    R['reach'] = reach
+    R['rate_reruns_only_pmt'] = reach['G_Rate'] == ['g_pmt']
+    R['driver_reruns_only_alloc'] = reach['G_Drv'] == ['g_alloc']
+    R['flag_reruns_only_adj'] = reach['G_Flag'] == ['g_adj']
+    R['spend_reruns_its_seven'] = sorted(reach['G_Spend']) == sorted(['g_adj', 'g_ttm', 'g_ma', 'g_yoy', 'g_group', 'g_sharegrp', 'g_buddy', 'g_pmt'])
+    after = snapshot(c)        # values and findings come back; a changed cell's source now says it was changed
+    R['round_trip_restores_every_cell'] = after[0] == base[0] and after[2] == base[2]
+    # forty changes at once against a full calculation with the same changes
+    ch = {}
+    for _ in range(40):
+        en = rnd_.choice(ents); cc = rnd_.choice(ccs[en]); per = rnd_.choice(months[1:])
+        acc = rnd_.choice(['G_Spend', 'G_Drv', 'G_Base2', 'G_Flag'])
+        unit = 'EA' if acc == 'G_Drv' else 'PCT' if acc == 'G_Flag' else cur[en]
+        amt = rnd_.choice([0, 10000]) if acc == 'G_Flag' else rnd_.randint(1, 9) * 10 ** scale['EA'] if acc == 'G_Drv' else rnd_.randint(100, 9000) * 100
+        v = Fr(amt, 100 * 10 ** scale['PCT']) if unit == 'PCT' else Fr(amt, 10 ** scale[unit])
+        ch[('Opex', acc, kid(en, cc), pid(per))] = v
+    en0 = ents[0]
+    ch[('Opex', 'G_Pool', kid(en0, None), pid(months[3]))] = Fr(123_456_78, 100)
+    t0 = time.time()
+    out = c.recalc(ch)
+    t_inc = time.time() - t0
+    t0 = time.time()
+    full = Calc(e, 'Plan', overlay=ch)
+    t_full = time.time() - t0
+    a, b = snapshot(c), snapshot(full)
+    vals_a, vals_b = a[0], b[0]
+    diff = [k for k in set(vals_a) | set(vals_b) if vals_a.get(k) != vals_b.get(k)]
+    R['forty_changes_equal_a_full_run'] = diff == [] and a[2] == b[2]
+    R['forty_changes_example'] = [str(x) for x in diff[:3]]
+    # removing a cell, then putting it back, leaves the run as it was
+    snap = snapshot(c)
+    k0, v0 = next(((m, acc, k, p), v) for (m, acc, k, p), v in vals_a.items() if acc == 'G_Spend' and v)
+    c.recalc({k0: None})
+    gone = k0 not in snapshot(c)[0]
+    c.recalc({k0: v0})
+    R['remove_then_restore'] = gone and snapshot(c)[0] == snap[0]
+    R['refuses_a_calculated_account'] = refused_value(lambda: c.recalc({('Opex', 'G_Adj', kid(en0, 'CC_OpsUS_00'), pid(months[2])): Fr(1)}))
+    R['figures'] = dict(full_seconds=round(t_full, 3), recalc_seconds=round(t_inc, 3), rerun=out['rerun'], kept=out['kept'])
+    return R
+
+
+def refused_value(fn):
+    try:
+        fn()
+        return False
+    except ValueError:
+        return True
 
 
 if __name__ == '__main__':
