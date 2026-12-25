@@ -21,6 +21,24 @@ references with qualifiers: Benefit_Rate[CostCentre = none, Position = none], Re
 Revenue[period = ytd], Headcount[Entity = E_US]. A reference reads the same cell as the one being calculated except
 for what its qualifiers change. Missing is not zero: a missing value added is skipped, multiplied gives missing.
 
+Logic and maths (decision 124): if c then a else b; and, or, not; = <> < <= > >=; x is missing, x is not missing;
+the literal missing; ifmissing(x, y); divide(a, b) (missing when b is 0, on purpose, so not a finding); abs, sign,
+floor, ceiling, roundup, rounddown (each with optional places), mod, power(x, whole number), sqrt, exp, ln (ratios only).
+A condition is true, false or missing: a comparison with a missing side is missing, and so is an if whose condition is
+missing (and and or follow three-valued logic: false and missing is false, true or missing is true). sqrt, exp and ln
+are worked in decimal at 40 digits and kept as exact fractions of that decimal, so no float ever enters a calculation.
+
+Time (decision 125): period = prior(n), next(n), ytd, qtd, htd, ttm, opening, first, last, year(n), range(a, b);
+cumulate, decumulate, movingsum(x, n), movingavg(x, n), days(), days_in_year(), period_index(), is_actual(). Quarters
+come from the calendar's quarter periods; a read outside the calendar is missing. A balance is never added over periods.
+
+Lookups and totals (decision 126): Dim = via link_type reads the member a link of that type points to (two found:
+missing and a finding). sum, avg, wavg, count, min, max take over Dim, or over Dim to link_type (each member's parent).
+
+Allocation and finance (decision 127): allocate(total, driver, over Dim [to link_type]) splits the total read at the
+parent cell over the members with a driver, by largest remainder in the target's minor units; pmt, ipmt, ppmt, fv, pv,
+npv(rate, x, n), irr(x, n) in exact fractions with the spreadsheet's sign.
+
 Types: money, a quantity in its unit (EA, HR, L, KWH), a ratio (no unit; a PCT account reads 35.5 as 0.355), a price
 (money per unit, from the account's per_unit attribute). + and - need equal types, * and / combine them, and the
 target must have exactly the type of its expression. A rule reads only accounts its own model declares; an account of
@@ -40,10 +58,22 @@ import psycopg
 from .engine import rnd, split_exact
 
 KEYWORDS = {'rule', 'contract', 'model', 'end', 'from', 'to', 'move', 'grain', 'timing', 'via', 'none', 'negate',
-            'same_month', 'lag', 'profile', 'straight_line', 'after', 'period', 'prior', 'ytd', 'loop', 'solved'}
-FUNCS = {'min', 'max', 'round'}
+            'same_month', 'lag', 'profile', 'straight_line', 'after', 'period', 'prior', 'ytd', 'loop', 'solved',
+            'if', 'then', 'else', 'and', 'or', 'not', 'is', 'missing', 'over'}
+# Decision 124: logic and maths. NUM1 take one value (and optional places for the rounding ones); the rest are listed by arity
+FUNCS = {'min', 'max', 'round', 'abs', 'sign', 'floor', 'ceiling', 'roundup', 'rounddown', 'mod', 'power', 'sqrt', 'exp', 'ln',
+         'divide', 'ifmissing',
+         # decision 125: time
+         'cumulate', 'decumulate', 'movingsum', 'movingavg', 'days', 'days_in_year', 'period_index', 'is_actual',
+         # decision 126: aggregation over a dimension (min and max also take over)
+         'sum', 'avg', 'wavg', 'count',
+         # Decision 127: allocation with the one rounding rule, and the planning finance functions
+         'allocate', 'pmt', 'ipmt', 'ppmt', 'fv', 'pv', 'npv', 'irr'}
+AGGS = ('sum', 'avg', 'wavg', 'count', 'min', 'max', 'allocate')
+FIN = {'pmt': (3, 4), 'ipmt': (4, 4), 'ppmt': (4, 4), 'fv': (4, 4), 'pv': (3, 4)}
+BOOL, ANY = 'bool', 'any'              # the type of a condition, and of the literal missing (takes the other side's type)
 _TOK = re.compile(r'(?P<ws>[ \t\r]+)|(?P<nl>\n)|(?P<cm>#[^\n]*)|(?P<str>"[^"\n]*")|(?P<num>\d+(?:\.\d+)?%?)|'
-                  r'(?P<arrow>->)|(?P<id>[A-Za-z_][A-Za-z_0-9]*)|(?P<op>[-+*/()\[\]=,:])|(?P<bad>.)')
+                  r'(?P<arrow>->)|(?P<cmp><>|<=|>=|<|>)|(?P<id>[A-Za-z_][A-Za-z_0-9]*)|(?P<op>[-+*/()\[\]=,:])|(?P<bad>.)')
 
 
 class CompileError(Exception):
@@ -71,6 +101,8 @@ def tokens(src):
 
 # ------------------------------------------------------------------------------------------- types
 def tname(t):
+    if isinstance(t, str):
+        return {BOOL: 'true or false', ANY: 'missing'}[t]
     if not t:
         return 'ratio'
     up = [k if v == 1 else f'{k}^{v}' for k, v in sorted(t.items()) if v > 0]
@@ -144,6 +176,9 @@ class Catalog:
                                  join ul.member m on m.tenant_id = a.tenant_id and m.member_id = a.account_id
                                  where a.tenant_id = ul.t() and mo.application_id = %s and """ + at_tx('a', tx), (app, *at_tx_args(tx))):
             self.roles[mc][ac] = role
+        # decision 126: how each account behaves over time (a balance is never added over periods)
+        self.tbal = {c: tb for c, tb in q("""select m.code, ac.time_balance from ul.account_class ac join ul.member m on m.tenant_id = ac.tenant_id
+                                             and m.member_id = ac.account_id where ac.tenant_id = ul.t() and """ + at_tx('ac', tx), at_tx_args(tx))}
         self.ltypes = {c: (sem, fd, td) for c, sem, fd, td in q(
             "select code, semantic, from_dim_id, to_dim_id from ul.link_type where tenant_id = ul.t() and application_id = %s", (app,))}
         self.dim_code = {d: c for c, (i, d) in self.dims.items()}
@@ -268,6 +303,13 @@ class Parser:
         v = tok[1]
         return (F(Decimal(v[:-1])) / 100 if v.endswith('%') else F(Decimal(v))), tok
 
+    def signed(self):
+        neg = self.peek()[1] == '-'
+        if neg:
+            self.take()
+        v, tok = self.num()
+        return (-v if neg else v), tok
+
     def timing(self, k):
         tok = self.take()
         if tok[1] == 'same_month':
@@ -307,7 +349,54 @@ class Parser:
         self.err(tok, f'unknown timing {tok[1]!r} (same_month, lag n, profile, straight_line n)')
 
     # expressions: ('num', F, tok) ('ref', acc_tok, quals, tok) ('neg', e) (op, a, b, tok) ('fn', name, [args], tok)
+    # Decision 124: if, or, and, not and comparisons sit above arithmetic, lowest first
     def expr(self):
+        if self.peek()[1] == 'if':
+            t = self.take()
+            c = self.expr()
+            self.want('then')
+            a = self.expr()
+            self.want('else')
+            return ('if', c, a, self.expr(), t)
+        return self.disj()
+
+    def disj(self):
+        e = self.conj()
+        while self.peek()[1] == 'or':
+            op = self.take()
+            e = ('or', e, self.conj(), op)
+        return e
+
+    def conj(self):
+        e = self.negation()
+        while self.peek()[1] == 'and':
+            op = self.take()
+            e = ('and', e, self.negation(), op)
+        return e
+
+    def negation(self):
+        if self.peek()[1] == 'not':
+            t = self.take()
+            return ('not', self.negation(), t)
+        return self.compare()
+
+    def compare(self):
+        e = self.arith()
+        tok = self.peek()
+        if tok[1] == 'is':
+            self.take()
+            neg = False
+            if self.peek()[1] == 'not':
+                self.take()
+                neg = True
+            self.want('missing')
+            return ('ismissing', e, neg, tok)
+        if tok[0] == 'cmp' or tok[1] == '=':
+            op = self.take()
+            return ('cmp', op[1], e, self.arith(), op)
+        return e
+
+    def arith(self):
         e = self.term()
         while self.peek()[1] in ('+', '-'):
             op = self.take()
@@ -334,14 +423,31 @@ class Parser:
         if tok[0] == 'num':
             v, _ = self.num()
             return ('num', v, tok)
+        if tok[1] == 'missing':
+            self.take()
+            return ('missing', tok)
         if tok[0] == 'id' and tok[1] in FUNCS:
             self.take()
             self.want('(')
-            args = [self.expr()]
+            if self.peek()[1] == ')':          # days(), is_actual(): about the period being calculated
+                self.take()
+                return ('fn', tok[1], [], tok)
+            args, over = [self.expr()], None
             while self.peek()[1] == ',':
                 self.take()
+                if self.peek()[1] == 'over':     # decision 126: sum(x, over Dim) or sum(x, over Dim to link_type)
+                    ot = self.take()
+                    dim = self.ident('a dimension')
+                    lt = None
+                    if self.peek()[1] == 'to':
+                        self.take()
+                        lt = self.ident('a link type')
+                    over = (dim, lt, ot)
+                    break
                 args.append(self.expr())
             self.want(')')
+            if over:
+                return ('agg', tok[1], args, over, tok)
             return ('fn', tok[1], args, tok)
         acc = self.ident('an account, a number or a bracket')
         quals = []
@@ -352,24 +458,46 @@ class Parser:
                     pt = self.take()
                     self.want('=')
                     w = self.take()
-                    if w[1] == 'prior':
+                    if w[1] in ('prior', 'next'):
                         self.want('(')
                         n, nt = self.num()
                         self.want(')')
                         if n.denominator != 1 or n < 1:
-                            self.err(nt, 'prior takes a whole number of months, 1 or more')
-                        quals.append(('period', ('prior', int(n)), pt))
-                    elif w[1] == 'ytd':
-                        quals.append(('period', ('ytd', 0), pt))
+                            self.err(nt, f'{w[1]} takes a whole number of periods, 1 or more')
+                        quals.append(('period', (w[1], int(n)), pt))
+                    elif w[1] in ('ytd', 'qtd', 'htd', 'ttm', 'opening', 'first', 'last'):
+                        quals.append(('period', (w[1], 0), pt))
+                    elif w[1] == 'year':          # decision 125: the same period n fiscal years away, year(-1) last year
+                        self.want('(')
+                        n, nt = self.signed()
+                        self.want(')')
+                        if n.denominator != 1 or n == 0:
+                            self.err(nt, 'year takes a whole number of years other than 0, such as year(-1)')
+                        quals.append(('period', ('year', int(n)), pt))
+                    elif w[1] == 'range':         # decision 125: periods a to b from this one, summed: range(-2, 0)
+                        self.want('(')
+                        a, at = self.signed()
+                        self.want(',')
+                        b, bt = self.signed()
+                        self.want(')')
+                        if a.denominator != 1 or b.denominator != 1 or a > b:
+                            self.err(at, 'range(a, b) takes two whole numbers with a no larger than b')
+                        quals.append(('period', ('range', (int(a), int(b))), pt))
                     else:
-                        self.err(w, 'period = prior(n) or ytd')
+                        self.err(w, 'period = prior(n), next(n), ytd, qtd, htd, ttm, opening, first, last, year(n) or range(a, b)')
                 else:
                     d = self.ident('a dimension')
                     self.want('=')
                     m = self.take()
-                    if m[0] != 'id':
-                        self.err(m, 'a member code or none')
-                    quals.append(('dim', (d, m), d))
+                    if m[1] == 'via':           # decision 126: the member a link of this type points to
+                        lt = self.ident('a link type')
+                        quals.append(('via', (d, lt), d))
+                    elif m[1] == 'attr':        # a member-typed attribute is a link here (10-link-model-delta), so say so
+                        self.err(m, 'a link type: a member one member points to is a link, read with Dim = via link_type')
+                    elif m[0] != 'id':
+                        self.err(m, 'a member code, none, or via a link type')
+                    else:
+                        quals.append(('dim', (d, m), d))
                 if self.peek()[1] != ',':
                     break
                 self.take()
@@ -419,29 +547,194 @@ def _check_rule(u, cat, src):
         errs.append(_e(u['target'], f'{model} does not declare {tgt} as calculated (it is {roles.get(tgt) or "not in the model"})', 'model_scope'))
     unqualified = [False]
 
+    def bare(e):                              # a number written as is: it takes the type of what it meets (Rent + 100)
+        return e[0] == 'num' or (e[0] == 'neg' and e[1][0] == 'num')
+
+    def unify(what, tok, pairs):
+        """One type for values that must agree (+, -, a comparison, min, max, if branches, ifmissing): a bare number or
+        the literal missing takes the others' type."""
+        fixed = [t for (c, t), x in pairs if not bare(x) and t != ANY]
+        ty = fixed[0] if fixed else ({} if any(bare(x) for _, x in pairs) else ANY)
+        for t in fixed[1:]:
+            if t != ty:
+                errs.append(_e(tok, f'{what} {tname(ty)} and {tname(t)}', 'type'))
+                break
+        return ty
+
+    def number(t, tok, what):
+        if t == BOOL:
+            errs.append(_e(tok, f'{what} needs a number, not true or false', 'type'))
+
+    def places(arg, tok, fn):
+        if arg[0] != 'num' or arg[1].denominator != 1:
+            errs.append(_e(tok, f'{fn} takes a whole number of places', 'type'))
+            return 0
+        return int(arg[1])
+
+    tsum = [0]                                 # inside cumulate or movingsum: the value is added over periods
+
     def walk(e):
         k = e[0]
         if k == 'num':
             return ('num', [e[1].numerator, e[1].denominator]), {}
+        if k == 'agg':                             # decision 126: sum(x, over Dim [to link_type]) and the other aggregators
+            fn, (dim, lt, ot), tok = e[1], e[3], e[4]
+            if fn not in AGGS:
+                errs.append(_e(tok, f'{fn} does not take over; aggregators are {", ".join(AGGS)}', 'type'))
+                return ('num', [0, 1]), {}
+            args = [walk(a) for a in e[2]]
+            if len(args) != (2 if fn in ('wavg', 'allocate') else 1):
+                errs.append(_e(tok, f'{fn} takes ' + ('a total, a driver and over' if fn == 'allocate' else 'a value, a weight and over'
+                                                     if fn == 'wavg' else 'one value and over'), 'type'))
+                return ('num', [0, 1]), {}
+            for c, t in args:
+                number(t, tok, fn)
+            if dim[1] not in cat.dims:
+                errs.append(_e(dim, f'{dim[1]} is not a booked dimension', 'dimension'))
+                return ('num', [0, 1]), {}
+            idx, did = cat.dims[dim[1]]
+            ltc = None
+            if lt:
+                if lt[1] not in cat.ltypes:
+                    errs.append(_e(lt, f'no link type {lt[1]}', 'link_type'))
+                else:
+                    sem, fd, td = cat.ltypes[lt[1]]
+                    if fd != did or td != did:
+                        errs.append(_e(lt, f'{lt[1]} must link {dim[1]} to {dim[1]} (a hierarchy or a rollup) to aggregate over it', 'link_type'))
+                    ltc = lt[1]
+            ty = {} if fn == 'count' else args[0][1]
+            if fn == 'allocate' and lt is not None and ltc is None:
+                return ('num', [0, 1]), ty
+            return ('agg', fn, [c for c, _ in args], idx, ltc), ty
+        if k == 'missing':
+            return ('missing',), ANY
         if k == 'neg':
             c, t = walk(e[1])
+            number(t, e[2], 'a minus sign')
             return ('neg', c), t
+        if k == 'if':
+            (c, tc), (a, ta), (b, tb) = walk(e[1]), walk(e[2]), walk(e[3])
+            if tc != BOOL:
+                errs.append(_e(e[4], f'if needs a condition (true or false), not {tname(tc)}', 'type'))
+            return ('if', c, a, b), unify('the two branches of if are', e[4], [((a, ta), e[2]), ((b, tb), e[3])])
+        if k in ('and', 'or'):
+            (a, ta), (b, tb) = walk(e[1]), walk(e[2])
+            if ta != BOOL or tb != BOOL:
+                errs.append(_e(e[3], f'{k} joins two conditions (true or false)', 'type'))
+            return (k, a, b), BOOL
+        if k == 'not':
+            c, t = walk(e[1])
+            if t != BOOL:
+                errs.append(_e(e[2], 'not needs a condition (true or false)', 'type'))
+            return ('not', c), BOOL
+        if k == 'ismissing':
+            c, t = walk(e[1])
+            return ('ismissing', c, e[2]), BOOL
+        if k == 'cmp':
+            (a, ta), (b, tb) = walk(e[2]), walk(e[3])
+            ty = unify(f'cannot compare', e[4], [((a, ta), e[2]), ((b, tb), e[3])])
+            if ty == BOOL and e[1] not in ('=', '<>'):
+                errs.append(_e(e[4], 'true or false values compare only with = and <>', 'type'))
+            return ('cmp', e[1], a, b), BOOL
         if k == 'fn':
+            fn, tok = e[1], e[3]
+            adds = fn in ('cumulate', 'movingsum')
+            tsum[0] += adds
             args = [walk(a) for a in e[2]]
-            if e[1] in ('min', 'max'):          # a bare number takes the type of what it is compared with: max(x, 0)
-                ty = next((t for (c, t), a in zip(args, e[2]) if a[0] != 'num'), {})
-                args = [(c, ty if a[0] == 'num' else t) for (c, t), a in zip(args, e[2])]
-            if e[1] == 'round':
-                if len(args) != 2 or args[1][0][0] != 'num' or args[1][1]:
-                    errs.append(_e(e[3], 'round(x, places) takes a value and a whole number of places', 'type'))
+            tsum[0] -= adds
+            n = len(args)
+            if fn in ('min', 'max'):
+                if n < 2:
+                    errs.append(_e(tok, f'{fn} takes two or more values', 'type'))
+                ty = unify(f'{fn} of', tok, list(zip(args, e[2])))
+                for (c, t) in args:
+                    number(t, tok, fn)
+                return (fn, [c for c, _ in args]), ty
+            if fn == 'round':
+                if n != 2 or args[1][0][0] != 'num' or args[1][1]:
+                    errs.append(_e(tok, 'round(x, places) takes a value and a whole number of places', 'type'))
                     return ('num', [0, 1]), {}
+                number(args[0][1], tok, fn)
                 return ('round', args[0][0], args[1][0][1][0]), args[0][1]
-            if len(args) < 2:
-                errs.append(_e(e[3], f'{e[1]} takes two or more values', 'type'))
-            for c, t in args[1:]:
-                if t != args[0][1]:
-                    errs.append(_e(e[3], f'{e[1]} of {tname(args[0][1])} and {tname(t)}', 'type'))
-            return (e[1], [c for c, _ in args]), args[0][1]
+            if fn in ('days', 'days_in_year', 'period_index', 'is_actual'):
+                if n:
+                    errs.append(_e(tok, f'{fn}() takes no value: it is about the period being calculated', 'type'))
+                return ('call', fn, [], None), (BOOL if fn == 'is_actual' else {})
+            if fn in AGGS and fn not in ('min', 'max'):
+                errs.append(_e(tok, f'{fn} needs over: {fn}(x, over Dimension)', 'type'))
+                return ('num', [0, 1]), {}
+            if fn in FIN:                              # Decision 127: rate per period, whole number of periods, amounts
+                lo, hi = FIN[fn]
+                if not lo <= n <= hi:
+                    errs.append(_e(tok, f'{fn} takes {lo}' + (f' or {hi}' if hi != lo else '') + ' values', 'type'))
+                    return ('num', [0, 1]), {}
+                for c, t in args:
+                    number(t, tok, fn)
+                nint = 2 if fn in ('ipmt', 'ppmt') else 1          # rate, (per,) nper are plain numbers
+                for (c, t), a in list(zip(args, e[2]))[:nint + 1]:
+                    if not bare(a) and t not in ({}, ANY):
+                        errs.append(_e(tok, f'{fn}: the rate and the numbers of periods are plain numbers, not {tname(t)}', 'type'))
+                amts = list(zip(args, e[2]))[nint + 1:]
+                return ('call', fn, [c for c, _ in args], None), unify(f'{fn} of', tok, amts)
+            if fn in ('npv', 'irr'):                     # Decision 127: npv(rate, x, n), irr(x, n) over this period and the next n - 1
+                want = 3 if fn == 'npv' else 2
+                if n != want:
+                    errs.append(_e(tok, 'npv(rate, value, periods)' if fn == 'npv' else 'irr(value, periods)', 'type'))
+                    return ('num', [0, 1]), {}
+                w = places(e[2][-1], tok, f'{fn} (its number of periods)')
+                if w < 1:
+                    errs.append(_e(tok, f'{fn} needs 1 period or more', 'type'))
+                for c, t in args[:-1]:
+                    number(t, tok, fn)
+                if fn == 'npv' and not bare(e[2][0]) and args[0][1] not in ({}, ANY):
+                    errs.append(_e(tok, 'npv: the rate is a plain number', 'type'))
+                return ('call', fn, [c for c, _ in args[:-1]], w), (args[1][1] if fn == 'npv' else {})
+            if fn in ('cumulate', 'decumulate', 'movingsum', 'movingavg'):
+                want_n = fn in ('movingsum', 'movingavg')
+                if n != (2 if want_n else 1):
+                    errs.append(_e(tok, f'{fn} takes ' + ('a value and a whole number of periods' if want_n else 'one value'), 'type'))
+                    return ('num', [0, 1]), {}
+                number(args[0][1], tok, fn)
+                w = places(e[2][1], tok, f'{fn} (its number of periods)') if want_n else None
+                if want_n and w < 1:
+                    errs.append(_e(tok, f'{fn} needs 1 period or more', 'type'))
+                return ('call', fn, [args[0][0]], w), args[0][1]
+            arity = {'abs': (1, 1), 'sign': (1, 1), 'floor': (1, 2), 'ceiling': (1, 2), 'roundup': (1, 2), 'rounddown': (1, 2),
+                     'mod': (2, 2), 'power': (2, 2), 'sqrt': (1, 1), 'exp': (1, 1), 'ln': (1, 1), 'divide': (2, 2), 'ifmissing': (2, 2)}[fn]
+            if not arity[0] <= n <= arity[1]:
+                errs.append(_e(tok, f'{fn} takes {arity[0]}' + (f' or {arity[1]}' if arity[1] != arity[0] else '') + f' value{"s" if arity[1] > 1 else ""}', 'type'))
+                return ('num', [0, 1]), {}
+            cs = [c for c, _ in args]
+            ts = [t for _, t in args]
+            if fn == 'ifmissing':
+                return ('call', fn, cs, None), unify('ifmissing of', tok, list(zip(args, e[2])))
+            for t in ts:
+                number(t, tok, fn)
+            if fn in ('floor', 'ceiling', 'roundup', 'rounddown'):
+                pl = places(e[2][1], tok, fn) if n == 2 else 0
+                return ('call', fn, cs[:1], pl), ts[0]
+            if fn == 'abs':
+                return ('call', fn, cs, None), ts[0]
+            if fn == 'sign':
+                return ('call', fn, cs, None), {}
+            if fn == 'mod':
+                return ('call', fn, cs, None), unify('mod of', tok, list(zip(args, e[2])))
+            if fn == 'divide':
+                ta = {} if bare(e[2][0]) else ts[0]
+                tb = {} if bare(e[2][1]) else ts[1]
+                return ('call', fn, cs, None), tmul(ta, tb, -1) if ANY not in (ta, tb) and BOOL not in (ta, tb) else ANY
+            if fn == 'power':
+                ex = places(e[2][1], tok, 'power (its exponent)') if not (e[2][1][0] == 'neg' and e[2][1][1][0] == 'num') \
+                    else -places(e[2][1][1], tok, 'power (its exponent)')
+                t0 = {} if bare(e[2][0]) or ts[0] in (ANY, BOOL) else ts[0]
+                ty = {}
+                for _ in range(abs(ex)):
+                    ty = tmul(ty, t0, 1 if ex > 0 else -1)
+                return ('call', fn, cs[:1], ex), ty
+            # sqrt, exp, ln: of a ratio only (a unit cannot be raised to a fraction)
+            if not bare(e[2][0]) and ts[0] not in ({}, ANY):
+                errs.append(_e(tok, f'{fn} takes a ratio (no unit), not {tname(ts[0])}', 'type'))
+            return ('call', fn, cs, None), {}
         if k == 'ref':
             acc = e[1][1]
             if acc not in cat.account:
@@ -453,36 +746,77 @@ def _check_rule(u, cat, src):
                                'model_scope'))
             if cat.atype.get(acc) is None:
                 errs.append(_e(e[1], f'{acc} is not a number', 'type'))
-            q, shift, ytd = {}, 0, False
+            q, shift, ytd, spec = {}, 0, False, None
             for kind, v, tok in e[2]:
                 if kind == 'period':
-                    shift, ytd = (v[1], False) if v[0] == 'prior' else (0, True)
+                    # decision 125: prior, next and opening are shifts; ytd keeps its old form; the rest carry a spec
+                    if v[0] in ('prior', 'opening'):
+                        shift = v[1] or 1
+                    elif v[0] == 'next':
+                        shift = -v[1]
+                        if acc == tgt:
+                            errs.append(_e(tok, f'a rule cannot read its own later periods ({acc}[period = next({v[1]})])', 'time'))
+                    elif v[0] == 'ytd':
+                        ytd = True
+                    elif v[0] == 'range':
+                        spec = dict(p='range', a=v[1][0], b=v[1][1])
+                        if acc == tgt and v[1][1] >= 0:
+                            errs.append(_e(tok, f'a rule reading its own {acc} over a range must end before this period (b below 0)', 'time'))
+                    elif v[0] == 'year':
+                        spec = dict(p='year', n=v[1])
+                        if acc == tgt and v[1] > 0:
+                            errs.append(_e(tok, f'a rule cannot read its own later years', 'time'))
+                    else:
+                        spec = dict(p=v[0])
+                        if acc == tgt and v[0] == 'last':
+                            errs.append(_e(tok, f'a rule cannot read its own last period of the year', 'time'))
                     continue
                 d, m = v
                 if d[1] not in cat.dims:
                     errs.append(_e(d, f'{d[1]} is not a booked dimension', 'dimension'))
                     continue
                 idx, did = cat.dims[d[1]]
+                if kind == 'via':                     # decision 126: Grade = via grade_of reads the Grade a Position links to
+                    lt = m[1]
+                    if lt not in cat.ltypes:
+                        errs.append(_e(m, f'no link type {lt}', 'link_type'))
+                        continue
+                    sem, fd, td = cat.ltypes[lt]
+                    if td != did:
+                        errs.append(_e(m, f'{lt} points into {cat.dim_code.get(td, "?")}, not {d[1]}', 'link_type'))
+                        continue
+                    if fd not in cat.dim_code:
+                        errs.append(_e(m, f'{lt} starts from a dimension a cell does not carry', 'link_type'))
+                        continue
+                    q[str(idx)] = dict(via=lt, frm=cat.dims[cat.dim_code[fd]][0])
+                    continue
                 if m[1] == 'none':
                     q[str(idx)] = None
                 elif m[1] not in cat.members[did]:
                     errs.append(_e(m, f'no member {m[1]} in {d[1]}', 'member'))
                 else:
                     q[str(idx)] = cat.members[did][m[1]]
+            sums_time = ytd or (spec and spec['p'] in ('range', 'ttm', 'qtd', 'htd')) or tsum[0]
+            if sums_time and cat.tbal.get(acc) in ('first', 'last', 'average', 'average_days'):
+                errs.append(_e(e[1], f'{acc} is a balance ({cat.tbal[acc]} over time): adding it over periods counts it more than once; '
+                                     'read period = last, opening or one period instead', 'time_balance'))
             if not q:
                 unqualified[0] = True
-            reads.append(dict(account=acc, model=model, shift=shift, ytd=ytd))
-            return ('ref', acc, q, shift, ytd), dict(cat.atype.get(acc) or {})
-        a, ta = walk(e[1])
-        b, tb = walk(e[2])
+            reads.append(dict(account=acc, model=model, shift=shift, ytd=ytd or bool(spec)))
+            return (('ref', acc, q, shift, ytd) + ((spec,) if spec else ())), dict(cat.atype.get(acc) or {})
+        (a, ta), (b, tb) = walk(e[1]), walk(e[2])
+        number(ta, e[3], k)
+        number(tb, e[3], k)
         if k in '+-':
-            if e[1][0] == 'num':                 # a bare number added takes the other side's type: Rent + 100
+            if bare(e[1]) or ta == ANY:          # a bare number added takes the other side's type: Rent + 100
                 ta = tb
-            if e[2][0] == 'num':
+            if bare(e[2]) or tb == ANY:
                 tb = ta
             if ta != tb:
                 errs.append(_e(e[3], f'cannot {"add" if k == "+" else "subtract"} {tname(tb)} {"to" if k == "+" else "from"} {tname(ta)}', 'type'))
             return (k, a, b), ta
+        ta = {} if bare(e[1]) or ta in (ANY, BOOL) else ta
+        tb = {} if bare(e[2]) or tb in (ANY, BOOL) else tb
         return (k, a, b), tmul(ta, tb, 1 if k == '*' else -1)
 
     code, typ = walk(u['expr'])
@@ -796,7 +1130,12 @@ class Calc:
         tgt = {d['code']: d['compiled']['target']['account'] for d in group}
         writer = {tgt[d['code']]: d['code'] for d in others}
         # within the month: a read of an earlier month (prior, ytd) is already final, so it orders nothing
-        dep = {d['code']: {writer[r[1]] for r in self._refs(d['compiled']['expr']) if not r[3] and not r[4]
+        def same_month(r):                    # decision 125: a spec reading only earlier periods orders nothing either
+            if r[3] > 0 or r[4]:
+                return False
+            sp = r[5] if len(r) > 5 else None
+            return not (sp and ((sp['p'] == 'range' and sp['b'] < 0) or (sp['p'] == 'year' and sp['n'] < 0)))
+        dep = {d['code']: {writer[r[1]] for r in self._refs(d['compiled']['expr']) if same_month(r)
                            and r[1] in writer and writer[r[1]] != d['code']} for d in others}
         seq, done = [], set()
         while len(done) < len(dep):
@@ -835,6 +1174,8 @@ class Calc:
                 units = {d['code']: self._unit_for(tgt[d['code']], k) for d in group}
 
                 def run(d):
+                    self._alloc = {}              # Decision 127: a split inside a loop is worked again each round
+                    self._target = (m, tgt[d['code']])
                     o = ov[d['code']]
                     if o:
                         self.cells[(m, tgt[d['code']])][pid][k] = o[0]
@@ -864,43 +1205,214 @@ class Calc:
                                      f'after {self.MAX_LOOP} rounds')
 
     def _drive(self, x, m):
-        """The cells a rule calculates: wherever an unqualified account it reads has a value, in the months it reaches."""
+        """The cells a rule calculates: wherever an unqualified account it reads has a value, in the periods that read it
+        (decision 125: a period qualifier or a time function around the reference decides which periods those are) and
+        at the cell an aggregation around it lands in (decision 126: over a dimension drops it, to a link type names the
+        parent)."""
         drive = defaultdict(set)
-        for ref in self._refs(x):
+        for ref, pchain, kchain in self._refs_ctx(x, (), ()):
             if ref[2]:
                 continue
-            for pid, keys in self.cells.get((m, ref[1]), {}).items():
-                i = self.pidx[pid] + ref[3]
-                if ref[4]:
-                    fy = self.pfy[pid]
-                    targets = [p for p in self.plist[self.pidx[pid]:] if self.pfy[p] == fy]
-                elif i < len(self.plist):
-                    targets = [self.plist[i]]
-                else:
-                    targets = []
-                for p2 in targets:
-                    drive[p2] |= set(keys)
+            cells = self.cells.get((m, ref[1]), {})
+            if not cells:
+                continue
+            spec = ref[5] if len(ref) > 5 else None
+            for p in self.plist:
+                ps = [p]
+                for f in pchain:
+                    ps = {q for pp in ps for q in f(pp)}
+                for pp in ps:
+                    for q in self._ref_periods(ref[3], ref[4], spec, pp):
+                        if q not in cells:
+                            continue
+                        keys = set(cells[q])
+                        for g in reversed(kchain):
+                            keys = {t for kk in keys for t in g(kk, p)}
+                        drive[p] |= keys
         return drive
+
+    def _refs_ctx(self, x, pchain, kchain):
+        """Each reference with the period transforms of the time functions around it (outermost first) and the key
+        transforms of the aggregations around it."""
+        if x[0] == 'ref':
+            yield x, pchain, kchain
+            return
+        if x[0] == 'call' and x[1] in self.TIME_FNS:
+            pchain = pchain + (self._time_window(x[1], x[3]),)
+        if x[0] == 'agg' and x[1] == 'allocate':
+            # the parts land where the driver is, so only the driver drives, at its own cells; the total is read at
+            # the parent cell and drives nothing
+            yield from self._refs_ctx(x[2][1], pchain, kchain)
+            return
+        if x[0] == 'agg':
+            kchain = kchain + (self._agg_key(x[3], x[4]),)
+        for y in x[1:]:
+            if isinstance(y, (list, tuple)) and y and isinstance(y[0], str):
+                yield from self._refs_ctx(y, pchain, kchain)
+            elif isinstance(y, (list, tuple)):
+                for z in y:
+                    if isinstance(z, (list, tuple)) and z and isinstance(z[0], str):
+                        yield from self._refs_ctx(z, pchain, kchain)
+
+    def _agg_key(self, idx, lt):
+        def g(kk, p):
+            if kk[idx] is None:
+                return []
+            if lt is None:
+                return [tuple(None if j == idx else kk[j] for j in range(len(kk)))]
+            return [tuple(t if j == idx else kk[j] for j in range(len(kk))) for t, _ in self.links_at(p)[lt].get(kk[idx], [])]
+        return g
+
+    # ---- decision 126: lookups through links, aggregation over a dimension
+    def _key_for(self, ref_q, k, pid, m):
+        """The cell a qualified reference reads: members set, dropped (none), or looked up through a link
+        from the cell being calculated. None when a lookup finds nothing (the read is then missing)."""
+        nk = list(k)
+        for i in range(len(k)):
+            qi = ref_q.get(str(i), k)
+            if qi is k:
+                continue
+            if isinstance(qi, dict):
+                src = k[qi['frm']]
+                if src is None:
+                    return None
+                tos = self.links_at(pid)[qi['via']].get(src, [])
+                if len(tos) != 1:
+                    if tos:
+                        self.findings.append(dict(kind='ambiguous_lookup', link_type=qi['via'], member=src, model=m, period=pid))
+                    return None
+                nk[i] = tos[0][0]
+            else:
+                nk[i] = qi
+        return tuple(nk)
+
+    def _agg(self, x, m, k, pid, trace):
+        fn, args, idx, lt = x[1], x[2], x[3], x[4]
+        members = set()
+        for r in self._refs(args[0]):
+            if str(idx) in r[2]:
+                continue
+            cells = self.cells.get((m, r[1]), {})
+            spec = r[5] if len(r) > 5 else None
+            for q in self._ref_periods(r[3], r[4], spec, pid):
+                for kk in cells.get(q, {}):
+                    if kk[idx] is not None and all(kk[j] == k[j] for j in range(len(k)) if j != idx and str(j) not in r[2]):
+                        members.add(kk[idx])
+        if lt is not None:
+            if k[idx] is None:
+                return None
+            members = {c for c in members if any(t == k[idx] for t, _ in self.links_at(pid)[lt].get(c, []))}
+        vals = []
+        for c in sorted(members, key=lambda v: (self.e.code.get(v, ''), v) if hasattr(self.e, 'code') else v):
+            kc = tuple(c if j == idx else k[j] for j in range(len(k)))
+            v = self.ev(args[0], m, kc, pid, trace)
+            w = self.ev(args[1], m, kc, pid, trace) if fn == 'wavg' else None
+            if v is not None and (fn != 'wavg' or w is not None):
+                vals.append((v, w))
+        if not vals:
+            return None
+        xs = [v for v, _ in vals]
+        if fn == 'sum':
+            return sum(xs)
+        if fn == 'avg':
+            return sum(xs) / len(xs)
+        if fn == 'count':
+            return F(len(xs))
+        if fn == 'min':
+            return min(xs)
+        if fn == 'max':
+            return max(xs)
+        sw = sum(w for _, w in vals)
+        return None if sw == 0 else sum(v * w for v, w in vals) / sw
+
+    # ---- decision 125: the calendar as the rules see it
+    TIME_FNS = ('cumulate', 'decumulate', 'movingsum', 'movingavg', 'npv', 'irr')
+
+    def _cal(self):
+        if getattr(self, 'fyp', None) is not None:
+            return
+        self.fyp = defaultdict(list)                      # fiscal year -> its periods in order
+        self.pdays = {}
+        for p in self.e.periods:
+            self.fyp[p[2]].append(p[0])
+            self.pdays[p[0]] = (p[5] - p[4]).days + 1
+        self.ppos = {pid: i for fy, ps in self.fyp.items() for i, pid in enumerate(ps)}
+        # quarters by date (a 13-period calendar has none: qtd and htd are then missing, with a finding)
+        qs = self.s.q("select fiscal_year, starts, ends from ul.period where tenant_id = ul.t() and grain = 'quarter' order by starts")
+        qn = defaultdict(int)
+        self.pq = {}
+        for fy, st, en in qs:
+            for p in self.e.periods:
+                if p[2] == fy and st <= p[4] <= en:
+                    self.pq[p[0]] = qn[fy]
+            qn[fy] += 1
+
+    def _time_window(self, fn, n):
+        def f(p):
+            i = self.pidx[p]
+            if fn == 'cumulate':
+                return self.plist[:i + 1]
+            if fn == 'decumulate':
+                return self.plist[max(i - 1, 0):i + 1]
+            if fn in ('npv', 'irr'):                    # this period and the next n - 1
+                return self.plist[i:i + n]
+            return self.plist[max(i - n + 1, 0):i + 1]
+        return f
+
+    def _ref_periods(self, shift, ytd, spec, pid):
+        """The periods one reference reads for the cell at period pid. Empty when a period it needs is outside the
+        calendar (so a trailing twelve months at the calendar's start is missing, not a part-year sum)."""
+        i = self.pidx[pid] - shift
+        if i < 0 or i >= len(self.plist):
+            return []
+        p2 = self.plist[i]
+        if ytd:
+            fy = self.pfy[p2]
+            return [p for p in self.plist[:i + 1] if self.pfy[p] == fy]
+        if not spec:
+            return [p2]
+        self._cal()
+        k, fy = spec['p'], self.pfy[p2]
+        if k == 'range':
+            lo, hi = i + spec['a'], i + spec['b']
+            return [] if lo < 0 or hi >= len(self.plist) else self.plist[lo:hi + 1]
+        if k == 'ttm':
+            n = len(self.fyp[fy])
+            return [] if i - n + 1 < 0 else self.plist[i - n + 1:i + 1]
+        if k in ('qtd', 'htd'):
+            if p2 not in self.pq:
+                self.findings.append(dict(kind='no_quarters', spec=k, period=p2))
+                return []
+            same = (lambda p: self.pq.get(p) == self.pq[p2]) if k == 'qtd' else (lambda p: self.pq.get(p, -9) // 2 == self.pq[p2] // 2)
+            return [p for p in self.fyp[fy] if same(p) and self.pidx[p] <= i]
+        if k == 'first':
+            return [self.fyp[fy][0]]
+        if k == 'last':
+            return [self.fyp[fy][-1]]
+        if k == 'year':
+            ps = self.fyp.get(fy + spec['n'])
+            pos = self.ppos[p2]
+            return [ps[pos]] if ps and pos < len(ps) else []
+        raise ValueError(f'unknown period qualifier {k}')
 
     # ---- one rule over every cell it drives
     def get(self, m, a, k, pid, ref=None):
         q, shift, ytd = (ref[2], ref[3], ref[4]) if ref else ({}, 0, False)
+        spec = ref[5] if ref and len(ref) > 5 else None
         if q:
-            k = tuple((q[str(i)] if str(i) in q else k[i]) for i in range(len(k)))
-        i = self.pidx[pid] - shift
-        if i < 0:
-            return None, k, []
-        pid2 = self.plist[i]
+            k2 = self._key_for(q, k, pid, m)
+            if k2 is None:
+                return None, k, []
+            k = k2
+        ps = self._ref_periods(shift, ytd, spec, pid)
         c = self.cells.get((m, a))
-        if not c:
+        if not c or not ps:
             return None, k, []
-        if ytd:
-            fy = self.pfy[pid2]
-            ps = [p for p in self.plist[:i + 1] if self.pfy[p] == fy]
+        if ytd or (spec and spec['p'] in ('range', 'ttm', 'qtd', 'htd')):     # several periods: their sum, missing if none
             vals = [(p, c[p][k]) for p in ps if k in c.get(p, {})]
             return (sum(v for _, v in vals) if vals else None), k, [p for p, _ in vals]
-        v = c.get(pid2, {}).get(k)
-        return v, k, [pid2]
+        v = c.get(ps[0], {}).get(k)
+        return v, k, ps[:1]
 
     def ev(self, x, m, k, pid, trace=None):
         t = x[0]
@@ -921,6 +1433,40 @@ class Calc:
             vs = [self.ev(a, m, k, pid, trace) for a in x[1]]
             vs = [v for v in vs if v is not None]
             return (min if t == 'min' else max)(vs) if vs else None
+        # Decision 124: logic (three-valued: true, false, missing) and the maths functions
+        if t == 'missing':
+            return None
+        if t == 'if':
+            c = self.ev(x[1], m, k, pid, trace)
+            if c is None:
+                return None
+            return self.ev(x[2] if c else x[3], m, k, pid, trace)
+        if t == 'not':
+            c = self.ev(x[1], m, k, pid, trace)
+            return None if c is None else not c
+        if t == 'and':
+            a = self.ev(x[1], m, k, pid, trace)
+            if a is False:
+                return False
+            b = self.ev(x[2], m, k, pid, trace)
+            return False if b is False else (None if a is None or b is None else True)
+        if t == 'or':
+            a = self.ev(x[1], m, k, pid, trace)
+            if a is True:
+                return True
+            b = self.ev(x[2], m, k, pid, trace)
+            return True if b is True else (None if a is None or b is None else False)
+        if t == 'ismissing':
+            return (self.ev(x[1], m, k, pid, trace) is None) != bool(x[2])
+        if t == 'cmp':
+            a, b = self.ev(x[2], m, k, pid, trace), self.ev(x[3], m, k, pid, trace)
+            if a is None or b is None:
+                return None
+            return {'=': a == b, '<>': a != b, '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b}[x[1]]
+        if t == 'call':
+            return self._call(x, m, k, pid, trace)
+        if t == 'agg':
+            return self._allocate(x, m, k, pid, trace) if x[1] == 'allocate' else self._agg(x, m, k, pid, trace)
         a, b = self.ev(x[1], m, k, pid, trace), self.ev(x[2], m, k, pid, trace)
         if t in '+-':
             if a is None and b is None:
@@ -936,35 +1482,251 @@ class Calc:
             return None
         return a / b
 
+    def _call(self, x, m, k, pid, trace):
+        """Decision 124: the maths functions. Every result is an exact fraction; sqrt, exp and ln are worked in decimal at
+        40 digits and kept as the exact fraction of that decimal, so the same inputs always give the same cell."""
+        fn, args, extra = x[1], x[2], x[3]
+        if fn in ('days', 'days_in_year', 'period_index', 'is_actual'):      # decision 125: about the period itself
+            self._cal()
+            if fn == 'is_actual':
+                return self.closed(pid)
+            if fn == 'days':
+                return F(self.pdays[pid])
+            if fn == 'days_in_year':
+                return F(sum(self.pdays[p] for p in self.fyp[self.pfy[pid]]))
+            return F(self.ppos[pid] + 1)
+        if fn in ('npv', 'irr'):
+            i = self.pidx[pid]
+            if i + extra > len(self.plist):
+                return None                       # the window runs past the calendar
+            ps = self.plist[i:i + extra]
+            flows = [self.ev(args[-1], m, k, p, trace) for p in ps]
+            if all(v is None for v in flows):
+                return None
+            flows = [v or 0 for v in flows]       # a period with no flow contributes nothing
+            if fn == 'npv':
+                r = self.ev(args[0], m, k, pid, trace)
+                if r is None or r == -1:
+                    return None
+                return sum(v / (1 + r) ** (j + 1) for j, v in enumerate(flows))
+            return self._irr(flows, m, k, pid)
+        if fn in FIN:
+            return self._fin(fn, [self.ev(a, m, k, pid, trace) for a in args], m, k, pid)
+        if fn in self.TIME_FNS:
+            i = self.pidx[pid]
+            if fn == 'decumulate':
+                a = self.ev(args[0], m, k, pid, trace)
+                b = self.ev(args[0], m, k, self.plist[i - 1], trace) if i > 0 else None
+                return None if a is None and b is None else (a or 0) - (b or 0)
+            if fn in ('movingsum', 'movingavg') and i - extra + 1 < 0:
+                return None                       # the window starts before the calendar: missing, not a part sum
+            ps = self._time_window(fn, extra)(pid)
+            vs = [v for v in (self.ev(args[0], m, k, p, trace) for p in ps) if v is not None]
+            if not vs:
+                return None
+            return sum(vs) / len(vs) if fn == 'movingavg' else sum(vs)
+        if fn == 'ifmissing':
+            v = self.ev(args[0], m, k, pid, trace)
+            return v if v is not None else self.ev(args[1], m, k, pid, trace)
+        vs = [self.ev(a, m, k, pid, trace) for a in args]
+        if any(v is None for v in vs):
+            return None
+        v = vs[0]
+        if fn == 'abs':
+            return abs(v)
+        if fn == 'sign':
+            return F((v > 0) - (v < 0))
+        if fn in ('floor', 'ceiling', 'roundup', 'rounddown'):
+            q = v * 10 ** extra
+            n, d = q.numerator, q.denominator
+            lo = n // d                       # floor
+            if fn == 'floor' or q == lo:
+                r = lo
+            elif fn == 'ceiling':
+                r = lo + 1
+            elif fn == 'roundup':             # away from zero
+                r = lo + 1 if q > 0 else lo
+            else:                             # rounddown: towards zero
+                r = lo if q > 0 else lo + 1
+            return F(r, 10 ** extra)
+        if fn == 'divide':
+            return None if vs[1] == 0 else v / vs[1]
+        if fn == 'mod':
+            if vs[1] == 0:
+                self.findings.append(dict(kind='division_by_zero', model=m, cell=k, period=pid))
+                return None
+            return v % vs[1]                  # the sign of the divisor, as in a spreadsheet
+        if fn == 'power':
+            if v == 0 and extra < 0:
+                self.findings.append(dict(kind='division_by_zero', model=m, cell=k, period=pid))
+                return None
+            return v ** extra
+        from decimal import localcontext
+        with localcontext() as ctx:
+            ctx.prec = 40
+            dv = Decimal(v.numerator) / Decimal(v.denominator)
+            if fn == 'sqrt':
+                if v < 0:
+                    self.findings.append(dict(kind='out_of_domain', function=fn, model=m, cell=k, period=pid))
+                    return None
+                return F(dv.sqrt())
+            if fn == 'ln':
+                if v <= 0:
+                    self.findings.append(dict(kind='out_of_domain', function=fn, model=m, cell=k, period=pid))
+                    return None
+                return F(dv.ln())
+            if fn == 'exp':
+                if v > 700:
+                    self.findings.append(dict(kind='out_of_domain', function=fn, model=m, cell=k, period=pid))
+                    return None
+                return F(dv.exp())
+        raise ValueError(f'unknown function {fn}')
+
+    def _fin(self, fn, v, m, k, pid):
+        """Decision 127: the spreadsheet's annuity functions with its sign convention (money paid out is negative), in
+        exact fractions. The number of periods must come out whole; a payment due at the period's end (type 0)."""
+        if any(x is None for x in v[:3 if fn in ('pmt', 'pv') else 4]):
+            return None
+        r = v[0]
+        def whole(x):
+            return x.denominator == 1 and x >= 0
+        if fn in ('pmt', 'pv'):
+            n, a, fvv = v[1], v[2], (v[3] if len(v) > 3 and v[3] is not None else F(0))
+        elif fn == 'fv':
+            n, a, pvv = v[1], v[2], v[3]
+        else:
+            per, n, pvv = v[1], v[2], v[3]
+            if not whole(per) or not 1 <= per <= n:
+                self.findings.append(dict(kind='out_of_domain', function=fn, model=m, cell=k, period=pid))
+                return None
+        if not whole(n) or n == 0:
+            self.findings.append(dict(kind='out_of_domain', function=fn, model=m, cell=k, period=pid))
+            return None
+        n = int(n)
+        g = (1 + r) ** n
+        def pmt_(r, n, pvv, fvv=F(0)):
+            if r == 0:
+                return -(pvv + fvv) / n
+            gg = (1 + r) ** n
+            return -(r * (pvv * gg + fvv)) / (gg - 1)
+        def fv_(r, n, p, pvv):
+            if r == 0:
+                return -(pvv + p * n)
+            gg = (1 + r) ** n
+            return -(pvv * gg + p * (gg - 1) / r)
+        if fn == 'pmt':
+            return pmt_(r, n, a, fvv)
+        if fn == 'pv':
+            return -(fvv + a * n) if r == 0 else -(fvv + a * (g - 1) / r) / g
+        if fn == 'fv':
+            return fv_(r, n, a, pvv)
+        p = pmt_(r, n, pvv)
+        ip = fv_(r, int(per) - 1, p, pvv) * r
+        return ip if fn == 'ipmt' else p - ip
+
+    def _irr(self, flows, m, k, pid):
+        """Decision 127: the rate at which the flows' present value is zero, by bisection in exact fractions to 1e-12, then
+        kept as that exact fraction. Missing (with a finding) when the flows do not change sign or no root is in -99% to
+        1000% a period."""
+        def npv0(r):
+            return sum(v / (1 + r) ** j for j, v in enumerate(flows))
+        lo, hi = F(-99, 100), F(10)
+        flo, fhi = npv0(lo), npv0(hi)
+        if flo == 0:
+            return lo
+        if fhi == 0:
+            return hi
+        if (flo > 0) == (fhi > 0):
+            self.findings.append(dict(kind='no_irr', model=m, cell=k, period=pid))
+            return None
+        while hi - lo > F(1, 10 ** 12):
+            mid = (lo + hi) / 2
+            mid = F(round(mid * 10 ** 14), 10 ** 14)          # keep the fractions short; the step stays far finer than 1e-12
+            fm = npv0(mid)
+            if fm == 0:
+                return mid
+            if (fm > 0) == (flo > 0):
+                lo, flo = mid, fm
+            else:
+                hi = mid
+        return F(round((lo + hi) / 2 * 10 ** 12), 10 ** 12)
+
+    def _allocate(self, x, m, k, pid, trace):
+        """Decision 127: allocate(total, driver, over Dim [to link_type]). The total is read at the cell with the dimension
+        dropped (or at the parent the link names) and split over the members that have a driver, in the target account's
+        minor units with the one rounding rule, so the parts always add up to the total."""
+        args, idx, lt = x[2], x[3], x[4]
+        c0 = k[idx]
+        if c0 is None:
+            return None
+        if lt is None:
+            kp = tuple(None if j == idx else k[j] for j in range(len(k)))
+        else:
+            ups = self.links_at(pid)[lt].get(c0, [])
+            if len(ups) != 1:
+                return None
+            kp = tuple(ups[0][0] if j == idx else k[j] for j in range(len(k)))
+        key = (id(x), m, kp, pid)
+        if not hasattr(self, '_alloc'):
+            self._alloc = {}
+        if key not in self._alloc:
+            total = self.ev(args[0], m, kp, pid, trace)
+            share = {}
+            if total is not None:
+                members = set()
+                for r in self._refs(args[1]):
+                    if str(idx) in r[2]:
+                        continue
+                    spec = r[5] if len(r) > 5 else None
+                    for q in self._ref_periods(r[3], r[4], spec, pid):
+                        for kk in self.cells.get((m, r[1]), {}).get(q, {}):
+                            if kk[idx] is not None and all(kk[j] == k[j] for j in range(len(k)) if j != idx and str(j) not in r[2]):
+                                members.add(kk[idx])
+                if lt is not None:
+                    members = {c for c in members if any(t == kp[idx] for t, _ in self.links_at(pid)[lt].get(c, []))}
+                code = getattr(self.e, 'code', {})
+                drv = []
+                for c in sorted(members, key=lambda v: (str(code.get(v, '')), v)):
+                    w = self.ev(args[1], m, tuple(c if j == idx else k[j] for j in range(len(k))), pid, trace)
+                    if w is not None and w != 0:
+                        drv.append((c, w))
+                sw = sum(w for _, w in drv)
+                if drv and sw != 0:
+                    tgt = getattr(self, '_target', (m, None))[1]
+                    unit = self._unit_for(tgt, k) if tgt else None
+                    if unit is not None:
+                        ucode, kind, scale = self.cat.unit[unit]
+                        mult = F(100 * 10 ** scale) if kind == 'ratio' else F(10 ** scale)
+                    else:
+                        mult = F(1)
+                    parts = split_exact([total * mult * w / sw for _, w in drv], [str(code.get(c, c)) for c, _ in drv])
+                    share = {c: F(p) / mult for (c, _), p in zip(drv, parts)}
+                else:
+                    self.findings.append(dict(kind='allocation_no_driver', model=m, cell=kp, period=pid))
+            self._alloc[key] = share
+        return self._alloc[key].get(c0)
+
     def _refs(self, x):
+        """Every account reference in a compiled expression, whatever its nodes (they may come back from the database
+        as lists): a node is a sequence whose first item is its kind."""
         if x[0] == 'ref':
             return [x]
-        if x[0] in ('neg', 'round'):
-            return self._refs(x[1])
-        if x[0] in ('min', 'max'):
-            return [r for a in x[1] for r in self._refs(a)]
-        if x[0] == 'num':
-            return []
-        return self._refs(x[1]) + self._refs(x[2])
+        out = []
+        for y in x[1:]:
+            if isinstance(y, (list, tuple)) and y and isinstance(y[0], str):
+                out += self._refs(y)
+            elif isinstance(y, (list, tuple)):
+                for z in y:
+                    if isinstance(z, (list, tuple)) and z and isinstance(z[0], str):
+                        out += self._refs(z)
+        return out
 
     def _rule(self, d):
         c = d['compiled']
         m, tgt, x = c['target']['model'], c['target']['account'], c['expr']
-        drive = defaultdict(set)              # pid -> keys
-        for ref in self._refs(x):
-            if ref[2]:
-                continue
-            for pid, keys in self.cells.get((m, ref[1]), {}).items():
-                i = self.pidx[pid] + ref[3]
-                if ref[4]:
-                    fy = self.pfy[pid]
-                    targets = [p for p in self.plist[self.pidx[pid]:] if self.pfy[p] == fy]
-                elif i < len(self.plist):
-                    targets = [self.plist[i]]
-                else:
-                    targets = []
-                for p2 in targets:
-                    drive[p2] |= set(keys)
+        drive = self._drive(x, m)             # pid -> keys
+        self._target = (m, tgt)               # Decision 127: allocate splits in the target account's minor units
+        self._alloc = {}
         out = self.cells[(m, tgt)]
         for pid in sorted(drive, key=self.pidx.get):          # in time order: a rule may read its own earlier months
             if self.closed(pid):
@@ -1250,11 +2012,14 @@ def expr_text(x, calc=None):
         q = []
         if calc:
             names = {str(i): c for c, (i, d) in calc.cat.dims.items()}
-            q = [f"{names[i]} = {'none' if m is None else calc.e.code[m]}" for i, m in x[2].items()]
+            q = [f"{names[i]} = " + ('none' if m is None else f"via {m['via']}" if isinstance(m, dict) else calc.e.code[m]) for i, m in x[2].items()]
         if x[3]:
-            q.append(f'period = prior({x[3]})')
+            q.append(f'period = prior({x[3]})' if x[3] > 0 else f'period = next({-x[3]})')
         if x[4]:
             q.append('period = ytd')
+        sp = x[5] if len(x) > 5 else None
+        if sp:
+            q.append('period = ' + (f"range({sp['a']}, {sp['b']})" if sp['p'] == 'range' else f"year({sp['n']})" if sp['p'] == 'year' else sp['p']))
         return x[1] + (f"[{', '.join(q)}]" if q else '')
     if t == 'neg':
         return f'-{expr_text(x[1], calc)}'
@@ -1262,6 +2027,26 @@ def expr_text(x, calc=None):
         return f'round({expr_text(x[1], calc)}, {x[2]})'
     if t in ('min', 'max'):
         return f"{t}({', '.join(expr_text(a, calc) for a in x[1])})"
+    if t == 'missing':
+        return 'missing'
+    if t == 'agg':
+        names = {i: c for c, (i, d) in calc.cat.dims.items()} if calc else {}
+        return f"{x[1]}({', '.join(expr_text(a, calc) for a in x[2])}, over {names.get(x[3], x[3])}" + (f' to {x[4]}' if x[4] else '') + ')'
+    if t == 'if':
+        return f'(if {expr_text(x[1], calc)} then {expr_text(x[2], calc)} else {expr_text(x[3], calc)})'
+    if t == 'not':
+        return f'not {expr_text(x[1], calc)}'
+    if t == 'ismissing':
+        return f"{expr_text(x[1], calc)} is {'not ' if x[2] else ''}missing"
+    if t == 'cmp':
+        return f'({expr_text(x[2], calc)} {x[1]} {expr_text(x[3], calc)})'
+    if t == 'call':
+        args = [expr_text(a, calc) for a in x[2]]
+        if x[1] in ('floor', 'ceiling', 'roundup', 'rounddown') and x[3]:
+            args.append(str(x[3]))
+        if x[1] in ('power', 'movingsum', 'movingavg'):
+            args.append(str(x[3]))
+        return f"{x[1]}({', '.join(args)})"
     return f'({expr_text(x[1], calc)} {t} {expr_text(x[2], calc)})'
 
 
