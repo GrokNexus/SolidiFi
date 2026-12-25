@@ -25,6 +25,10 @@ agent; adopting anything needs the owner's yes and an ADR.
 | psycopg 3 | PostgreSQL driver for the engine and tests | v3 |
 | duckdb | in-process consolidated read (decision 85) | v3 |
 | numpy | array work in the engine and the consolidation operator | v3 (declared 2026-12-22) |
+| FastAPI (MIT), Pydantic (MIT), Starlette (BSD-3) | the gateway, api/ (ADR 0008) | 2026-12-25 |
+| uvicorn (BSD-3), httpx (BSD-3) | runs the gateway; FastAPI's test client | 2026-12-25 |
+| React (MIT), Vite (MIT), @vitejs/plugin-react (MIT), TypeScript (Apache-2.0) | the screens, web/app/ (ADR 0008), pinned in package-lock.json | 2026-12-25 |
+| Playwright (Apache-2.0) | browser tests in CI (ADR 0008) | 2026-12-25 |
 
 ## Watchlist
 

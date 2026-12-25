@@ -1,0 +1,25 @@
+{
+  "name": "solidifi-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "gen": "node scripts/gen_client.mjs ../../api/openapi.json src/api.gen.ts",
+    "check": "node scripts/gen_client.mjs ../../api/openapi.json src/api.gen.ts --check && tsc --noEmit",
+    "build": "npm run check && vite build",
+    "dev": "vite",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}

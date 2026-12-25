@@ -1,0 +1,259 @@
+"""Decision 131: the gateway. FastAPI over the ledger API, nothing else (ADR 0008).
+
+Every request runs in one database transaction as the gateway's own login (a member of ledger_gateway): it signs a
+token for the person signed in, naming that transaction (decision 110), calls ledger.assume once (decision 86), then
+one ledger.* function, and commits. It never reads or writes ul.* and never computes a number of record: amounts come
+back from the database as it gave them (integers in minor units, null kept as null). A refusal keeps the database's
+message, its error code and the line or cell it names, so the screen can point at the cell.
+
+Configuration is read from the environment only; no secret is ever in the repo or a log:
+  SOLIDIFI_PG                 libpq connection string without a user (host, port, dbname), default host=/tmp port=5544
+  SOLIDIFI_GATEWAY_LOGIN      the gateway's database login
+  SOLIDIFI_GATEWAY_KEY_ID     the id of its row in ul.gateway_key
+  SOLIDIFI_GATEWAY_SECRET     that key's secret, hex
+  SOLIDIFI_SESSION_SECRET     hex, signs the session cookie
+  SOLIDIFI_DEV_LOGINS         local development only: JSON {"Planner": "<login>", ...}; turns on POST /v1/dev/sign-in
+  SOLIDIFI_WEB_DIST           optional: a built web/app folder served at /
+"""
+import base64, hashlib, hmac, json, logging, os, re, time, uuid
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+import psycopg
+from fastapi import Body, Depends, FastAPI, Query, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+log = logging.getLogger('solidifi.gateway')
+COOKIE = 'solidifi_session'
+SESSION_LIFE = 8 * 3600
+LINE = re.compile(r'\b(?:line|cell) (\d+)\b')
+
+
+@dataclass
+class Settings:
+    pg: str = 'host=/tmp port=5544 dbname=lm'
+    gateway_login: str = ''
+    key_id: str = ''
+    secret: bytes = b''
+    session_secret: bytes = b''
+    dev_logins: dict = field(default_factory=dict)
+    web_dist: Optional[str] = None
+
+    @classmethod
+    def from_env(cls):
+        e = os.environ
+        return cls(pg=e.get('SOLIDIFI_PG', 'host=/tmp port=5544 dbname=lm'), gateway_login=e.get('SOLIDIFI_GATEWAY_LOGIN', ''),
+                   key_id=e.get('SOLIDIFI_GATEWAY_KEY_ID', ''), secret=bytes.fromhex(e.get('SOLIDIFI_GATEWAY_SECRET', '')),
+                   session_secret=bytes.fromhex(e.get('SOLIDIFI_SESSION_SECRET', '')) or os.urandom(32),
+                   dev_logins=json.loads(e.get('SOLIDIFI_DEV_LOGINS', '{}')), web_dist=e.get('SOLIDIFI_WEB_DIST'))
+
+
+class Refusal(Exception):
+    def __init__(self, status, message, code=None, line=None):
+        super().__init__(message)
+        self.status, self.message, self.code, self.line = status, message, code, line
+
+
+class Problem(BaseModel):
+    message: str = Field(description="the database's message, as written")
+    code: Optional[str] = Field(None, description='SQLSTATE or the ledger error code')
+    line: Optional[int] = Field(None, description='the line or cell of the request the message names, counted from 1')
+    request_id: str
+
+
+class SignIn(BaseModel):
+    person: str = Field(description='one of the people the development sign-in offers')
+
+
+class Person(BaseModel):
+    person: Optional[str]
+    people: list[str] = Field(description='who the development sign-in offers; empty when it is off')
+
+
+class GridPage(BaseModel):
+    grid: str
+    columns: list[str]
+    rows: list[dict[str, Any]]
+
+
+class SubmitForm(BaseModel):
+    request_id: uuid.UUID = Field(description='made once per batch by the client; a retry sends the same id and gets the same commit')
+    cells: list[dict[str, Any]] = Field(min_length=1, max_length=5000)
+    read_at: Optional[int] = Field(None, description='the commit the grid was read at (as_of_tx); a cell changed since is refused')
+
+
+class Commit(BaseModel):
+    commit: int
+
+
+class Rows(BaseModel):
+    columns: list[str]
+    rows: list[dict[str, Any]]
+
+
+def _plain(v):
+    """No float ever leaves the gateway: a numeric is an integer when it is one, otherwise its exact text."""
+    from decimal import Decimal
+    if isinstance(v, Decimal):
+        return int(v) if v == v.to_integral_value() else str(v)
+    if isinstance(v, float):
+        raise Refusal(500, 'the database returned a float; amounts are integers in minor units')
+    return v
+
+
+def _cell(text):
+    try:
+        v = json.loads(text)
+    except ValueError:
+        raise Refusal(422, 'cell must be a JSON object of dimension to member code')
+    if not isinstance(v, dict) or not all(isinstance(k, str) and isinstance(x, str) for k, x in v.items()):
+        raise Refusal(422, 'cell must be a JSON object of dimension to member code')
+    return v
+
+
+def create_app(settings: Settings) -> FastAPI:
+    app = FastAPI(title='SolidiFi gateway', version='0.1.0',
+                  description='The only door from the screens into the record. Every call is one ledger.* function '
+                              'run as the person signed in (decisions 86, 110, 131).')
+
+    def sign(payload: bytes, key: bytes) -> str:
+        return hmac.new(key, payload, hashlib.sha256).hexdigest()
+
+    def session_of(request: Request) -> Optional[str]:
+        raw = request.cookies.get(COOKIE)
+        if not raw or '.' not in raw:
+            return None
+        pl, sig = raw.rsplit('.', 1)
+        if not hmac.compare_digest(sign(pl.encode(), settings.session_secret), sig):
+            return None
+        try:
+            d = json.loads(base64.urlsafe_b64decode(pl.encode()))
+        except ValueError:
+            return None
+        return d['login'] if d.get('exp', 0) > time.time() else None
+
+    def who(request: Request) -> str:
+        login = session_of(request)
+        if not login:
+            raise Refusal(401, 'not signed in')
+        return login
+
+    def call(request: Request, login: str, sql: str, args=()):
+        """One transaction: sign a token for this transaction, assume the person, run one ledger call, commit."""
+        rid = request.state.rid
+        try:
+            with psycopg.connect(settings.pg, user=settings.gateway_login, autocommit=False) as c:
+                xid = c.execute('select pg_current_xact_id()::text').fetchone()[0]
+                now = time.time()
+                pl = base64.b64encode(json.dumps(dict(key=settings.key_id, login=login, iat=now, exp=now + 60,
+                                                      nonce=str(uuid.uuid4()), xid=xid)).encode()).decode()
+                c.execute('select ledger.assume(%s)', (pl + '.' + sign(pl.encode(), settings.secret),))
+                cur = c.execute(sql, args)
+                cols = [d.name for d in cur.description] if cur.description else []
+                rows = [dict(zip(cols, map(_plain, r))) for r in cur.fetchall()] if cols else []
+                c.commit()
+                return cols, rows
+        except psycopg.errors.Error as x:
+            d = getattr(x, 'diag', None)
+            msg = (d.message_primary if d and d.message_primary else str(x)).strip()
+            m = LINE.search(msg)
+            code = d.sqlstate if d else None
+            status = 409 if 'conflict' in msg or (code or '').startswith('40') else 403 if code == '42501' else 422
+            log.info(json.dumps(dict(request_id=rid, refused=True, code=code)))
+            raise Refusal(status, msg, code, int(m.group(1)) if m else None)
+
+    @app.middleware('http')
+    async def request_id(request: Request, call_next):
+        rid = request.headers.get('x-request-id') or str(uuid.uuid4())
+        request.state.rid = rid
+        t0 = time.time()
+        resp = await call_next(request)
+        resp.headers['x-request-id'] = rid
+        log.info(json.dumps(dict(request_id=rid, method=request.method, path=request.url.path, status=resp.status_code,
+                                 ms=round((time.time() - t0) * 1000, 1))))
+        return resp
+
+    @app.exception_handler(Refusal)
+    async def refusal(request: Request, x: Refusal):
+        return JSONResponse(status_code=x.status, content=Problem(message=x.message, code=x.code, line=x.line,
+                                                                  request_id=request.state.rid).model_dump())
+
+    R = {401: {'model': Problem}, 403: {'model': Problem}, 409: {'model': Problem}, 422: {'model': Problem}}
+
+    @app.get('/v1/health', tags=['service'])
+    def health() -> dict:
+        return {'ok': True}
+
+    @app.get('/v1/me', tags=['identity'], response_model=Person)
+    def me(request: Request):
+        login = session_of(request)
+        name = next((p for p, l in settings.dev_logins.items() if l == login), None) if login else None
+        return Person(person=name, people=sorted(settings.dev_logins))
+
+    @app.post('/v1/dev/sign-in', tags=['identity'], response_model=Person, responses=R)
+    def dev_sign_in(body: SignIn, response: Response):
+        """Local development only: sign in as one of the pack's people. Off unless SOLIDIFI_DEV_LOGINS is set."""
+        if not settings.dev_logins:
+            raise Refusal(404, 'development sign-in is off')
+        login = settings.dev_logins.get(body.person)
+        if not login:
+            raise Refusal(422, f'no such person: {body.person}')
+        pl = base64.urlsafe_b64encode(json.dumps(dict(login=login, exp=time.time() + SESSION_LIFE)).encode()).decode()
+        response.set_cookie(COOKIE, pl + '.' + sign(pl.encode(), settings.session_secret), httponly=True, samesite='strict')
+        return Person(person=body.person, people=sorted(settings.dev_logins))
+
+    @app.post('/v1/sign-out', tags=['identity'])
+    def sign_out(response: Response) -> dict:
+        response.delete_cookie(COOKIE)
+        return {'ok': True}
+
+    @app.get('/v1/grids/{grid}', tags=['grid'], response_model=GridPage, responses=R)
+    def read_grid(request: Request, grid: str, params: str = Query('{}', description='JSON: grid parameters, cursor'),
+                  sort: str = Query('[]', description='JSON sort list'), page: int = Query(1, ge=1),
+                  page_size: Optional[int] = Query(None, ge=1, le=1000), login: str = Depends(who)):
+        try:
+            p, so = json.loads(params), json.loads(sort)
+        except ValueError:
+            raise Refusal(422, 'params and sort are JSON')
+        cols, rows = call(request, login, 'select * from ledger.pivot(%s, %s, %s, %s, %s)',
+                          (grid, json.dumps(p), json.dumps(so), page, page_size))
+        return GridPage(grid=grid, columns=cols, rows=rows)
+
+    @app.get('/v1/valid-members', tags=['grid'], response_model=Rows, responses=R)
+    def valid_members(request: Request, period: str, dimension: str, cell: str = Query(..., description='JSON object'),
+                      login: str = Depends(who)):
+        cols, rows = call(request, login, 'select * from ledger.valid_members(%s, %s, %s)', (period, json.dumps(_cell(cell)), dimension))
+        return Rows(columns=cols, rows=rows)
+
+    @app.post('/v1/grids/{grid}/submit', tags=['grid'], response_model=Commit, responses=R)
+    def submit(request: Request, grid: str, body: SubmitForm = Body(...), login: str = Depends(who)):
+        _, rows = call(request, login, 'select ledger.submit_form(%s, %s, %s, %s) as commit',
+                       (str(body.request_id), grid, json.dumps(body.cells), body.read_at))
+        return Commit(commit=rows[0]['commit'])
+
+    @app.get('/v1/explain', tags=['grid'], response_model=Rows, responses=R)
+    def explain(request: Request, scenario: str, period: str, cell: str = Query(..., description='JSON object'),
+                cut: Optional[int] = None, limit: int = Query(1000, ge=1, le=1000), login: str = Depends(who)):
+        cols, rows = call(request, login, 'select * from ledger.explain_cell(%s, %s, %s, %s, %s)',
+                          (scenario, period, json.dumps(_cell(cell)), cut, limit))
+        return Rows(columns=cols, rows=rows)
+
+    @app.get('/v1/changes', tags=['feed'], response_model=Rows, responses=R)
+    def changes(request: Request, after: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=1000), login: str = Depends(who)):
+        cols, rows = call(request, login, 'select * from ledger.changes(%s, %s)', (after, limit))
+        return Rows(columns=cols, rows=rows)
+
+    if settings.web_dist and os.path.isdir(settings.web_dist):
+        from fastapi.staticfiles import StaticFiles
+        app.mount('/', StaticFiles(directory=settings.web_dist, html=True), name='web')
+    return app
+
+
+def openapi_text() -> str:
+    """The HTTP contract, written to api/openapi.json; the web client is generated from that file."""
+    return json.dumps(create_app(Settings()).openapi(), indent=1, sort_keys=True) + '\n'
+
+
+if __name__ == '__main__':          # python -m solidifi_api.app > api/openapi.json
+    print(openapi_text(), end='')

@@ -30,7 +30,7 @@ jobs:
         run: python3 scripts/test_hooks.py
 
   engine-tests:
-    name: schema and functional tests (t01 to t19)
+    name: schema and functional tests (t01 to t23)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
@@ -57,7 +57,7 @@ jobs:
       - name: postgres client
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
       - name: dependencies
-        run: make deps
+        run: make deps && make deps-gateway
       - name: import and run_all on a stand-in
         run: sh scripts/test_import.sh
       - name: build and load the schema
@@ -77,4 +77,54 @@ jobs:
             engine/results/
             /tmp/ul-runs/
             db/build/schema-v3.sql
+          if-no-files-found: ignore
+
+  web:
+    name: web app (generated client, types, build, unit checks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: build and check
+        run: make web
+
+  web-browser:
+    name: browser test (Playwright; warning only until its first green run, ADR 0008)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - run: make deps && make deps-gateway && make schema
+      - run: make web
+      - run: cd web/app && npx playwright install --with-deps chromium
+      - run: make web-e2e
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: web/app/test-results/
           if-no-files-found: ignore

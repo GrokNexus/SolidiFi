@@ -1,0 +1,140 @@
+"""Decision 131: the gateway (milestone M1.4). FastAPI over the ledger API only, run as the person signed in.
+
+On a fresh tenant with plan data and an Opex form: a request with no session is refused; the development sign-in
+picks a person; a grid page, the valid members of a cell, a submit, a retry with the same request id (same commit),
+a stale submit (refused, with the cell it names), an explanation and the change feed all go through the gateway's
+own login with a signed identity per transaction. No float leaves the gateway, a forged session is refused, the
+development sign-in is off unless configured, and api/openapi.json is the contract the app serves. Synthetic data."""
+import sys, os, json, uuid, time
+sys.path.insert(0, os.environ.get('UL_ROOT', '.'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.environ.get('UL_ROOT', '.')) or '..', 'api'))
+from tests.common import *
+from tests.t01_dayone import OUT
+from tests.t14_ledger_api import su
+from tests.t18_capability_gaps import plan_data
+from ulp.pack import Loader
+from ulp.db import PG
+from fastapi.testclient import TestClient
+from solidifi_api.app import Settings, create_app, openapi_text
+
+RESULTS = 'results'
+API = os.path.join(os.path.dirname(os.path.abspath(os.environ.get('UL_ROOT', '.'))), 'api')
+
+
+def floats(x):
+    if isinstance(x, float):
+        return 1
+    if isinstance(x, dict):
+        return sum(floats(v) for v in x.values())
+    if isinstance(x, list):
+        return sum(floats(v) for v in x)
+    return 0
+
+
+def seed(name='gateway', web_dist=None):
+    """A tenant with plan data, the Opex form, the gateway's login and key, and the Planner and Approver bound to it.
+    Also used by api/dev_server.py for the browser test. Returns the session, the settings and the cost centres."""
+    s, e, g, same, L = build(name, OUT, clearance='restricted')
+    e = Engine(s)
+    plan_data(s, e)
+    e = Engine(s)
+    P = {n: s.one("select principal_id from ul.principal where tenant_id = ul.t() and display_name = %s", (n,)) for n in ('Admin', 'Planner', 'Approver')}
+    La = Loader(s, actor=P['Admin']); La.app = 1
+    La.apply({'links': [{'type': 'entity_controller', 'from': 'TOTAL', 'to': 'Approver'}, {'type': 'entity_controller', 'from': 'OpsUS', 'to': 'Planner'}],
+              'definitions': [dict(kind='grid', code='opex_form', source='ledger', scenarios=['Plan'], **{'from': 'FY2026 P07', 'to': 'FY2026 P07'},
+                                   rows=['Entity', 'CostCentre', 'Account'], columns='Period', filters={'Entity': ['OpsUS']},
+                                   writable={'model': 'Opex', 'accounts': ['Rent', 'Other_Opex']})]}, 'gateway form')
+    s.commit()
+    s.q("select ul.derive_security(1, %s)", (e.pend[e.pid['FY2026 P06']],)); s.commit()
+    s.q("update ul.principal set clearance = 'restricted' where tenant_id = ul.t() and principal_id = %s", (P['Approver'],)); s.commit()
+    # the gateway's login and key, and two people reached only through it (no database role of their own)
+    a0 = su()
+    tag = str(s.tenant)[:6]
+    gw, secret = f'gw_{tag}', os.urandom(32)
+    a0.execute(f'drop role if exists {gw}'); a0.execute(f'create role {gw} login in role ledger_gateway')
+    a0.execute("insert into ul.gateway_key (key_id, gateway_login, secret) values (%s, %s, %s)", ('k_' + gw, gw, secret))
+    logins = {}
+    for n_ in ('Planner', 'Approver'):
+        ln = f'web_{n_.lower()}_{tag}'
+        a0.execute("insert into ul.login_binding (login_name, tenant_id, principal_id, may_approve) values (%s, %s, %s, %s)", (ln, s.tenant, P[n_], n_ == 'Approver'))
+        logins[n_] = ln
+    pg = f"host={PG['host']} port={PG['port']} dbname={PG['dbname']}"
+    st = Settings(pg=pg, gateway_login=gw, key_id='k_' + gw, secret=secret, session_secret=os.urandom(32), dev_logins=logins)
+    st.web_dist = web_dist
+    ccs = sorted(r[0] for r in s.q("""select m.code from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+                                      where m.tenant_id = ul.t() and d.code = 'CostCentre' and m.code like 'CC_OpsUS_%%'"""))
+    return s, st, ccs
+
+
+def main():
+    R = {}
+    s, st, ccs = seed()
+    pg, gw, secret, logins = st.pg, st.gateway_login, st.secret, st.dev_logins
+    app = create_app(st)
+    pl, ap = TestClient(app), TestClient(app)
+    line = lambda acc, cc, amt: dict(scenario='Plan', period='FY2026 P07', entity='OpsUS', account=acc, dims={'CostCentre': cc}, amount=amt)
+
+    G = R['gateway'] = {}
+    r0 = pl.get('/v1/grids/opex_form')
+    G['no_session_refused'] = r0.status_code == 401 and r0.json()['message'] == 'not signed in' and bool(r0.headers.get('x-request-id'))
+    G['unknown_person_refused'] = pl.post('/v1/dev/sign-in', json={'person': 'Nobody'}).status_code == 422
+    G['planner_signs_in'] = pl.post('/v1/dev/sign-in', json={'person': 'Planner'}).json()['person'] == 'Planner'
+    ap.post('/v1/dev/sign-in', json={'person': 'Approver'})
+    G['me'] = pl.get('/v1/me').json()['person'] == 'Planner'
+    page = pl.get('/v1/grids/opex_form').json()
+    rows = page['rows']
+    read_at = rows[0]['as_of_tx'] if rows else None
+    G['grid_read'] = dict(rows=len(rows), columns=page['columns'], ok=bool(rows) and {'row_key', 'cells', 'as_of_tx', 'cell_states'} <= set(page['columns'])
+                          and all(r['row_key']['Entity'] == 'OpsUS' for r in rows))
+    vm = pl.get('/v1/valid-members', params=dict(period='FY2026 P07', dimension='CostCentre',
+                                                 cell=json.dumps({'Entity': 'OpsUS', 'Account': 'Rent'}))).json()
+    G['valid_members'] = dict(n=len(vm['rows']), ok=len(vm['rows']) > 0)
+    before = {(r['row_key']['CostCentre'], r['row_key']['Account']): r['cells'] for r in rows}.get((ccs[1], 'Rent'), {}).get('FY2026 P07')
+    rq = str(uuid.uuid4())
+    r1 = pl.post('/v1/grids/opex_form/submit', json=dict(request_id=rq, cells=[line('Rent', ccs[1], 321_00)], read_at=read_at))
+    c1 = r1.json().get('commit')
+    G['submit'] = dict(status=r1.status_code, commit=c1, ok=r1.status_code == 200 and isinstance(c1, int) and c1 > (read_at or 0))
+    r2 = pl.post('/v1/grids/opex_form/submit', json=dict(request_id=rq, cells=[line('Rent', ccs[1], 321_00)], read_at=read_at))
+    G['retry_same_commit'] = r2.status_code == 200 and r2.json()['commit'] == c1
+    # someone else changes the second cell; a submit read before that is refused and names the cell
+    r3 = ap.post('/v1/grids/opex_form/submit', json=dict(request_id=str(uuid.uuid4()), cells=[line('Rent', ccs[0], 7_00)]))
+    r4 = pl.post('/v1/grids/opex_form/submit', json=dict(request_id=str(uuid.uuid4()), read_at=c1,
+                                                        cells=[line('Other_Opex', ccs[0], 1_00), line('Rent', ccs[0], 9_00)]))
+    p4 = r4.json()
+    G['stale_refused_names_cell'] = dict(other=r3.status_code, status=r4.status_code, problem=p4,
+                                         ok=r3.status_code == 200 and r4.status_code == 409 and 'conflict' in p4['message'] and p4['line'] == 2)
+    r5 = pl.post('/v1/grids/opex_form/submit', json=dict(request_id=str(uuid.uuid4()), cells=[line('Travel_Expense', ccs[0], 5_00)]))
+    G['not_writable_refused'] = dict(status=r5.status_code, problem=r5.json(), ok=r5.status_code in (403, 409, 422) and bool(r5.json().get('message')))
+    G['bad_request_validated'] = pl.post('/v1/grids/opex_form/submit', json=dict(request_id='not-a-uuid', cells=[])).status_code == 422
+    ex = pl.get('/v1/explain', params=dict(scenario='Plan', period='FY2026 P07',
+                                           cell=json.dumps({'Entity': 'OpsUS', 'CostCentre': ccs[1], 'Account': 'Rent'}))).json()
+    G['explain'] = dict(n=len(ex['rows']), columns=ex['columns'], ok=len(ex['rows']) >= 1)
+    ch = pl.get('/v1/changes', params=dict(after=read_at or 0)).json()
+    G['changes_has_my_commit'] = any(r.get('tx') == c1 for r in ch['rows'])
+    page2 = pl.get('/v1/grids/opex_form').json()
+    cell = {(r['row_key']['CostCentre'], r['row_key']['Account']): r['cells'] for r in page2['rows']}
+    after = cell.get((ccs[1], 'Rent'), {}).get('FY2026 P07')
+    # a form line is an input claim: it adds to what the cell held (the screen sends the difference from what it read)
+    G['reread_shows_the_saved_value'] = dict(before=before, after=after, ok=after == (before or 0) + 321_00)
+    G['no_float_leaves'] = floats([page, page2, vm, ex, ch]) == 0
+    bad = TestClient(app); bad.cookies.set('solidifi_session', 'eyJsb2dpbiI6ICJ4In0=.00')
+    G['forged_session_refused'] = bad.get('/v1/me').json()['person'] is None and bad.get('/v1/changes').status_code == 401
+    off = TestClient(create_app(Settings(pg=pg, gateway_login=gw, key_id='k_' + gw, secret=secret, session_secret=os.urandom(32))))
+    G['dev_sign_in_off_by_default'] = off.post('/v1/dev/sign-in', json={'person': 'Planner'}).status_code == 404
+    wrong = TestClient(create_app(Settings(pg=pg, gateway_login=gw, key_id='k_' + gw, secret=os.urandom(32), session_secret=os.urandom(32), dev_logins=logins)))
+    wrong.post('/v1/dev/sign-in', json={'person': 'Planner'})
+    rw = wrong.get('/v1/grids/opex_form')
+    G['wrong_gateway_secret_refused'] = dict(status=rw.status_code, ok=rw.status_code >= 400 and 'verify' in rw.json().get('message', ''))
+    with open(os.path.join(API, 'openapi.json')) as f:
+        G['openapi_file_is_the_contract'] = f.read() == openapi_text()
+    G['ok'] = all(v['ok'] if isinstance(v, dict) else v for v in G.values())
+    R['pass_needs'] = 'gateway'
+    return R
+
+
+if __name__ == '__main__':
+    t0 = time.time()
+    R = main()
+    R['seconds'] = round(time.time() - t0, 1)
+    print(json.dumps(R, default=str)[:3000], flush=True)
+    sys.exit(finish(R, f'{RESULTS}/t23_gateway.json', info=('seconds', 'pass_needs')))

@@ -19,6 +19,18 @@ deps:            ## install the engine's Python dependencies (read from engine/p
 deps-dev:        ## install the lint tool (ruff)
 	$(PY) -m pip install "ruff>=0.5"
 
+deps-gateway:    ## install the gateway's Python dependencies (FastAPI, uvicorn, httpx; ADR 0008)
+	$(PY) -m pip install "fastapi>=0.115" "uvicorn>=0.30" "httpx>=0.27"
+
+web:             ## build the web app (generated client checked, types checked) and run its unit checks (ADR 0008)
+	cd web/app && npm ci && npm run build && node --experimental-strip-types tests/grid_unit.ts
+
+web-e2e:         ## browser test: a fresh database, the gateway serving the built app, Playwright (after make web)
+	cd web/app && npx playwright test
+
+gateway-dev:     ## the gateway on 127.0.0.1:8765 over a fresh demo database, serving the built web app
+	$(PY) api/dev_server.py 8765
+
 db-local:        ## start PostgreSQL 16 on /tmp:5544 with no Docker (data in .pgdata/; as a normal user, not root)
 	@if [ "$$(id -u)" = "0" ]; then echo "db-local: PostgreSQL will not run as root. Use a normal user, or make db-up (Docker)."; exit 1; fi
 	@[ -d "$(PGDATA)" ] || $(PGBIN)/initdb -D "$(PGDATA)" -U postgres -A trust >/dev/null
@@ -64,7 +76,7 @@ tracker:         ## rebuild the work tracker page (reads platform-v3.md and engi
 
 lint:            ## Python errors that would break at run time (ruff, real errors only; make deps-dev first)
 	@if ! $(PY) -m ruff --version >/dev/null 2>&1; then echo "lint: ruff is not installed; run make deps-dev"; exit 2; fi
-	$(PY) -m ruff check --config engine/pyproject.toml engine scripts .claude/hooks
+	$(PY) -m ruff check --config engine/pyproject.toml engine api scripts .claude/hooks
 
 check:           ## repo rules: text diagrams only, one design, no secrets, links, decisions have tests, code compiles
 	sh scripts/check-repo.sh

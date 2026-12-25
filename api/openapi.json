@@ -1,0 +1,850 @@
+{
+ "components": {
+  "schemas": {
+   "Commit": {
+    "properties": {
+     "commit": {
+      "title": "Commit",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "commit"
+    ],
+    "title": "Commit",
+    "type": "object"
+   },
+   "GridPage": {
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Columns",
+      "type": "array"
+     },
+     "grid": {
+      "title": "Grid",
+      "type": "string"
+     },
+     "rows": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Rows",
+      "type": "array"
+     }
+    },
+    "required": [
+     "grid",
+     "columns",
+     "rows"
+    ],
+    "title": "GridPage",
+    "type": "object"
+   },
+   "Person": {
+    "properties": {
+     "people": {
+      "description": "who the development sign-in offers; empty when it is off",
+      "items": {
+       "type": "string"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "person": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Person"
+     }
+    },
+    "required": [
+     "person",
+     "people"
+    ],
+    "title": "Person",
+    "type": "object"
+   },
+   "Problem": {
+    "properties": {
+     "code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "SQLSTATE or the ledger error code",
+      "title": "Code"
+     },
+     "line": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the line or cell of the request the message names, counted from 1",
+      "title": "Line"
+     },
+     "message": {
+      "description": "the database's message, as written",
+      "title": "Message",
+      "type": "string"
+     },
+     "request_id": {
+      "title": "Request Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "message",
+     "request_id"
+    ],
+    "title": "Problem",
+    "type": "object"
+   },
+   "Rows": {
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Columns",
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Rows",
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows"
+    ],
+    "title": "Rows",
+    "type": "object"
+   },
+   "SignIn": {
+    "properties": {
+     "person": {
+      "description": "one of the people the development sign-in offers",
+      "title": "Person",
+      "type": "string"
+     }
+    },
+    "required": [
+     "person"
+    ],
+    "title": "SignIn",
+    "type": "object"
+   },
+   "SubmitForm": {
+    "properties": {
+     "cells": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "maxItems": 5000,
+      "minItems": 1,
+      "title": "Cells",
+      "type": "array"
+     },
+     "read_at": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the commit the grid was read at (as_of_tx); a cell changed since is refused",
+      "title": "Read At"
+     },
+     "request_id": {
+      "description": "made once per batch by the client; a retry sends the same id and gets the same commit",
+      "format": "uuid",
+      "title": "Request Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "request_id",
+     "cells"
+    ],
+    "title": "SubmitForm",
+    "type": "object"
+   }
+  }
+ },
+ "info": {
+  "description": "The only door from the screens into the record. Every call is one ledger.* function run as the person signed in (decisions 86, 110, 131).",
+  "title": "SolidiFi gateway",
+  "version": "0.1.0"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/v1/changes": {
+   "get": {
+    "operationId": "changes_v1_changes_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "After",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 1000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rows"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     }
+    },
+    "summary": "Changes",
+    "tags": [
+     "feed"
+    ]
+   }
+  },
+  "/v1/dev/sign-in": {
+   "post": {
+    "description": "Local development only: sign in as one of the pack's people. Off unless SOLIDIFI_DEV_LOGINS is set.",
+    "operationId": "dev_sign_in_v1_dev_sign_in_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SignIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Person"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     }
+    },
+    "summary": "Dev Sign In",
+    "tags": [
+     "identity"
+    ]
+   }
+  },
+  "/v1/explain": {
+   "get": {
+    "operationId": "explain_v1_explain_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "scenario",
+      "required": true,
+      "schema": {
+       "title": "Scenario",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "period",
+      "required": true,
+      "schema": {
+       "title": "Period",
+       "type": "string"
+      }
+     },
+     {
+      "description": "JSON object",
+      "in": "query",
+      "name": "cell",
+      "required": true,
+      "schema": {
+       "description": "JSON object",
+       "title": "Cell",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cut",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cut"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 1000,
+       "maximum": 1000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rows"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     }
+    },
+    "summary": "Explain",
+    "tags": [
+     "grid"
+    ]
+   }
+  },
+  "/v1/grids/{grid}": {
+   "get": {
+    "operationId": "read_grid_v1_grids__grid__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "grid",
+      "required": true,
+      "schema": {
+       "title": "Grid",
+       "type": "string"
+      }
+     },
+     {
+      "description": "JSON: grid parameters, cursor",
+      "in": "query",
+      "name": "params",
+      "required": false,
+      "schema": {
+       "default": "{}",
+       "description": "JSON: grid parameters, cursor",
+       "title": "Params",
+       "type": "string"
+      }
+     },
+     {
+      "description": "JSON sort list",
+      "in": "query",
+      "name": "sort",
+      "required": false,
+      "schema": {
+       "default": "[]",
+       "description": "JSON sort list",
+       "title": "Sort",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "page",
+      "required": false,
+      "schema": {
+       "default": 1,
+       "minimum": 1,
+       "title": "Page",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "page_size",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maximum": 1000,
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Page Size"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GridPage"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     }
+    },
+    "summary": "Read Grid",
+    "tags": [
+     "grid"
+    ]
+   }
+  },
+  "/v1/grids/{grid}/submit": {
+   "post": {
+    "operationId": "submit_v1_grids__grid__submit_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "grid",
+      "required": true,
+      "schema": {
+       "title": "Grid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SubmitForm"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Commit"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     }
+    },
+    "summary": "Submit",
+    "tags": [
+     "grid"
+    ]
+   }
+  },
+  "/v1/health": {
+   "get": {
+    "operationId": "health_v1_health_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Health V1 Health Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Health",
+    "tags": [
+     "service"
+    ]
+   }
+  },
+  "/v1/me": {
+   "get": {
+    "operationId": "me_v1_me_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Person"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Me",
+    "tags": [
+     "identity"
+    ]
+   }
+  },
+  "/v1/sign-out": {
+   "post": {
+    "operationId": "sign_out_v1_sign_out_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Sign Out V1 Sign Out Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Sign Out",
+    "tags": [
+     "identity"
+    ]
+   }
+  },
+  "/v1/valid-members": {
+   "get": {
+    "operationId": "valid_members_v1_valid_members_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "period",
+      "required": true,
+      "schema": {
+       "title": "Period",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "dimension",
+      "required": true,
+      "schema": {
+       "title": "Dimension",
+       "type": "string"
+      }
+     },
+     {
+      "description": "JSON object",
+      "in": "query",
+      "name": "cell",
+      "required": true,
+      "schema": {
+       "description": "JSON object",
+       "title": "Cell",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rows"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     }
+    },
+    "summary": "Valid Members",
+    "tags": [
+     "grid"
+    ]
+   }
+  }
+ }
+}

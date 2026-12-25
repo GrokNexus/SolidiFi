@@ -20,7 +20,7 @@ session, so keep it to 30 lines or fewer.
 | One home and tracker | design home | done: this repo is the one design (the vNext channel copy frozen at its Dec 20 export); tools/tracker rebuilt to decisions 1 to 128 (Dec 25) | v0.13 review fixes as decisions 117 on | none | 2026-12-24 |
 | v0.13 review fixes | v0.13 comparison | decisions 117 to 123 pushed to claude/project-thread-s5v101 (8aa2cbd, CI green): t21, migrations 0004 to 0006. Decision 128 (Parquet export of a certified plan version, on Pentatope's yes to install pyarrow) and the tracker rebuilt to 1 to 128 committed locally | push 128 for review; section 12 item 82's check functions | the owner's yes to push | 2026-12-25 |
 | Grid, design mode and formula gaps (G0) | gaps task, Pentatope's "Start G0" | G0.1 to G0.4 pushed (abd3235, CI green): decisions 124 to 127, t22; G0.5 committed locally: decision 129 (a change recalculates only what reads it, goal seeking uses it) and 130 (linear rules worked a column at a time: same cells, 1.9 times faster; 10 million cells take 104 s) | G0.5 last part, a run's cells kept as columns | none: push comes with the gateway and web work (owner's yes 2026-12-25) | 2026-12-25 |
-| Working grid (M1) | none yet | not started | M1.1 grid base ADR | M0.3 tests green here | 2026-12-20 |
+| Working grid (M1) | gaps task (gateway first, Pentatope 2026-12-25) | M1.4 gateway built (decision 131, t23) and M1.5 first part (decision 132: the Opex form in the browser on the gateway), committed locally with ADR 0008 | M1.5 keyboard, M1.6 received rows, M1.7 budgets; first green browser run in CI | push (owner's yes 2026-12-25) | 2026-12-25 |
 
 ---
 
@@ -216,8 +216,8 @@ None of these block M0. Each is needed by the milestone shown.
 [ ] M1.1  ADR: grid base
 [ ] M1.2  make demo: seed tenant matching opex.json from claims
 [~] M1.3  ledger.pivot cell_meta: pinned reads, conflict check, cell states, ties (decisions 95 to 98) built; contract name, comment, pending open
-[ ] M1.4  gateway: read, valid members, submit (idempotent), explain, change feed
-[ ] M1.5  grid.js on the gateway; Playwright test: edit, submit, reload, persisted
+[x] M1.4  gateway: read, valid members, submit (idempotent), explain, change feed (decision 131)
+[~] M1.5  the Opex form in web/app on the gateway (decision 132); Playwright test written, first run in CI
 [ ] M1.6  received rows explained by their contracts
 [ ] M1.7  performance budgets measured
 ```

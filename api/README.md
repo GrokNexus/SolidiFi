@@ -1,6 +1,8 @@
 # api: the gateway
 
-Not built yet. Milestone M1 builds it (ROADMAP.md).
+Built for M1.4 (decision 131, ADR 0008): `solidifi_api/app.py` (FastAPI), the contract `openapi.json` (regenerate with
+`python3 -m solidifi_api.app > openapi.json` from this folder; t23 fails when they differ), and `dev_server.py`, which makes a
+fresh demo database and serves the built web app (`make gateway-dev`). Configuration is read from the environment only.
 
 What it is: the only door from the screens into the record. It calls `ledger.*` functions and nothing else
 (platform-v3.md section 19.0). It never reads or writes `ul.*` tables and never computes a number of record.
