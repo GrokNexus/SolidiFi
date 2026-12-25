@@ -173,16 +173,24 @@ def main():
                      and c.account_id = %s and c.workspace_id is null and not exists (select 1 from ul.claim_retraction r where r.tenant_id = c.tenant_id
                      and r.scenario_class = c.scenario_class and r.fiscal_year = c.fiscal_year and r.claim_id = c.claim_id)""",
                   (act, e.pid['FY2026 P06'], OpsUS, e.acc['Salaries'])).fetchone()[0]
+    cleared = a.execute("""select coalesce(sum(c.amount), 0) from ul.claim c where c.tenant_id = ul.t() and c.scenario_id = %s and c.period_id = %s
+                     and c.entity_id = %s and c.account_id = %s and c.workspace_id is null and ul.sensitivity_rank(c.sensitivity) <= ul.sensitivity_rank('internal')
+                     and not exists (select 1 from ul.claim_retraction r where r.tenant_id = c.tenant_id
+                     and r.scenario_class = c.scenario_class and r.fiscal_year = c.fiscal_year and r.claim_id = c.claim_id)""",
+                  (act, e.pid['FY2026 P06'], OpsUS, e.acc['Salaries'])).fetchone()[0]
     hidden = [r for r in rows if r[4]]
     ct['salaries_every_claim'] = int(every)
+    ct['salaries_cleared_part'] = int(cleared)
     ct['salaries_grid_total'] = int(sum(r[2] for r in rows))
-    ct['salaries_visible_only'] = int(sum(r[2] for r in rows if not r[4]))
-    ct['grid_total_complete'] = ct['salaries_grid_total'] == ct['salaries_every_claim'] and ct['salaries_visible_only'] < ct['salaries_every_claim']
-    ct['hidden_rows_have_no_grain'] = len(hidden) > 0 and all(r[1] == {} and r[3] is None for r in hidden)
+    # decision 121 (Pentatope's "Snapshots only"): detail the planner is not cleared for is totalled only as at an approved
+    # snapshot; nothing is approved here, so the planner reads the part they are cleared for and no hidden rows. The
+    # hidden rows' grain, and the totals after an approval, are tested in t21 (leak)
+    ct['d121_grid_total_is_cleared_part_before_approval'] = ct['salaries_grid_total'] == ct['salaries_cleared_part'] < ct['salaries_every_claim']
+    ct['d121_no_hidden_rows_before_approval'] = len(hidden) == 0
     ct['filter_on_personal_dim_refused'] = refused(pl, "select * from ledger.grid('Actual', 'FY2026 P06', null, '{\"Position\": [\"POS_000001\"]}')", (), 'only in aggregate')
     roll = pl.execute("select period, amount, hidden_detail from ledger.rolling('Actual', 'FY2026 P06', 1, '{\"Account\": [\"Salaries\"]}')").fetchall()
     pl.rollback()
-    ct['rolling_complete_and_flagged'] = roll == [('FY2026 P06', every, True)]
+    ct['rolling_is_cleared_part_before_approval'] = len(roll) == 1 and roll[0][0] == 'FY2026 P06' and int(roll[0][1] or 0) == cleared and not roll[0][2]
     ct['ok'] = ok(ct)
 
     # ---- 65: drill-through
@@ -197,8 +205,8 @@ def main():
     ex2 = pl.execute("""select kind, amount, hidden_detail, load_batch from ledger.explain_cell('Actual', 'FY2026 P06', '{"Entity": "OpsUS", "Account": "Salaries"}')""").fetchall()
     pl.rollback()
     dt['salaries_lines'] = len(ex2)
-    dt['lines_add_up_to_cell'] = int(sum(r[1] for r in ex2)) == ct['salaries_every_claim']
-    dt['hidden_part_one_line'] = sum(1 for r in ex2 if r[2]) == 1 and [r for r in ex2 if r[2]][0][0] == 'hidden detail'
+    dt['lines_add_up_to_cell'] = int(sum(r[1] for r in ex2)) == ct['salaries_grid_total']
+    dt['d121_no_hidden_line_before_approval'] = sum(1 for r in ex2 if r[2]) == 0
     dt['cell_needs_entity_and_account'] = refused(pl, "select * from ledger.explain_cell('Plan', 'FY2026 P11', '{\"Entity\": \"OpsUS\"}')", (), 'at least its entity and account')
     # decision 114: one save holds at most 5,000 cells, refused before anything is read or locked
     many = [line(amount=1)] * 5001

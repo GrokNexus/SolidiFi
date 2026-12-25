@@ -2696,17 +2696,41 @@ end $$;
 -- counterparty, book, unit; no origin, no custom dimensions, no claim ids) in rows marked hidden_detail, so every
 -- total the caller adds up is complete. A filter on a dimension more sensitive than the caller is refused, since it
 -- would narrow a hidden row down to the grain it hides.
+-- Decision 121 (Pentatope's "Snapshots only", 2026-12-24 23:58): the hidden rows are read as at the newest approved
+-- snapshot of the scenario (ul.hidden_cut), never at the read's own commit, so two reads one commit apart cannot be
+-- subtracted to give one hidden claim. The rows the caller is cleared for stay live. hidden_as_of on a hidden row is the
+-- approved commit it is read at; before anything is approved there are no hidden rows (ledger.hidden_as_of says so).
+create function ul.hidden_cut(p_scenario int, p_tx bigint) returns bigint
+language sql stable set search_path = pg_catalog, ul, pg_temp as $$
+  -- the newest approved snapshot (a publication: plan version or close pack) of the scenario approved at or before p_tx
+  select max(p.as_of_tx) from ul.publication p where p.tenant_id = ul.t() and p.scenario_id = p_scenario and p.tx <= p_tx $$;
+
+-- Decision 121: the approved commit a caller's hidden detail is read at, for a scenario, as at a commit (null: now).
+-- Null when the caller is cleared for everything, or when nothing is approved yet (then any detail above the caller's
+-- clearance is not included in what they read).
+create function ledger.hidden_as_of(p_scenario text, p_cut bigint default null) returns bigint
+language plpgsql stable security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login(); sc int;
+begin
+  select scenario_id into sc from ul.scenario where tenant_id = b.tenant_id and application_id = b.application_id and code = p_scenario;
+  if sc is null then raise exception 'no scenario %', p_scenario; end if;
+  if coalesce(ul.sensitivity_rank(current_setting('ul.clearance', true)), 0) >= ul.sensitivity_rank('restricted') then return null; end if;
+  return ul.hidden_cut(sc, coalesce(p_cut, (select max(tx) from ul.commit_log where tenant_id = b.tenant_id)));
+end $$;
+
 create function ledger.grid(p_scenario text, p_from text, p_to text default null, p_filters jsonb default '{}', p_cut bigint default null)
 returns table (period text, entity text, account text, flow text, origin text, counterparty text, book text, dims jsonb,
-               unit text, amount numeric, source_claims bigint[], hidden_detail bool)
+               unit text, amount numeric, source_claims bigint[], hidden_detail bool, hidden_as_of bigint)
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
 #variable_conflict use_column
-declare b ul.login_binding := ul.bind_login(); sc int; p0 date; p1 date; k text; v_caller text := current_setting('ul.clearance', true);
+declare b ul.login_binding := ul.bind_login(); sc int; p0 date; p1 date; k text; v_caller text := current_setting('ul.clearance', true); v_hcut bigint;
 begin
   if current_setting('ul.entity_scope', true) = '{}' and exists (select 1 from ul.principal where tenant_id = b.tenant_id and principal_id = b.principal_id and kind = 'agent') then
     raise exception 'this agent may not read the ledger (capability explain)'; end if;
   select scenario_id into sc from ul.scenario where tenant_id = b.tenant_id and application_id = b.application_id and code = p_scenario;
   if sc is null then raise exception 'no scenario %', p_scenario; end if;
+  -- decision 121: hidden detail only as at the newest approved snapshot at or before the read's commit
+  v_hcut := ul.hidden_cut(sc, coalesce(p_cut, (select max(tx) from ul.commit_log where tenant_id = b.tenant_id)));
   select starts into p0 from ul.period where tenant_id = b.tenant_id and label = p_from and grain = 'period';
   select starts into p1 from ul.period where tenant_id = b.tenant_id and label = coalesce(p_to, p_from) and grain = 'period';
   if p0 is null or p1 is null then raise exception 'no period % or %', p_from, p_to; end if;
@@ -2727,13 +2751,17 @@ begin
     join jsonb_array_elements_text(e.value) v on true
     join ul.member m on m.tenant_id = d.tenant_id and m.dim_id = d.dim_id and m.code = v),
   fd as (select distinct dim_id, role, slot from fm),
-  c as (
+  c0 as (
     select c.*, ul.sensitivity_rank(c.sensitivity) <= ul.sensitivity_rank(v_caller) seen
     from ul.claim c join ul.period p on p.tenant_id = c.tenant_id and p.period_id = c.period_id
-    where c.tenant_id = b.tenant_id and c.scenario_id = sc and c.workspace_id is null and p.grain = 'period' and p.starts between p0 and p1
-      and (p_cut is null or c.tx <= p_cut)
+    where c.tenant_id = b.tenant_id and c.scenario_id = sc and c.workspace_id is null and p.grain = 'period' and p.starts between p0 and p1),
+  c as (
+    -- decision 121: a claim the caller may see is read as at the read's commit; a hidden one as at the approved commit
+    select c.* from c0 c
+    where case when c.seen then (p_cut is null or c.tx <= p_cut) else c.tx <= v_hcut end
       and not exists (select 1 from ul.claim_retraction r where r.tenant_id = c.tenant_id and r.scenario_class = c.scenario_class
-                      and r.fiscal_year = c.fiscal_year and r.claim_id = c.claim_id and (p_cut is null or r.tx <= p_cut))
+                      and r.fiscal_year = c.fiscal_year and r.claim_id = c.claim_id
+                      and case when c.seen then (p_cut is null or r.tx <= p_cut) else r.tx <= v_hcut end)
       and not exists (select 1 from fd where not exists (select 1 from fm where fm.dim_id = fd.dim_id and fm.member_id =
             case fd.role when 'entity' then c.entity_id when 'account' then c.account_id when 'flow' then c.flow_id
                          when 'origin' then c.origin_id when 'counterparty' then c.counterparty_id when 'book' then c.book_id
@@ -2754,7 +2782,8 @@ begin
             join lateral (values (case d.slot when 1 then g.d1 when 2 then g.d2 when 3 then g.d3 when 4 then g.d4 when 5 then g.d5
                                               when 6 then g.d6 when 7 then g.d7 when 8 then g.d8 when 9 then g.d9 when 10 then g.d10 end)) v(m) on v.m is not null
            where d.tenant_id = b.tenant_id and d.application_id = b.application_id and d.role = 'custom'),
-         (select code from ul.unit where tenant_id = b.tenant_id and unit_id = g.unit_id), g.s, g.ids, g.hid
+         (select code from ul.unit where tenant_id = b.tenant_id and unit_id = g.unit_id), g.s, g.ids, g.hid,
+         case when g.hid then v_hcut end
   from g;
   perform set_config('ul.clearance', v_caller, true);
 end $$;
@@ -3858,9 +3887,13 @@ end $$;
 -- Decision 97: cell_states gives every cell of the page, present or missing, its state: {"state": "value" | "missing",
 -- "hidden": part of it is summed from detail the caller is not cleared for, "via": input | rule | contract (calculated
 -- grids: how the model holds the account), and, for a form, "editable" and, when not, "why"}.
+-- Decision 121: on a ledger grid, totals the caller is not cleared for are read as at the newest approved snapshot of
+-- each scenario, never at the read's commit (the subtraction leak). hidden_as_of gives that commit per scenario for a
+-- caller not cleared for everything (null for a scenario with nothing approved: its hidden part is not included);
+-- null for a cleared caller and for calculated grids (section 12 item 82).
 create function ledger.pivot(p_grid text, p_params jsonb default '{}', p_sort jsonb default '[]', p_page int default 1, p_page_size int default null)
 returns table (row_no int, row_key jsonb, cells jsonb, total_rows int, hidden_detail bool, as_of_tx bigint, read_from text,
-               cell_states jsonb, next_cursor text)
+               cell_states jsonb, next_cursor text, hidden_as_of jsonb)
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
 #variable_conflict use_column
 declare b ul.login_binding := ul.bind_login(); g jsonb; sc text; v_from text; v_to text; v_filters jsonb; rw jsonb; colk text; sz int;
@@ -3868,6 +3901,7 @@ declare b ul.login_binding := ul.bind_login(); g jsonb; sc text; v_from text; v_
         v_tx bigint; v_model int; v_hash bytea; srt jsonb; ord text := ''; k text; v_caller text := current_setting('ul.clearance', true);
         v_scope text := current_setting('ul.entity_scope', true); obs text; base text;
         v_cut bigint; v_k bigint; v_k2 bigint; v_chg bigint; v_curs jsonb; v_pin text := 'fresh'; v_try int := 0; v_defv int; v_cx jsonb := '{}';
+        v_hcut bigint; v_lim bool := coalesce(ul.sensitivity_rank(current_setting('ul.clearance', true)), 0) < ul.sensitivity_rank('restricted'); v_hx jsonb := '{}';
 begin
   -- decision 95: a cursor carries the read it continues
   if p_params ? 'cursor' then
@@ -3946,12 +3980,16 @@ begin
     v_cut := coalesce(v_cut, 0); as_of_tx := v_cut;
   end if;
   loop
-  truncate _pv;
+  truncate _pv; v_hx := '{}';
   for sc in select jsonb_array_elements_text(g->'scenarios') loop
     if v_filters ? 'Scenario' and not (v_filters->'Scenario') ? sc then continue; end if;
     if v_tb then
       select scenario_id into v_sc from ul.scenario where tenant_id = b.tenant_id and application_id = b.application_id and code = sc;
       if v_sc is null then raise exception 'no scenario %', sc; end if;
+      -- decision 121: totals the caller is not cleared for are read as at the newest approved snapshot, the rest as at
+      -- the read's commit. A caller cleared for everything has nothing hidden: its hidden cut is the read's commit
+      v_hcut := case when v_lim then ul.hidden_cut(v_sc, v_cut) else v_cut end;
+      if v_lim then v_hx := v_hx || jsonb_build_object(sc, v_hcut); end if;
       -- every total in scope whatever its sensitivity: sensitivity hides grain, never money, and the TB grain names no
       -- custom dimension, so a total the caller is not cleared for is counted and its row marked hidden_detail
       perform set_config('ul.clearance', 'restricted', true);
@@ -3971,19 +4009,35 @@ begin
                          sum(x.amount)::numeric amt, bool_or(ul.sensitivity_rank(x.sensitivity) > ul.sensitivity_rank(v_caller)) hid
                   from (select period_id, entity_id, account_id, counterparty_id, unit_id, sensitivity, amount, n from ul.tb_total
                         where tenant_id = b.tenant_id and scenario_id = v_sc
+                          and (v_hcut is not null or ul.sensitivity_rank(sensitivity) <= ul.sensitivity_rank(v_caller))
                         union all
                         select period_id, entity_id, account_id, counterparty_id, unit_id, sensitivity, amount, n from ul.tb_write_log
                         where tenant_id = b.tenant_id and scenario_id = v_sc
+                          and (v_hcut is not null or ul.sensitivity_rank(sensitivity) <= ul.sensitivity_rank(v_caller))
                         -- decision 95: the totals as at the pinned commit are today's totals less every claim committed after it,
-                        -- plus every claim retracted after it (in the same snapshot, so exact; empty when the commit is the newest)
+                        -- plus every claim retracted after it (in the same snapshot, so exact; empty when the commit is the newest).
+                        -- Decision 121: for totals the caller is not cleared for, "the pinned commit" is the approved one (v_hcut);
+                        -- with nothing approved they are left out above and here
                         union all
                         select c.period_id, c.entity_id, c.account_id, coalesce(c.counterparty_id, 0), c.unit_id, c.sensitivity, -c.amount, -1 from ul.claim c
                         where c.tenant_id = b.tenant_id and c.tx > v_cut and c.scenario_id = v_sc and c.workspace_id is null
+                          and ul.sensitivity_rank(c.sensitivity) <= ul.sensitivity_rank(v_caller)
+                        union all
+                        select c.period_id, c.entity_id, c.account_id, coalesce(c.counterparty_id, 0), c.unit_id, c.sensitivity, -c.amount, -1 from ul.claim c
+                        where c.tenant_id = b.tenant_id and c.tx > v_hcut and c.scenario_id = v_sc and c.workspace_id is null
+                          and ul.sensitivity_rank(c.sensitivity) > ul.sensitivity_rank(v_caller)
                         union all
                         select c.period_id, c.entity_id, c.account_id, coalesce(c.counterparty_id, 0), c.unit_id, c.sensitivity, c.amount, 1
                         from ul.claim_retraction r join ul.claim c on c.tenant_id = r.tenant_id and c.scenario_class = r.scenario_class
                           and c.fiscal_year = r.fiscal_year and c.claim_id = r.claim_id
-                        where r.tenant_id = b.tenant_id and r.tx > v_cut and c.scenario_id = v_sc and c.workspace_id is null) x
+                        where r.tenant_id = b.tenant_id and r.tx > v_cut and c.scenario_id = v_sc and c.workspace_id is null
+                          and ul.sensitivity_rank(c.sensitivity) <= ul.sensitivity_rank(v_caller)
+                        union all
+                        select c.period_id, c.entity_id, c.account_id, coalesce(c.counterparty_id, 0), c.unit_id, c.sensitivity, c.amount, 1
+                        from ul.claim_retraction r join ul.claim c on c.tenant_id = r.tenant_id and c.scenario_class = r.scenario_class
+                          and c.fiscal_year = r.fiscal_year and c.claim_id = r.claim_id
+                        where r.tenant_id = b.tenant_id and r.tx > v_hcut and c.scenario_id = v_sc and c.workspace_id is null
+                          and ul.sensitivity_rank(c.sensitivity) > ul.sensitivity_rank(v_caller)) x
                   where x.period_id = any (v_pids) and (v_fe is null or x.entity_id = any (v_fe)) and (v_fa is null or x.account_id = any (v_fa))
                   group by 1, 2, 3, 4, 5 having sum(x.n) > 0) a
             join ul.period p on p.tenant_id = b.tenant_id and p.period_id = a.period_id
@@ -3995,6 +4049,11 @@ begin
                           when 'Counterparty' then t.cp when 'Scenario' then sc when 'Unit' then t.un end)));
       perform set_config('ul.clearance', v_caller, true);
     elsif coalesce(g->>'source', 'ledger') = 'ledger' then
+      -- decision 121: ledger.grid reads the hidden part as at the approved commit; say which, per scenario
+      if v_lim then
+        v_hx := v_hx || jsonb_build_object(sc, ul.hidden_cut((select scenario_id from ul.scenario where tenant_id = b.tenant_id
+                  and application_id = b.application_id and code = sc), v_cut));
+      end if;
       insert into _pv
       select coalesce((select jsonb_object_agg(d, case d when 'Entity' then x.entity when 'Account' then x.account when 'Period' then x.period
                                                  when 'Counterparty' then x.counterparty when 'Scenario' then sc when 'Unit' then x.unit else x.dims->>d end)
@@ -4097,14 +4156,15 @@ begin
     st as (select pg.rn, jsonb_object_agg(ks.ck, ul.grid_cell_state($6, $7, $8, $9, pg.row_key, ks.ck, a.s, a.h, a.rk is not null)) s
            from pg cross join ks left join a on a.rk = pg.row_key and a.ck = ks.ck group by pg.rn)
     select pg.rn, pg.row_key, pg.cells, n.c, pg.h, $1, $4, coalesce(st.s, '{}'),
-           case when $2 + $3 < n.c then translate(encode(convert_to(($10 || jsonb_build_object('page', $11 + 1))::text, 'UTF8'), 'base64'), E'\n', '') end
+           case when $2 + $3 < n.c then translate(encode(convert_to(($10 || jsonb_build_object('page', $11 + 1))::text, 'UTF8'), 'base64'), E'\n', '') end,
+           $12
     from pg join n on true left join st on st.rn = pg.rn order by pg.rn $q$, obs, obs, base, ord)
   using as_of_tx, (p_page - 1) * sz, sz, v_read, coalesce(g->'variance'->'better', '{}'), b.application_id, g, cols, v_filters,
         jsonb_build_object('g', p_grid, 'v', v_defv, 'p', p_params - 'cursor' - 'cut', 's', coalesce(nullif(p_sort, 'null'::jsonb), '[]'), 'z', sz,
                            'cut', case when coalesce(g->>'source', 'ledger') = 'ledger' then v_cut end, 'k', v_k,
                            'cx', case when coalesce(g->>'source', 'ledger') <> 'ledger' then v_cx end,
                            'h', case when coalesce(g->>'source', 'ledger') <> 'ledger' then encode(v_hash, 'hex') end),
-        p_page;
+        p_page, case when v_lim and coalesce(g->>'source', 'ledger') = 'ledger' then v_hx end;
 end $$;
 
 -- A form is a grid with writable accounts of one model: its cells are booked through ledger.submit as that model's input,

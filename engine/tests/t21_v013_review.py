@@ -8,6 +8,8 @@ the fifth item, members of the right dimensions, is decision 109 and tested in t
        average debt with a minimum cash draw), checked against the algebra worked out here
   120  an account mapping is proved against reported statement lines on months it did not learn from; accounts history
        cannot place are listed for a person (synthetic runs, then the ERP onboarding builder)
+  121  (Pentatope's "Snapshots only", 2026-12-24 23:58) a reader not cleared for some detail gets the totals over it only
+       as at the newest approved snapshot: the two-reads-one-commit-apart subtraction gives 0, on every read route
 
 Every expected figure is worked out here, not read back from what is tested. Synthetic data only."""
 import sys, json, random, time
@@ -18,9 +20,11 @@ sys.path.insert(0, __import__('os').environ.get('UL_ROOT', '.'))
 from tests.common import *
 from tests.t01_dayone import OUT
 from tests.t14_ledger_api import su, login
-from tests.t18_capability_gaps import Writer, add_projects, plan_data
+from tests.t18_capability_gaps import Writer, add_projects, plan_data, rule_set, certify_build, publish
 from ulp.pack import Loader
 from ulp.rules import Calc
+from ulp.db import connect
+from tests.t03_scenarios import mid as _mid
 
 RESULTS = 'results'
 
@@ -62,6 +66,9 @@ def units():
              rows=['Account'], columns=['Unit'], filters={'Account': ['Travel_Expense']}),
         dict(kind='grid', code='te_with_cc', source='ledger', scenarios=['Actual'], **{'from': 'FY2026 P06'},
              rows=['Account', 'CostCentre'], columns='Period', filters={'Account': ['Travel_Expense']})]}, 'unit grids'); s.commit()
+    # decision 121 reads detail above a reader's clearance only as approved; the unit checks want every claim, so the
+    # reader here is cleared for everything (Travel_Expense is booked by employee, personal data)
+    s.q("update ul.principal set clearance = 'restricted' where tenant_id = ul.t() and principal_id = %s", (P['Approver'],)); s.commit()
     _, C = logins(s, ['Approver'])
     ap = C['Approver']
     piv = lambda grid, params='{}': ap.execute("select row_key, cells, read_from from ledger.pivot(%s, %s, '[]', 1, 1000)", (grid, params)).fetchall()
@@ -343,6 +350,158 @@ def erp_proof():
     return R
 
 
+# ======================================================================================= 121: the subtraction leak
+def seal_long(s):
+    """Seal history (a snapshot reads sealed history only). The sealer waits for every transaction in the cluster open at
+    its mark, other tests' too, so give it up to two minutes."""
+    s.commit()
+    pg = connect('postgres', autocommit=True); c = pg.cursor()
+    c.execute("select * from ul.seal_mark()"); h, x = c.fetchone()
+    done = False
+    for _ in range(600):
+        c.execute("select ul.seal_advance(%s, %s)", (h, x))
+        if c.fetchone()[0] != -1:
+            done = True
+            break
+        time.sleep(0.2)
+    pg.close()
+    return done
+
+
+def leak():
+    R = {}
+    s, e, g, same, L = build('v13leak', OUT, clearance='restricted')
+    P = {n: s.one("select principal_id from ul.principal where tenant_id = ul.t() and display_name = %s", (n,)) for n in ('Admin', 'Approver', 'Planner')}
+    La = Loader(s, actor=P['Admin']); La.app = 1
+    La.apply({'links': [{'type': 'entity_controller', 'from': 'TOTAL', 'to': 'Approver'}, {'type': 'entity_controller', 'from': 'OpsUS', 'to': 'Planner'}],
+              'definitions': [
+                  dict(kind='grid', code='sal_opsus', source='ledger', scenarios=['Actual'], **{'from': 'FY2026 P06'},
+                       rows=['Entity', 'Account'], columns='Period', filters={'Entity': ['OpsUS'], 'Account': ['Salaries']}),
+                  dict(kind='grid', code='te_opsus', source='ledger', scenarios=['Actual'], **{'from': 'FY2026 P06'},
+                       rows=['Entity', 'Account'], columns='Period', filters={'Entity': ['OpsUS'], 'Account': ['Travel_Expense']})]}, 'leak grids')
+    s.commit()
+    s.q("select ul.derive_security(1, %s)", (e.pend[e.pid['FY2026 P06']],)); s.commit()
+    _, C = logins(s, ['Planner'])
+    pl = C['Planner']
+    act, per, opsus, sal = e.scenario['Actual'], e.pid['FY2026 P06'], _mid(e, 'Entity', 'OpsUS'), e.acc['Salaries']
+    R['planner_clearance'] = s.one("select clearance from ul.principal where tenant_id = ul.t() and principal_id = %s", (P['Planner'],))
+
+    def every(cut, cleared_only=False):
+        """Independent: the cell from the claims as at a commit (all of them, or only those an internal reader is cleared for)."""
+        return int(s.one("""select coalesce(sum(c.amount), 0) from ul.claim c where c.tenant_id = ul.t() and c.scenario_id = %s and c.period_id = %s
+                            and c.entity_id = %s and c.account_id = %s and c.workspace_id is null and c.tx <= %s
+                            and (not %s or ul.sensitivity_rank(c.sensitivity) <= ul.sensitivity_rank('internal'))
+                            and not exists (select 1 from ul.claim_retraction r where r.tenant_id = c.tenant_id and r.scenario_class = c.scenario_class
+                                            and r.fiscal_year = c.fiscal_year and r.claim_id = c.claim_id and r.tx <= %s)""",
+                         (act, per, opsus, sal, cut, cleared_only, cut)))
+
+    def reads(cut=None):
+        """What the planner reads for OpsUS June salaries on every route, as at a commit (None: now)."""
+        prm = {} if cut is None else {'cut': cut}
+        tb = pl.execute("select cells, hidden_detail, as_of_tx, read_from, hidden_as_of from ledger.pivot('sal_opsus', %s, '[]', 1, 100)", (json.dumps(prm),)).fetchall()
+        cl = pl.execute("select cells, hidden_detail, as_of_tx, read_from, hidden_as_of from ledger.pivot('sal_opsus', %s, '[]', 1, 100)",
+                        (json.dumps(dict(prm, read='claims')),)).fetchall()
+        gr = pl.execute("select sum(amount), bool_or(hidden_detail), max(hidden_as_of) from ledger.grid('Actual', 'FY2026 P06', null, %s, %s)",
+                        (json.dumps({'Entity': ['OpsUS'], 'Account': ['Salaries']}), cut)).fetchone()
+        ro = pl.execute("select amount from ledger.rolling('Actual', 'FY2026 P06', 1, %s, %s)", (json.dumps({'Entity': ['OpsUS'], 'Account': ['Salaries']}), cut)).fetchone()
+        ex = pl.execute("select sum(amount) from ledger.explain_cell('Actual', 'FY2026 P06', %s, %s)", (json.dumps({'Entity': 'OpsUS', 'Account': 'Salaries'}), cut)).fetchone() \
+            if cut is None else (None,)
+        ha = pl.execute("select ledger.hidden_as_of('Actual', %s)", (cut,)).fetchone()[0]
+        pl.commit()
+        tot = lambda rows: sum(int(float(v)) for r in rows for v in r[0].values())
+        return dict(tb=tot(tb), claims=tot(cl), grid=int(gr[0] or 0), rolling=int(ro[0] or 0) if ro else 0,
+                    explain=None if ex[0] is None else int(ex[0]), as_of=tb[0][2] if tb else None, read_from=[tb[0][3] if tb else None, cl[0][3] if cl else None],
+                    hidden_as_of=ha, pivot_hidden_as_of=tb[0][4] if tb else None, hidden_rows=bool(gr[1]))
+
+    def agree(r):
+        vals = [r['tb'], r['claims'], r['grid'], r['rolling']] + ([r['explain']] if r['explain'] is not None else [])
+        return len(set(vals)) == 1
+
+    # a hidden claim: one more position's pay, copied from a pay claim at a position (personal) at OpsUS in June
+    src = s.one("""select claim_id from ul.claim where tenant_id = ul.t() and scenario_id = %s and period_id = %s and entity_id = %s and account_id = %s
+                   and sensitivity = 'personal' and workspace_id is null order by claim_id limit 1""", (act, per, opsus, sal))
+    R['pay_by_position_is_personal'] = src is not None
+
+    def post(amount, sens_from=src):
+        tx = s.begin(P['Admin'], 'load', 'one position %s' % amount)
+        s.q("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id, account_id,
+                 flow_id, origin_id, counterparty_id, book_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, unit_id, amount, kind)
+               select tenant_id, scenario_class, fiscal_year, %s, application_id, model_id, scenario_id, period_id, entity_id, account_id,
+                      flow_id, origin_id, counterparty_id, book_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, unit_id, %s, kind
+               from ul.claim where tenant_id = ul.t() and claim_id = %s""", (tx, amount, sens_from))
+        s.commit()
+        return tx
+
+    # a part the planner is cleared for: pay booked without a position (internal), so the cell has a visible part
+    tx = s.begin(P['Admin'], 'load', 'pay without a position')
+    usd = [u for u, c_ in e.unit_code.items() if c_ == 'USD'][0]
+    s.q("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id,
+             account_id, flow_id, origin_id, unit_id, amount, kind)
+           values (ul.t(), 'actual', 2026, %s, 1, (select model_id from ul.model where tenant_id = ul.t() and kind = 'close' limit 1), %s, %s, %s, %s, %s, %s, %s, 250000, 'fact')""",
+        (tx, act, per, opsus, sal, e.flow['F_MVT'], e.origin['O_LEDGER'], usd))
+    s.commit()
+    # ---- before anything is approved: the hidden part is not included at all, and says so
+    a = reads()
+    tx_a = a['as_of']
+    R['before_approval_hidden_not_included'] = a['hidden_as_of'] is None and a['pivot_hidden_as_of'] == {'Actual': None} and not a['hidden_rows']
+    R['before_approval_planner_reads_cleared_part'] = agree(a) and a['tb'] == every(tx_a, cleared_only=True) < every(tx_a)
+    # ---- the attack (v3 before decision 121: 150,039.00 then 157,384.67): read, one hidden claim posted, read again
+    tx_b = post(734567)
+    b_cut_a, b_cut_b, b_now = reads(tx_a), reads(tx_b), reads()
+    R['cleared_reader_sees_the_claim'] = every(tx_b) - every(tx_a) == 734567
+    R['d121_attack_before_approval_gives_0'] = (b_cut_b['tb'] - b_cut_a['tb'] == 0 and b_now['tb'] - a['tb'] == 0
+                                                and agree(b_cut_a) and agree(b_cut_b) and agree(b_now))
+    # ---- approval: a snapshot of Actual at a sealed commit after the claim, published (prepared by Admin, approved by Approver)
+    R['history_sealed'] = seal_long(s)
+    sealed = s.one("select sealed_tx from ul.tenant where tenant_id = ul.t()")
+    R['snapshot_covers_the_claim'] = sealed >= tx_b
+    rs, _ = rule_set(s, P['Admin'], 'leak_rules')
+    tx = s.begin(P['Admin'], 'config', 'actual snapshot')
+    sid = s.one("""insert into ul.snapshot (tenant_id, snapshot_id, application_id, model_id, scenario_id, purpose, period_from_id, period_to_id, scope,
+                     as_of_tx, rule_set_id, rule_set_hash, engine_version, engine_hash, kernel_version, encoding_version, structure_basis, requested_by, created_tx)
+                   values (ul.t(), gen_random_uuid(), 1, (select model_id from ul.model where tenant_id = ul.t() and kind = 'close' limit 1), %s, 'plan_version',
+                           %s, %s, '{}', %s, %s, ul.rule_set_hash(%s), 'ulp', '\\x00', 'k1', 1, 'as_was', %s, %s) returning snapshot_id""",
+                (act, per, per, sealed, rs, rs, P['Admin'], tx))
+    s.commit()
+    certify_build(s, e, sid)
+    pub = publish(s, e, sid, rs, P)
+    tx_pub = s.one("select tx from ul.publication where tenant_id = ul.t() and publication_id = %s", (pub,))
+    c = reads()
+    R['after_approval_hidden_as_of_is_the_snapshot'] = c['hidden_as_of'] == sealed and c['pivot_hidden_as_of'] == {'Actual': sealed} and c['hidden_rows']
+    R['after_approval_total_is_the_approved_figure'] = agree(c) and c['tb'] == every(tx_pub, True) + (every(sealed) - every(sealed, True))
+    R['read_before_the_approval_unchanged'] = reads(tx_b)['tb'] == b_cut_b['tb']
+    # decision 64 still holds for the approved part: hidden rows carry no grain and no claim ids; the explanation shows
+    # them as one line; the rolling month is flagged
+    hr = pl.execute("select dims, source_claims, origin from ledger.grid('Actual', 'FY2026 P06', null, %s) where hidden_detail",
+                    (json.dumps({'Entity': ['OpsUS'], 'Account': ['Salaries']}),)).fetchall()
+    exh = pl.execute("select kind from ledger.explain_cell('Actual', 'FY2026 P06', %s) where hidden_detail", (json.dumps({'Entity': 'OpsUS', 'Account': 'Salaries'}),)).fetchall()
+    rf = pl.execute("select hidden_detail from ledger.rolling('Actual', 'FY2026 P06', 1, %s)", (json.dumps({'Entity': ['OpsUS'], 'Account': ['Salaries']}),)).fetchone()[0]
+    pl.commit()
+    R['approved_hidden_rows_have_no_grain'] = len(hr) > 0 and all(r[0] == {} and r[1] is None and r[2] is None for r in hr)
+    R['approved_hidden_part_one_explain_line'] = [r[0] for r in exh] == ['hidden detail'] and rf is True
+    # ---- the attack again, after the approval: still 0 for the planner, while the cleared total moves by the claim
+    tx_d = post(512301)
+    d_pub, d_d, d_now = reads(tx_pub), reads(tx_d), reads()
+    R['cleared_reader_sees_the_second_claim'] = every(tx_d) - every(tx_pub) == 512301
+    R['d121_attack_after_approval_gives_0'] = d_d['tb'] - d_pub['tb'] == 0 and d_now['tb'] - c['tb'] == 0 and agree(d_d) and agree(d_now)
+    # ---- what the planner may see stays live: a travel claim (internal) shows at once
+    te = lambda cut=None: sum(int(float(v)) for r in pl.execute("select cells from ledger.pivot('te_opsus', %s, '[]', 1, 100)",
+                                                             (json.dumps({} if cut is None else {'cut': cut}),)).fetchall() for v in r[0].values())
+    te0 = te(); pl.commit()
+    tx = s.begin(P['Admin'], 'load', 'travel')
+    s.q("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id,
+             account_id, flow_id, origin_id, unit_id, amount, kind)
+           values (ul.t(), 'actual', 2026, %s, 1, (select model_id from ul.model where tenant_id = ul.t() and kind = 'close' limit 1), %s, %s, %s, %s, %s, %s, %s, 4321, 'fact')""",
+        (tx, act, per, opsus, e.acc['Travel_Expense'], e.flow['F_MVT'], e.origin['O_LEDGER'], usd))
+    s.commit()
+    te1 = te(); pl.commit()
+    R['d121_visible_part_stays_live'] = te1 - te0 == 4321
+    R['figures'] = dict(before=a, attack_before=dict(cut_a=b_cut_a['tb'], cut_b=b_cut_b['tb']), approved=dict(sealed=sealed, pub=tx_pub, read=c),
+                        attack_after=dict(cut_pub=d_pub['tb'], cut_d=d_d['tb']), cleared=dict(a=every(tx_a), b=every(tx_b), d=every(tx_d)))
+    pl.close()
+    return R
+
+
 def spec_class(line):
     for m in PACK['members']['Account']:
         if isinstance(m, dict) and m['code'] == line:
@@ -374,6 +533,7 @@ if __name__ == '__main__':
                       d120_most_runs_repaired=runs['repaired_and_proved'] >= runs['runs'] // 2)
     print('proof', json.dumps(R['proof'], default=str), flush=True)
     R['erp'] = erp_proof(); print('erp', json.dumps(R['erp'], default=str)[:900], flush=True)
+    R['leak'] = leak(); print('leak', json.dumps(R['leak'], default=str)[:1500], flush=True)
     R['seconds'] = round(time.time() - t0, 1)
-    sys.exit(finish(R, f'{RESULTS}/t21_v013_review.json', info=('figures', 'runs', 'units_in_data', 'planner_entities_before',
+    sys.exit(finish(R, f'{RESULTS}/t21_v013_review.json', info=('figures', 'runs', 'planner_clearance', 'units_in_data', 'planner_entities_before',
                                                                  'planner_entities_after_refusal', 'seconds', 'message', 'expected')))

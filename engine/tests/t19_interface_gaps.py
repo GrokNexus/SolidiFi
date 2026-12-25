@@ -45,6 +45,9 @@ def main():
     La.apply({'links': [{'type': 'entity_controller', 'from': 'TOTAL', 'to': 'Approver'}, {'type': 'entity_controller', 'from': 'OpsUS', 'to': 'Planner'}]}, 'controllers')
     s.commit()
     s.q("select ul.derive_security(1, %s)", (e.pend[e.pid['FY2026 P06']],)); s.commit()
+    # the approver is cleared for everything (pay and travel are booked by person, personal data): since decision 121 a
+    # reader who is not sees that detail only as approved, and nothing is approved here
+    s.q("update ul.principal set clearance = 'restricted' where tenant_id = ul.t() and principal_id = %s", (P['Approver'],)); s.commit()
     a0 = su(); C = {}
     for n_ in ('Planner', 'Approver'):
         ln = f'ig_{n_.lower()}_{str(s.tenant)[:6]}'
@@ -216,8 +219,10 @@ def main():
     ra = [cur(ap, m, sc='Actual', acc='Travel_Expense', cc=cc_t) for m in q1]; ap.commit()
     if sum(ra):
         cell_tr = dict(cell_q1, account='Travel_Expense', dims={'CostCentre': cc_t})
-        pl.execute("select ledger.spread_to_children(%s, %s, %s, 'like_actual')", (str(uuid.uuid4()), json.dumps(cell_tr), 60_000_00)); pl.commit()
-        la = [cur(pl, m, acc='Travel_Expense', cc=cc_t) for m in q1]; pl.commit()
+        # spread by the approver, who is cleared for the actual travel (booked by person): since decision 121 a planner who
+        # is not weighs by the part they may read, the rest only as approved, so their written lines cannot reveal it
+        ap.execute("select ledger.spread_to_children(%s, %s, %s, 'like_actual')", (str(uuid.uuid4()), json.dumps(cell_tr), 60_000_00)); ap.commit()
+        la = [cur(ap, m, acc='Travel_Expense', cc=cc_t) for m in q1]; ap.commit()
         wa = [Fr(abs(x)) for x in ra]
         sp['reference_profile'] = dict(actual=ra, got=la, ok=la == lr_split(60_000_00, [x / sum(wa) for x in wa]))
     else:
