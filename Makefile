@@ -8,7 +8,7 @@ PGDATA ?= $(CURDIR)/.pgdata
 PGBIN ?= $(shell pg_config --bindir 2>/dev/null || echo /usr/lib/postgresql/16/bin)
 T ?=
 
-.PHONY: check-rls check-migrations help deps deps-parquet deps-dev db-local db-local-stop db-up db-down schema db test test-all scale test-harness canvas tracker check lint ci import-v3
+.PHONY: web web-e2e gateway-dev deps-gateway check-rls check-migrations help deps deps-parquet deps-dev db-local db-local-stop db-up db-down schema db test test-all scale test-harness canvas tracker check lint ci import-v3
 
 help:            ## list the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | expand -t 18
@@ -22,8 +22,8 @@ deps-parquet:    ## install pyarrow, the engine's parquet extra, for t18's Parqu
 deps-dev:        ## install the lint tool (ruff)
 	$(PY) -m pip install "ruff>=0.5"
 
-deps-gateway:    ## install the gateway's Python dependencies (FastAPI, uvicorn, httpx; ADR 0008)
-	$(PY) -m pip install "fastapi>=0.115" "uvicorn>=0.30" "httpx>=0.27"
+deps-gateway:    ## install the gateway's Python dependencies, pinned so api/openapi.json is the same everywhere (ADR 0008)
+	$(PY) -m pip install "fastapi==0.168.5" "pydantic==2.13.5" "pydantic-core==2.46.5" "starlette==1.7.0" "uvicorn==0.55.0" "httpx==0.29.0"
 
 web:             ## build the web app (generated client checked, types checked) and run its unit checks (ADR 0008)
 	cd web/app && npm ci && npm run build && node --experimental-strip-types tests/grid_unit.ts

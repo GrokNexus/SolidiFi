@@ -23,7 +23,7 @@ the G1 and G2 phases of the grid, design mode and formula plan.
 
 Licences: FastAPI MIT, Pydantic MIT, Starlette BSD-3-Clause, uvicorn BSD-3-Clause, httpx BSD-3-Clause, React MIT,
 Vite MIT, @vitejs/plugin-react MIT, TypeScript Apache-2.0, Playwright Apache-2.0. All on the allowlist. Versions are
-pinned in `engine/pyproject.toml` (optional group `gateway`) and `web/app/package-lock.json`.
+pinned exactly in `engine/pyproject.toml` (optional group `gateway`; a newer Pydantic writes a different OpenAPI file, which t23 refuses) and `web/app/package-lock.json`.
 
 Not part of this approval: CodeMirror 6 (the formula editor, G2.2) and pyarrow in CI. Each waits on its own yes.
 
