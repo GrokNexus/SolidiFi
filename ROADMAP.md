@@ -18,7 +18,7 @@ session, so keep it to 30 lines or fewer.
 | Phase 0 safety fixes (architecture review 2026-12-24) | Phase 0 | pushed to claude/project-thread-s5v101 (e118165): decisions 99 to 106, t20; all functional tests green | P0.10 lockfile and pinned actions, P0.11 licence | a lock tool; the licence choice | 2026-12-24 |
 | Phase 1 robustness (architecture review 2026-12-24) | Phase 1 | pushed to claude/project-thread-s5v101 (b80e0c1), CI green: decisions 107 to 116 (edit locks, error codes, member check, token per transaction, calc pinned, stale grid refused, DuckDB bounds, caps, migrations, statistics and logs), ADR 0007 proposed | gateway and web items (P1.5 to P1.7, P1.9, P1.11, P1.17) | the owner's yes on gateway and web tools; ADR 0007 | 2026-12-24 |
 | One home and tracker | design home | done: this repo is the one design (the vNext channel copy frozen at its Dec 20 export); tools/tracker rebuilt to decisions 1 to 128 (Dec 25) | v0.13 review fixes as decisions 117 on | none | 2026-12-24 |
-| v0.13 review fixes | v0.13 comparison | decisions 117 to 123 pushed to claude/project-thread-s5v101 (8aa2cbd, CI green): t21, migrations 0004 to 0006. Decision 128 (Parquet export of a certified plan version, on Pentatope's yes to install pyarrow) and the tracker rebuilt to 1 to 128 committed locally | push 128 for review; section 12 item 82's check functions | the owner's yes to push | 2026-12-25 |
+| v0.13 review fixes | v0.13 comparison | decisions 117 to 123 and 128 pushed to claude/project-thread-s5v101 (CI green): t21, migrations 0004 to 0006, the Parquet export; pyarrow added to CI on Pentatope's yes | section 12 item 82's check functions | none | 2026-12-25 |
 | Grid, design mode and formula gaps (G0) | gaps task, Pentatope's "Start G0" | G0.1 to G0.4 pushed to claude/project-thread-s5v101: decisions 124 to 127 (logic and maths, time, lookups and totals over a dimension, allocate and finance), t22 (every cell of nine rules equal to the test's own sums) | G0.5 set-based incremental evaluator | the owner's yes to push | 2026-12-25 |
 | Working grid (M1) | none yet | not started | M1.1 grid base ADR | M0.3 tests green here | 2026-12-20 |
 
@@ -204,7 +204,7 @@ None of these block M0. Each is needed by the milestone shown.
 | Grid base | Port the canvas grid's behaviour into one production grid, then retire the canvas grid (recommended, ADR 0007); canvas grid.js in place (earlier recommendation, dropped for the reasons in ADR 0007); or the older studio grid | M1.1 |
 | Gateway framework | Decided at M1 start; Python to sit beside the engine | M1.4 |
 | Pilot target | Which industry and which prospect; this sets M3's data and M4's depth | M3 |
-| Pending installs | Apache AGE or Neo4j (graph view), platform-v3.md section 12. pyarrow is installed on the test machine (Dec 25, decision 128), not in CI | When a milestone needs them |
+| Pending installs | Apache AGE or Neo4j (graph view), platform-v3.md section 12. pyarrow is installed on the test machine and in CI (Dec 25, decision 128) | When a milestone needs them |
 
 ---
 

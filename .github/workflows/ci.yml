@@ -58,6 +58,8 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
       - name: dependencies
         run: make deps
+      - name: pyarrow for the Parquet export check (decision 128)
+        run: make deps-parquet
       - name: import and run_all on a stand-in
         run: sh scripts/test_import.sh
       - name: build and load the schema

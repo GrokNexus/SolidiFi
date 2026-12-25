@@ -168,7 +168,7 @@ why={'Calculation Studio':'Evaluator is Python, cell by cell (set-based evaluato
 'Data Integration':'Staging posts line by line; HR files not staged yet','Process Orchestration':'Workflows other than the close are declared only',
 'Enterprise Metadata':'Not yet run on a real company','Grid Engine':'One column dimension, no hierarchy expansion, no screens yet',
 'Variance Intelligence':'Not yet run on a real company','AI Intelligence':'No real language model behind it yet',
-'Deployment Management':'Promotion moves definitions, not link types, trees or master data','Publication Engine':'Snapshot parts and Parquet chunks not written for a plan version; Parquet not in CI',
+'Deployment Management':'Promotion moves definitions, not link types, trees or master data','Publication Engine':'Snapshot parts and Parquet chunks not written for a plan version',
 'Cross-model contracts':'Database checks what stops a contract, not its amounts'}
 for r in sub: r['holds_back']=why.get(r['subsystem'],'')
 w('subsystems.csv',['subsystem','before','now','built','holds_back'],sub)
@@ -210,7 +210,7 @@ work=[
 ('UI & grids','Platform UI design: Home and Opex plan screens','Waits on you','Pentatope','','Review the reworked Home and Opex plan, then extend the pattern to other screens','Waiting for your review',U+'13:19','Design canvas: Platform UI/UX design',''),
 ('Testing & quality','Rerun t07 and fix its as-was check','Waits on you','Pentatope','','Mark the task done','',U+'12:15','Thread: Rerun t07 and fix its as-was check',''),
 ('Core ledger & master data','Install Neo4j or AGE to benchmark a graph projection','Waits on you','Pentatope','','Say yes or not yet to the install','Install not approved',U+'Dec 18 23:55','platform-v3.md §12 item 9',''),
-('Publication & deployment','Install pyarrow to test the Parquet snapshot export','Done','Claude','','Push decision 128 (Parquet export) for review','Your yes to push','Dec 25 19:30','platform-v3.md §3 decision 128; §12 item 61; t18 G',''),
+('Publication & deployment','Install pyarrow to test the Parquet snapshot export (also in CI)','Done','Claude','','','','Dec 25 22:50','platform-v3.md §3 decision 128; §12 item 61; t18 G',''),
 ('Testing & quality','Test runner judges each test by its result files','Done','Claude','','','',U+'12:15','tests/run_all.py',''),
 ('Testing & quality','Functional tests t01 to t22 in CI on every push','Done','Claude','','Scale runs (t05, t08, t17 scale) are not in CI: rerun them on the Phase 1 schema','','Dec 24 12:01','.github/workflows/ci.yml',''),
 ('Consolidation & close','Consolidation engine (one operator, records, IC, NCI, CTA, cash flow)','Done','Claude','8','Accountant review','',U+'05:43','platform-v3.md §18.2',''),
@@ -231,7 +231,7 @@ work=[
 ('AI','AI layer (attribution, narratives, journals, proposals)','Done','Claude','6.5','Wire a real language model and test its narratives','No model connected yet',U+'05:43','platform-v3.md §16, §18.2',''),
 ('AI','Essbase-to-vNext config builder','Done','Claude','','Run one real Essbase outline and export through it','Needs a real Essbase export',U+'Dec 18 21:15','platform-v3.md §16.3',''),
 ('Publication & deployment','Deployment management (promotion dev to test to prod)','Done','Claude','7','Promote link types, trees and master data too','',U+'05:43','platform-v3.md §18.2',''),
-('Publication & deployment','Publication engine (certified snapshot)','Done','Claude','7.5','Write snapshot parts and Parquet chunks for a plan version; add pyarrow to CI','','Dec 25 19:30','platform-v3.md §18.2; decision 128',''),
+('Publication & deployment','Publication engine (certified snapshot)','Done','Claude','7.5','Write snapshot parts and Parquet chunks for a plan version','','Dec 25 22:50','platform-v3.md §18.2; decision 128',''),
 ('UI & grids','Grid engine (server side)','Done','Claude','6.5','Hierarchy expansion and more than one column dimension','',U+'05:43','platform-v3.md §18.2',''),
 ('UI & grids','Fix the 3 schema defects from the UX review (decisions 92 to 94: variance missing and direction, work item due date)','Done','Claude','','','','Dec 22 15:33','platform-v3.md §3 decisions 92 to 94',''),
 ('UI & grids','Grid changes from the R4 review (decisions 95 to 98: pinned reads, form read_at, cell states, stable ties)','Done','Claude','','','','Dec 22 16:49','platform-v3.md §3 decisions 95 to 98',''),

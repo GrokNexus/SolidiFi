@@ -139,4 +139,4 @@ num,decision,area,batch,status,note
 125,The rule language reads time the way planners write it,Planning & contracts,Dec 25 G0 rule language,Done,"2026-12-25 (SolidiFi repo; pushed to claude/project-thread-s5v101, Pentatope's yes)"
 126,The rule language looks up and totals over a dimension,Planning & contracts,Dec 25 G0 rule language,Done,"2026-12-25 (SolidiFi repo; pushed to claude/project-thread-s5v101, Pentatope's yes)"
 127,The rule language allocates and has the planning finance functions,Planning & contracts,Dec 25 G0 rule language,Done,"2026-12-25 (SolidiFi repo; pushed to claude/project-thread-s5v101, Pentatope's yes)"
-128,A certified plan version can also be exported as one Parquet file,Publication & deployment,Dec 25 Parquet export,Done,"2026-12-25 (SolidiFi repo; local commit, not pushed)"
+128,A certified plan version can also be exported as one Parquet file,Publication & deployment,Dec 25 Parquet export,Done,2026-12-25 (SolidiFi repo; pushed in e723a82; the Parquet check runs in CI)

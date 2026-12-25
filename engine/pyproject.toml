@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# pyarrow: Parquet export of a certified plan version (decision 128). Not installed in CI; t18 skips that check without it.
+# pyarrow: Parquet export of a certified plan version (decision 128). CI installs it (make deps-parquet); elsewhere t18 skips that check without it.
 parquet = ["pyarrow>=15"]
 dev = ["ruff>=0.5"]
 

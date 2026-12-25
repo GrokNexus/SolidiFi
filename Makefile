@@ -8,13 +8,16 @@ PGDATA ?= $(CURDIR)/.pgdata
 PGBIN ?= $(shell pg_config --bindir 2>/dev/null || echo /usr/lib/postgresql/16/bin)
 T ?=
 
-.PHONY: check-rls check-migrations help deps deps-dev db-local db-local-stop db-up db-down schema db test test-all scale test-harness canvas tracker check lint ci import-v3
+.PHONY: check-rls check-migrations help deps deps-parquet deps-dev db-local db-local-stop db-up db-down schema db test test-all scale test-harness canvas tracker check lint ci import-v3
 
 help:            ## list the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | expand -t 18
 
 deps:            ## install the engine's Python dependencies (read from engine/pyproject.toml)
 	$(PY) -m pip install $$($(PY) -c "import tomllib;print(' '.join(tomllib.load(open('engine/pyproject.toml','rb'))['project']['dependencies']))")
+
+deps-parquet:    ## install pyarrow, the engine's parquet extra, for t18's Parquet export check (decision 128; CI installs it)
+	$(PY) -m pip install $$($(PY) -c "import tomllib;print(' '.join(tomllib.load(open('engine/pyproject.toml','rb'))['project']['optional-dependencies']['parquet']))")
 
 deps-dev:        ## install the lint tool (ruff)
 	$(PY) -m pip install "ruff>=0.5"
