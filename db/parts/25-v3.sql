@@ -2191,6 +2191,7 @@ begin
   select clearance into c from ul.principal where tenant_id = b.tenant_id and principal_id = b.principal_id and active;
   if c is null then raise exception 'login % is not bound to an active principal', me; end if;
   perform set_config('ul.clearance', c, true);
+  perform set_config('ul.as_person', 'on', true);     -- decision 122: a login always reads as a person
   if exists (select 1 from ul.principal where tenant_id = b.tenant_id and principal_id = b.principal_id and kind = 'agent') then
     -- decision 72: an agent reads only where it may explain, and writes nowhere (it proposes)
     perform set_config('ul.entity_scope', ul.scope_and(ul.entity_scope_for(b.principal_id, b.application_id),
@@ -2253,9 +2254,7 @@ create trigger receipt_live_tx after insert on receipt referencing new table as 
 alter table claim add constraint claim_model_fk foreign key (tenant_id, application_id, model_id) references model (tenant_id, application_id, model_id);
 alter table claim add constraint claim_journal_fk foreign key (tenant_id, journal_id) references journal;
 alter table claim add constraint claim_workspace_fk foreign key (tenant_id, workspace_id) references workspace;
-alter table ul_cache.calc_cache drop constraint calc_cache_pkey;
-create unique index calc_cache_identity on ul_cache.calc_cache
-  (tenant_id, model_id, scenario_id, as_of_tx, rule_set_hash, workspace_id, cell_hash) nulls not distinct;
+alter table ul_cache.calc_cache drop constraint calc_cache_pkey;   -- its identity index is made with decision 122's columns (decision 84)
 
 -- Decision 61: a journal balances when, in every entity, book and unit it touches, its live lines (retractions
 -- taken out) sum to zero, and it has at least two lines. An empty journal does not balance (v2 said it did).
@@ -3745,6 +3744,13 @@ end $$;
 alter table ul_cache.calc_cache add column counterparty_id int, add column d1 int, add column d2 int, add column d3 int, add column d4 int,
   add column d5 int, add column d6 int, add column d7 int, add column d8 int, add column d9 int, add column d10 int,
   add column sensitivity text not null default 'none', add column how text;
+-- Decision 122: a calculation can be cached for readers at a clearance below restricted (view_clearance): it read the
+-- inputs more sensitive than that clearance as at the newest approved snapshot (hidden_tx, of the calculation's own
+-- scenario), the rest as at its commit. Null view_clearance: a calculation that read everything (the full view).
+alter table ul_cache.calc_cache add column view_clearance text, add column hidden_tx bigint;
+-- one row per workspace (decision 56: the main line's null counts as one value) and per view
+create unique index calc_cache_identity on ul_cache.calc_cache
+  (tenant_id, model_id, scenario_id, as_of_tx, rule_set_hash, workspace_id, view_clearance, cell_hash) nulls not distinct;
 
 -- the hash of the rules and contracts in force (kind, code, version and source), the cache's rule key for calculated models
 -- Decision 111: the rules and contracts a calculation runs, current (p_tx null) or as at commit p_tx: activated at or
@@ -3890,7 +3896,8 @@ end $$;
 -- Decision 121: on a ledger grid, totals the caller is not cleared for are read as at the newest approved snapshot of
 -- each scenario, never at the read's commit (the subtraction leak). hidden_as_of gives that commit per scenario for a
 -- caller not cleared for everything (null for a scenario with nothing approved: its hidden part is not included);
--- null for a cleared caller and for calculated grids (section 12 item 82).
+-- null for a cleared caller. Decision 122: a calculated grid read by such a caller is the calculation cached for their
+-- clearance (inputs more sensitive than it read as approved), and hidden_as_of is the approved commit it read them at.
 create function ledger.pivot(p_grid text, p_params jsonb default '{}', p_sort jsonb default '[]', p_page int default 1, p_page_size int default null)
 returns table (row_no int, row_key jsonb, cells jsonb, total_rows int, hidden_detail bool, as_of_tx bigint, read_from text,
                cell_states jsonb, next_cursor text, hidden_as_of jsonb)
@@ -3902,6 +3909,8 @@ declare b ul.login_binding := ul.bind_login(); g jsonb; sc text; v_from text; v_
         v_scope text := current_setting('ul.entity_scope', true); obs text; base text;
         v_cut bigint; v_k bigint; v_k2 bigint; v_chg bigint; v_curs jsonb; v_pin text := 'fresh'; v_try int := 0; v_defv int; v_cx jsonb := '{}';
         v_hcut bigint; v_lim bool := coalesce(ul.sensitivity_rank(current_setting('ul.clearance', true)), 0) < ul.sensitivity_rank('restricted'); v_hx jsonb := '{}';
+        v_view text := case when coalesce(ul.sensitivity_rank(current_setting('ul.clearance', true)), 0) < ul.sensitivity_rank('restricted')
+                            then coalesce(nullif(current_setting('ul.clearance', true), ''), 'none') end;
 begin
   -- decision 95: a cursor carries the read it continues
   if p_params ? 'cursor' then
@@ -4071,12 +4080,21 @@ begin
       v_tx := case when v_pin = 'cursor' then (v_cx->>sc)::bigint when v_pin = 'cut' then v_cut end;
       if v_pin = 'cursor' and (v_curs->>'h') is distinct from encode(v_hash, 'hex') then
         raise exception 'the rules changed since this page was read: open the grid again'; end if;
+      -- decision 122: a reader not cleared for everything reads the calculation made for their clearance, whose hidden
+      -- inputs were read as approved; a cleared reader reads the full one
+      -- a calculation is cached whole (every model of the scenario at once), so it exists when any of its rows does: a
+      -- model with no cells in a reader's view (all its inputs hidden and nothing approved) reads as empty, not missing
       select max(c.as_of_tx) into v_tx from ul_cache.calc_cache c join ul.scenario s on s.tenant_id = c.tenant_id and s.scenario_id = c.scenario_id
-       where c.tenant_id = b.tenant_id and c.model_id = v_model and s.code = sc and c.rule_set_hash = v_hash and c.workspace_id is null
-         and (v_tx is null or c.as_of_tx = v_tx);
+       where c.tenant_id = b.tenant_id and s.code = sc and c.rule_set_hash = v_hash and c.workspace_id is null
+         and c.view_clearance is not distinct from v_view and (v_tx is null or c.as_of_tx = v_tx);
       if v_tx is null and v_pin <> 'fresh' then
         raise exception 'model % in % has no calculation at the commit this read is pinned to: open the grid again', g->>'model', sc; end if;
-      if v_tx is null then raise exception 'model % in % is not calculated under the rules in force; the engine calculates it first', g->>'model', sc; end if;
+      if v_tx is null then raise exception 'model % in % is not calculated under the rules in force%; the engine calculates it first', g->>'model', sc,
+        case when v_view is not null then format(' for readers cleared to %s', v_view) else '' end; end if;
+      if v_lim then
+        v_hx := v_hx || jsonb_build_object(sc, (select max(c.hidden_tx) from ul_cache.calc_cache c join ul.scenario s on s.tenant_id = c.tenant_id
+                  and s.scenario_id = c.scenario_id and s.code = sc where c.tenant_id = b.tenant_id and c.as_of_tx = v_tx and c.rule_set_hash = v_hash and c.workspace_id is null and c.view_clearance is not distinct from v_view));
+      end if;
       -- decision 112: a fresh read serves a calculation only while nothing it read has changed since; a pinned read (cursor
       -- or cut) reads the calculation at its pin on purpose and is not checked
       if v_pin = 'fresh' then
@@ -4111,7 +4129,7 @@ begin
       from ul_cache.calc_cache c join ul.period p on p.tenant_id = c.tenant_id and p.period_id = c.period_id
       join ul.scenario s on s.tenant_id = c.tenant_id and s.scenario_id = c.scenario_id and s.code = sc
       where c.tenant_id = b.tenant_id and c.model_id = v_model and c.as_of_tx = v_tx and c.rule_set_hash = v_hash and c.workspace_id is null
-        and ul.scope_covers(v_scope, c.entity_id)
+        and c.view_clearance is not distinct from v_view and ul.scope_covers(v_scope, c.entity_id)
         and p.starts between (select starts from ul.period where tenant_id = b.tenant_id and label = v_from and grain = 'period')
                          and (select starts from ul.period where tenant_id = b.tenant_id and label = v_to and grain = 'period')
         and not exists (select 1 from jsonb_each(v_filters) f where not (f.value ? (case f.key when 'Entity' then ul.member_code(c.entity_id)
@@ -4164,7 +4182,7 @@ begin
                            'cut', case when coalesce(g->>'source', 'ledger') = 'ledger' then v_cut end, 'k', v_k,
                            'cx', case when coalesce(g->>'source', 'ledger') <> 'ledger' then v_cx end,
                            'h', case when coalesce(g->>'source', 'ledger') <> 'ledger' then encode(v_hash, 'hex') end),
-        p_page, case when v_lim and coalesce(g->>'source', 'ledger') = 'ledger' then v_hx end;
+        p_page, case when v_lim then v_hx end;
 end $$;
 
 -- A form is a grid with writable accounts of one model: its cells are booked through ledger.submit as that model's input,

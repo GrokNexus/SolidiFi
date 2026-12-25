@@ -110,8 +110,14 @@ def security(s, e):
     pos_links = lambda S: S.one("select count(*) from ul.link l where l.tenant_id = ul.t() and l.link_type_id = ul.lt(1, 'position_cc')")
     r['position_cc_links_visible'] = dict(admin=pos_links(ad), planner=pos_links(pl))
     ca, cp = e.consolidate(sc, p, node(e, 'TOTAL')), ep.consolidate(sc, p, node(ep, 'TOTAL'))
-    r['consolidation_same_for_planner'] = ca['tb'] == cp['tb']
+    # decision 122 (Pentatope's "Approved only"): a person's consolidated figures take detail above their clearance only as
+    # approved; nothing is approved here, so the planner's consolidation leaves out pay (booked by position, personal),
+    # while an account with no personal claims is the same for both
     r['salaries_in_planner_tb'] = cp['tb'].get(sal, 0)
+    pers = {a for (a,) in s.q("select distinct account_id from ul.claim where tenant_id = ul.t() and scenario_id = %s and sensitivity in ('personal', 'restricted')", (sc,))}
+    rent = e.acc['Rent']
+    r['d122_planner_consolidation_without_unapproved_pay'] = (rent not in pers and ca['tb'].get(rent) == cp['tb'].get(rent) is not None
+                                                              and r['salaries_in_planner_tb'] == 0 != ca['tb'].get(sal, 0))
     r['by_position_refused'] = refused(pl, "select * from ul.claim_by_slot(%s, %s, 'd4')", (sc, p), 'only in aggregate')
     r['by_cc_allowed_total'] = sum(int(v) for k, a, x, u, v in pl.q("select * from ul.claim_by_slot(%s, %s, 'd1', %s)", (sc, p, [sal])))
     r['by_cc_admin_total'] = sum(int(v) for k, a, x, u, v in s.q("select * from ul.claim_by_slot(%s, %s, 'd1', %s)", (sc, p, [sal])))
@@ -162,8 +168,9 @@ if __name__ == '__main__':
                         'pay_attrs_hidden': sec['person_pay_attrs_visible']['planner'] == 0 < sec['person_pay_attrs_visible']['admin'],
                         'person_links_hidden': sec['person_links_visible']['planner'] == 0 < sec['person_links_visible']['admin'],
                         'position_links_visible': sec['position_cc_links_visible']['planner'] == sec['position_cc_links_visible']['admin'] > 0,
-                        'cc_totals_equal': sec['by_cc_allowed_total'] == sec['by_cc_admin_total'] != 0,
-                        'plan_totals_equal': sec['plan_salaries']['planner'] == sec['plan_salaries']['admin'] != 0,
+                        # decision 122: the planner's totals by cost centre take personal pay only as approved (none is)
+                        'cc_totals_without_unapproved_pay': sec['by_cc_allowed_total'] == 0 != sec['by_cc_admin_total'],
+                        'plan_totals_without_unapproved_pay': sec['plan_salaries']['planner'] == 0 != sec['plan_salaries']['admin'],
                         'clearance_restored': sec['clearance_restored_after_aggregate'] == 'internal',
                         'k3_none_suppressed': not any(v['suppressed'] for v in sec['workforce_by_function_k3'].values()),
                         'k10_suppressed_below_10': all(v['suppressed'] == (v['positions'] < 10) and (v['pay'] is None) == v['suppressed'] for v in wf10.values()),

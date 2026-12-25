@@ -572,7 +572,12 @@ class Calc:
     half-even to its unit once, where it is made, and later steps read that rounded value (what a reader sees).
     A rolling scenario reads actuals up to its actuals-through month and calculates only after it."""
 
-    def __init__(self, e, scenario, tx=None, workspace=None, entities=None, overlay=None):
+    def __init__(self, e, scenario, tx=None, workspace=None, entities=None, overlay=None, view=None):
+        """view (decision 122): calculate as a reader cleared to that level sees it: claims more sensitive than the view
+        are read as at the newest approved snapshot of their scenario (ul.hidden_cut), the rest as at tx. A run as a
+        person (a session given a clearance below restricted: ul.as_person) takes their clearance as its view, so a
+        calculation run as a person never totals unapproved detail they may not see. The platform service reads
+        everything, and runs a view to cache it for readers at that clearance."""
         self.e, self.s = e, e.s
         # decision 111: the run is pinned to one commit, read once. Claims, definitions, scenario settings, model accounts
         # and entity currencies are all read as at that commit, so a run "as at tx" never mixes in later rules.
@@ -587,6 +592,13 @@ class Calc:
                                                      from ul.dim where tenant_id = ul.t() and application_id = %s and (role in ('entity', 'counterparty')
                                                      or (role = 'custom' and slot is not null))""", (e.app,))
                             if not e.s.one("select ul.cleared(%s)", (sens,))}
+        if view is None and self.hidden_dims and e.s.one("select current_setting('ul.as_person', true) = 'on'"):
+            view = self.clearance or 'internal'      # a read as a person; the platform service reads everything (ul.reader_view)
+        if view not in (None, 'none', 'internal', 'personal'):
+            if view != 'restricted':
+                raise ValueError('a view is a clearance: none, internal or personal')
+            view = None
+        self.view, self.hidden_tx = view, {}
         self.pidx = {p[0]: i for i, p in enumerate(e.periods)}
         self.plist = [p[0] for p in e.periods]
         self.pfy = {p[0]: p[2] for p in e.periods}
@@ -653,12 +665,22 @@ class Calc:
     def _read(self, scenario, pids, actual=False):
         # actuals that replace a forecast are the month's movements in the ledger book: an opening balance, an acquired
         # balance or a GAAP adjustment book is not a month's activity of a plan model
-        rows = self.s.q("""select c.claim_id, c.model_id, c.account_id, c.entity_id, c.counterparty_id, c.d1, c.d2, c.d3, c.d4, c.d5, c.d6, c.d7, c.d8,
-                                  c.d9, c.d10, c.period_id, c.unit_id, c.amount, c.kind
+        # decision 122: with a view, claims more sensitive than it are read as at the approved commit (none before one)
+        h = None
+        if self.view is not None:
+            h = self.hidden_tx.setdefault(scenario, self.s.one("select ul.hidden_cut(%s, %s)", (scenario, self.tx)))
+        cols_sql = """c.claim_id, c.model_id, c.account_id, c.entity_id, c.counterparty_id, c.d1, c.d2, c.d3, c.d4, c.d5, c.d6, c.d7, c.d8,
+                      c.d9, c.d10, c.period_id, c.unit_id, c.amount, c.kind"""
+        flt = """c.scenario_id = %s and c.period_id = any(%s)
+                 and (not %s or (c.flow_id = %s and (c.book_id is null or ul.member_code(c.book_id) = 'LEDGER')))"""
+        args = (scenario, list(pids), actual, self.e.flow.get('F_MVT'))
+        rows = self.s.q(f"""select {cols_sql}
                            from ul.claims_at(coalesce(%s, (select max(tx) from ul.commit_log where tenant_id = ul.t())), %s) c
-                           where c.scenario_id = %s and c.period_id = any(%s)
-                             and (not %s or (c.flow_id = %s and (c.book_id is null or ul.member_code(c.book_id) = 'LEDGER')))""",
-                        (self.tx, self.ws, scenario, list(pids), actual, self.e.flow.get('F_MVT')))
+                           where {flt} and (%s::text is null or ul.sensitivity_rank(c.sensitivity) <= ul.sensitivity_rank(%s::text))""",
+                        (self.tx, self.ws) + args + (self.view, self.view))
+        if h is not None:
+            rows += self.s.q(f"""select {cols_sql} from ul.claims_at(%s, null) c
+                               where {flt} and ul.sensitivity_rank(c.sensitivity) > ul.sensitivity_rank(%s::text)""", (h,) + args + (self.view,))
         cols = ('id', 'model', 'account', 'entity', 'cp', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'd10', 'pid', 'unit', 'amount', 'kind')
         return [dict(zip(cols, r)) for r in rows]
 
@@ -1168,15 +1190,17 @@ class Calc:
             cell = hashlib.sha256(json.dumps([m, a, list(k), pid]).encode()).hexdigest()
             rows.append(dict(m=self.cat.models[m], a=self.cat.account[a], p=pid, e=k[0], cp=k[1], d=list(k[2:]), u=self.unitof[(m, a, k)],
                              amt=amt, h=cell, sv=sv, how=how))
+        # decision 122: a view is cached under its clearance and the approved commit its hidden inputs were read at
+        htx = self.hidden_tx.get(self.sc) if self.view is not None else None
         s.q("""delete from ul_cache.calc_cache where tenant_id = ul.t() and scenario_id = %s and as_of_tx = %s and rule_set_hash = %s
-               and workspace_id is not distinct from %s""", (self.sc, tx, h, self.ws))
+               and workspace_id is not distinct from %s and view_clearance is not distinct from %s""", (self.sc, tx, h, self.ws, self.view))
         s.q("""insert into ul_cache.calc_cache (tenant_id, model_id, scenario_id, as_of_tx, rule_set_hash, workspace_id, cell_hash, period_id, entity_id,
-                 account_id, unit_id, amount, counterparty_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, sensitivity, how)
+                 account_id, unit_id, amount, counterparty_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, sensitivity, how, view_clearance, hidden_tx)
                select ul.t(), r.m, %s, %s, %s, %s, decode(r.h, 'hex'), r.p, r.e, r.a, r.u, r.amt, r.cp, r.d[1], r.d[2], r.d[3], r.d[4], r.d[5], r.d[6],
-                      r.d[7], r.d[8], r.d[9], r.d[10], r.sv, r.how
+                      r.d[7], r.d[8], r.d[9], r.d[10], r.sv, r.how, %s, %s
                from jsonb_to_recordset(%s) r(m int, a int, p int, e int, cp int, d int[], u smallint, amt bigint, h text, sv text, how text)""",
-            (self.sc, tx, h, self.ws, json.dumps(rows)))
-        return dict(cells=len(rows), as_of_tx=tx, rules_hash=bytes(h).hex(), findings=len(self.findings))
+            (self.sc, tx, h, self.ws, self.view, htx, json.dumps(rows)))
+        return dict(cells=len(rows), as_of_tx=tx, rules_hash=bytes(h).hex(), findings=len(self.findings), view=self.view, hidden_tx=htx)
 
     # ---- dependency analysis
     def upstream(self, model, account):
@@ -1330,6 +1354,18 @@ def plan_lines(c, pid_from, pid_to):
         totals[f'{m}|{a}|{unit}'] += amt
     rows.sort()
     return rows, dict(sorted(totals.items()))
+
+
+def cache_views(e, scenario, tx=None):
+    """Decision 122: cache a scenario's calculation for every reader. The full calculation (for readers cleared for
+    everything), then one view per clearance below restricted that an active principal of the tenant holds, each reading
+    the inputs more sensitive than it as at the newest approved snapshot. A calculated grid serves each reader the one
+    made for their clearance. Run by the service (cleared for everything)."""
+    out = [Calc(e, scenario, tx=tx).cache()]
+    for (v,) in e.s.q("""select distinct clearance from ul.principal where tenant_id = ul.t() and active
+                         and ul.sensitivity_rank(clearance) < ul.sensitivity_rank('restricted') order by 1"""):
+        out.append(Calc(e, scenario, tx=out[0]['as_of_tx'], view=v).cache())
+    return out
 
 
 def build_snapshot(e, snapshot):

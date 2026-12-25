@@ -534,7 +534,19 @@ def graph_section():
     G['seconds_consolidation_view'] = round(time.time() - t1, 1)
     r1 = ge.explain(A, B, N('S_Europe'), reader=CE)
     strip = lambda r: {a: {k: v for k, v in tb.items() if k != 'reader'} for a, tb in r['tables'].items()}
-    G['controller_equals_unscoped'] = strip(r0) == strip(r1)
+    # decision 122 (Pentatope's "Approved only"): the controller (internal) reads detail above their clearance only as
+    # approved, and nothing is approved here; so their explanation equals the unscoped one on every account that holds
+    # no personal claims, and leaves out the unapproved pay on those that do
+    gs.q("select set_config('ul.clearance', 'restricted', true)")      # this session's own read of which accounts hold personal claims
+    pers = {a for (a,) in gs.q("select distinct account_id from ul.claim where tenant_id = ul.t() and scenario_id = %s and sensitivity in ('personal', 'restricted')", (SC,))}
+    booked = {a for (a,) in gs.q("select distinct account_id from ul.claim where tenant_id = ul.t() and scenario_id = %s", (SC,))}
+    gs.rollback()
+    s0, s1 = strip(r0), strip(r1)
+    differ = {a for a in set(s0) | set(s1) if s0.get(a) != s1.get(a)}
+    # what differs: the accounts that hold personal claims, and only accounts the consolidation derives from them (CTA,
+    # equity and NCI lines, which nobody books); every booked account without personal claims is the same
+    G['controller_equals_unscoped_without_unapproved_pay'] = bool(differ & pers) and differ <= pers | (set(s0) - booked)
+    G['controller_differs_on'] = sorted(ge.code[a] for a in differ)
     G['consolidation_exact'] = ok(r0) and ok(r1)
     G['structure_items'] = [(i['id'], i['kind'], i['change']) for i in r0['items']]
     G['each_structure_item_names_its_change_set'] = len(r0['items']) == 2 and all(i['change_set'] for i in r0['items'])
@@ -626,7 +638,7 @@ def graph_section():
     G['guard_refuses_for_controller'] = refused(gs, lambda: ai.event(gs, wc, AG, 'explained', 'explained', txt, {'table': sm}), 'narrative refused for its reader')
     G['guard_accepts_for_hr'] = not refused(gs, lambda: ai.event(gs, wh, AG, 'explained', 'explained', txt, {'table': sm}), 'zzz')
     gs.close()
-    G['pass'] = (G['total_refused_for_controller'] and G['controller_equals_unscoped'] and G['consolidation_exact'] and G['hr_exact']
+    G['pass'] = (G['total_refused_for_controller'] and G['controller_equals_unscoped_without_unapproved_pay'] and G['consolidation_exact'] and G['hr_exact']
                  and G['each_structure_item_names_its_change_set'] and G['booking_found'] and G['position_misbookings_are_notes_not_steps']
                  and G['controller_sees_no_position_notes'] and G['booking_line_has_path'] and G['d4_refused_for_controller']
                  and G['d4_exact'] and G['assignment_moves_cost_between_functions'] and G['d4_position_booking_is_a_note']

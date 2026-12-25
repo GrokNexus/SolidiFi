@@ -620,6 +620,50 @@ create function ul.cs_definitions(p_cs uuid) returns table (kind text, code text
   where r.tenant_id = ul.t() and d.status = 'active' and d.tx_to is null
     and r.to_link_type_id in (select l.link_type_id from ul.link l where l.tenant_id = ul.t() and l.change_set_id = p_cs) $$;
 
+-- Decision 122 (section 12 item 82, Pentatope's "Approved only", 2026-12-25 10:46): calculated and consolidated figures
+-- follow decision 121. ul.reader_view() is the clearance of a read made as a person (ul.as_person: set by ul.bind_login
+-- for every ledger login and by an engine session given a clearance), when it is below restricted; null for the platform
+-- service and for anyone cleared for everything. ul.clearance alone cannot say it: functions that raise it for one read
+-- put back 'internal' when it was unset.
+create function ul.reader_view() returns text language sql stable parallel safe as $$
+  select v from (select coalesce(nullif(current_setting('ul.clearance', true), ''), 'internal') v) x
+  where current_setting('ul.as_person', true) = 'on' and ul.sensitivity_rank(v) < ul.sensitivity_rank('restricted') $$;
+
+-- The maintained totals and the unmerged write log of a scenario (one row per total or log row; n: claims in it, 1 for a
+-- log row), as a reader at clearance p_view sees them: totals more sensitive than p_view as at the newest approved
+-- snapshot (ul.hidden_cut: today's totals less those claims committed after it, plus those retracted after it), and
+-- none of them when nothing is approved. p_view null: every total as it stands (the service, or a cleared reader).
+-- The consolidated reads (ul.tb_cells, ul.claim_tb) and the drivers (ul.claim_driver) read through it; ul.claim_by_slot
+-- applies the same rule to the claims it sums.
+create function ul.tb_rows(p_scenario int, p_view text)
+returns table (period_id int, entity_id int, account_id int, flow_id int, counterparty_id int, book_id int, unit_id smallint,
+               amount bigint, n bigint)
+language plpgsql volatile as $$
+declare v_h bigint;
+begin
+  if p_view is not null then
+    v_h := ul.hidden_cut(p_scenario, (select max(l.tx) from ul.commit_log l where l.tenant_id = ul.t()));
+  end if;
+  return query
+    select x.period_id, x.entity_id, x.account_id, x.flow_id, x.counterparty_id, x.book_id, x.unit_id, x.amount, x.n
+    from ul.tb_total x where x.tenant_id = ul.t() and x.scenario_id = p_scenario
+      and (p_view is null or v_h is not null or ul.sensitivity_rank(x.sensitivity) <= ul.sensitivity_rank(p_view))
+    union all
+    select x.period_id, x.entity_id, x.account_id, x.flow_id, x.counterparty_id, x.book_id, x.unit_id, x.amount, 1::bigint
+    from ul.tb_write_log x where x.tenant_id = ul.t() and x.scenario_id = p_scenario
+      and (p_view is null or v_h is not null or ul.sensitivity_rank(x.sensitivity) <= ul.sensitivity_rank(p_view))
+    union all
+    select c.period_id, c.entity_id, c.account_id, c.flow_id, coalesce(c.counterparty_id, 0), coalesce(c.book_id, 0), c.unit_id, -c.amount, -1::bigint
+    from ul.claim c where p_view is not null and v_h is not null and c.tenant_id = ul.t() and c.tx > v_h and c.scenario_id = p_scenario
+      and c.workspace_id is null and ul.sensitivity_rank(c.sensitivity) > ul.sensitivity_rank(p_view)
+    union all
+    select c.period_id, c.entity_id, c.account_id, c.flow_id, coalesce(c.counterparty_id, 0), coalesce(c.book_id, 0), c.unit_id, c.amount, 1::bigint
+    from ul.claim_retraction r join ul.claim c on c.tenant_id = r.tenant_id and c.scenario_class = r.scenario_class
+      and c.fiscal_year = r.fiscal_year and c.claim_id = r.claim_id
+    where p_view is not null and v_h is not null and r.tenant_id = ul.t() and r.tx > v_h and c.scenario_id = p_scenario
+      and c.workspace_id is null and ul.sensitivity_rank(c.sensitivity) > ul.sensitivity_rank(p_view);
+end $$;
+
 -- ===========================================================================================
 -- Sensitivity hides the grain, never the money. Row security on personal claims (pay by position) would make
 -- every statement, consolidation and allocation silently wrong for anyone without clearance. So engines read
@@ -635,7 +679,7 @@ language plpgsql volatile as $$
 -- close is derived on read, never booked), so the trial balance balances in any year. p_fy null: every year's
 -- P&L as booked (the consolidation reads it month by month and closes each year itself).
 declare v_caller text := coalesce(nullif(current_setting('ul.clearance', true), ''), 'internal');
-        v_re int;
+        v_re int; v_view text := ul.reader_view();
 begin
   perform set_config('ul.clearance', 'restricted', true);
   select min(c.account_id) into v_re from ul.account_class c
@@ -645,11 +689,7 @@ begin
            case when p_fy is not null and a.statement_class in ('revenue','expense') and p.fiscal_year < p_fy
                 then v_re else t.account_id end,
            t.flow_id, t.counterparty_id, t.unit_id::int, t.period_id, sum(t.amount)::numeric
-    from (select x.period_id, x.entity_id, x.account_id, x.flow_id, x.counterparty_id, x.book_id, x.unit_id, x.amount from ul.tb_total x
-          where x.tenant_id = ul.t() and x.scenario_id = p_scenario
-          union all
-          select x.period_id, x.entity_id, x.account_id, x.flow_id, x.counterparty_id, x.book_id, x.unit_id, x.amount from ul.tb_write_log x
-          where x.tenant_id = ul.t() and x.scenario_id = p_scenario) t
+    from ul.tb_rows(p_scenario, v_view) t      -- decision 122: a reader's hidden detail as approved
     join ul.period p on p.tenant_id = ul.t() and p.period_id = t.period_id
     join ul.account_class a on a.tenant_id = ul.t() and a.account_id = t.account_id and a.tx_to is null
     where p.starts <= p_through
@@ -669,16 +709,12 @@ create function ul.tb_cells(p_scenario int, p_through date)
 returns table (period_id int, entity_id int, account_id int, flow_id int, counterparty_id int, book_id int, unit_id int,
                amount bigint, n bigint)
 language plpgsql volatile as $$
-declare v_caller text := coalesce(nullif(current_setting('ul.clearance', true), ''), 'internal');
+declare v_caller text := coalesce(nullif(current_setting('ul.clearance', true), ''), 'internal'); v_view text := ul.reader_view();
 begin
   perform set_config('ul.clearance', 'restricted', true);
   return query
     select t.period_id, t.entity_id, t.account_id, t.flow_id, t.counterparty_id, t.book_id, t.unit_id::int, t.amount, t.n
-    from (select x.period_id, x.entity_id, x.account_id, x.flow_id, x.counterparty_id, x.book_id, x.unit_id, x.amount, x.n
-          from ul.tb_total x where x.tenant_id = ul.t() and x.scenario_id = p_scenario
-          union all
-          select x.period_id, x.entity_id, x.account_id, x.flow_id, x.counterparty_id, x.book_id, x.unit_id, x.amount, 1::bigint
-          from ul.tb_write_log x where x.tenant_id = ul.t() and x.scenario_id = p_scenario) t
+    from ul.tb_rows(p_scenario, v_view) t     -- decision 122: a reader's hidden detail as approved
     join ul.period p on p.tenant_id = ul.t() and p.period_id = t.period_id
     join ul.account_class a on a.tenant_id = ul.t() and a.account_id = t.account_id and a.tx_to is null
     where p.starts <= p_through and a.statement_class <> 'statistical';
@@ -691,16 +727,12 @@ end $$;
 create function ul.claim_driver(p_scenario int, p_through date, p_role text)
 returns table (entity_id int, account_id int, counterparty_id int, unit_id int, period_id int, amount numeric)
 language plpgsql volatile as $$
-declare v_caller text := coalesce(nullif(current_setting('ul.clearance', true), ''), 'internal');
+declare v_caller text := coalesce(nullif(current_setting('ul.clearance', true), ''), 'internal'); v_view text := ul.reader_view();
 begin
   perform set_config('ul.clearance', 'restricted', true);
   return query
     select t.entity_id, t.account_id, nullif(t.counterparty_id, 0), t.unit_id::int, t.period_id, sum(t.amount)::numeric
-    from (select x.period_id, x.entity_id, x.account_id, x.counterparty_id, x.unit_id, x.amount from ul.tb_total x
-          where x.tenant_id = ul.t() and x.scenario_id = p_scenario
-          union all
-          select x.period_id, x.entity_id, x.account_id, x.counterparty_id, x.unit_id, x.amount from ul.tb_write_log x
-          where x.tenant_id = ul.t() and x.scenario_id = p_scenario) t
+    from ul.tb_rows(p_scenario, v_view) t     -- decision 122: a reader's hidden detail as approved
     join ul.period p on p.tenant_id = ul.t() and p.period_id = t.period_id
     join ul.account_class a on a.tenant_id = ul.t() and a.account_id = t.account_id and a.tx_to is null
     where p.starts <= p_through and a.statement_class = 'statistical' and a.consol_role = p_role
@@ -715,7 +747,7 @@ create function ul.claim_by_slot(p_scenario int, p_period int, p_slot text, p_ac
 returns table (slot_member int, account_id int, extra_member int, unit_id int, amount numeric)
 language plpgsql volatile as $$
 declare v_caller text := coalesce(nullif(current_setting('ul.clearance', true), ''), 'internal');
-        v_sens text;
+        v_sens text; v_view text := ul.reader_view(); v_h bigint;
 begin
   -- a booked column: a slot d1..d10, or the conformed entity and counterparty columns (API usage by customer tier)
   if p_slot !~ '^(d([1-9]|10)|entity_id|counterparty_id)$' or (p_extra is not null and p_extra !~ '^(d([1-9]|10)|entity_id|counterparty_id)$') then
@@ -725,12 +757,16 @@ begin
                                              case when coalesce(p_extra, p_slot) ~ '^d' then substr(coalesce(p_extra, p_slot), 2)::int end)
      and ul.sensitivity_rank(d.sensitivity) > ul.sensitivity_rank(v_caller);
   if v_sens is not null then raise exception 'slot % is % data; this caller may read it only in aggregate', p_slot, v_sens; end if;
+  -- decision 122: a person's totals take the claims more sensitive than them as at the newest approved snapshot only
+  if v_view is not null then
+    v_h := ul.hidden_cut(p_scenario, (select max(l.tx) from ul.commit_log l where l.tenant_id = ul.t())); end if;
   perform set_config('ul.clearance', 'restricted', true);
   return query execute format(
     'select c.%I, c.account_id, %s, c.unit_id::int, sum(c.amount)::numeric from ul.claim c
       where c.tenant_id = ul.t() and c.scenario_id = $1 and c.period_id = $2 and c.workspace_id is null
-        and ($3::int[] is null or c.account_id = any($3)) group by 1, 2, 3, 4',
-    p_slot, coalesce(quote_ident(p_extra), 'null::int')) using p_scenario, p_period, p_accounts;
+        and ($3::int[] is null or c.account_id = any($3))
+        and ($4::text is null or ul.sensitivity_rank(c.sensitivity) <= ul.sensitivity_rank($4) or c.tx <= $5) group by 1, 2, 3, 4',
+    p_slot, coalesce(quote_ident(p_extra), 'null::int')) using p_scenario, p_period, p_accounts, v_view, v_h;
   perform set_config('ul.clearance', v_caller, true);
 end $$;
 grant execute on function ul.claim_tb(int, date, int, int[]), ul.tb_cells(int, date), ul.claim_driver(int, date, text), ul.claim_by_slot(int, int, text, int[], text) to app;

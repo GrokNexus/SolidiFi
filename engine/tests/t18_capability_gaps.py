@@ -25,7 +25,7 @@ from tests.companies import COMPANIES
 from ulp.db import connect, Session
 from ulp.pack import Loader
 from packs.default import PACK
-from ulp.rules import Calc, Catalog, compile_source, CompileError, trace_text, goal_seek
+from ulp.rules import Calc, Catalog, compile_source, CompileError, trace_text, goal_seek, cache_views
 
 RESULTS = 'results'
 PLAN_MONTHS = [f'FY2026 P{m:02d}' for m in range(1, 13)] + [f'FY2027 P{m:02d}' for m in range(1, 4)]
@@ -581,11 +581,16 @@ def rule_language():
     R['downstream_expected'] = down == {('Workforce', 'Salaries'), ('Workforce', 'Benefits'), ('Opex', 'Salaries'), ('Opex', 'Benefits'),
                                         ('CashFlow', 'CF_Payroll_Paid'), ('CashFlow', 'CF_Net')}
     # what a reader not cleared for positions sees: totals, never a position's cell
+    was_clr = s.clearance
     s.set_reader('internal', s.scope); s.commit()
     c2 = Calc(Engine(s), 'Plan')
     pos_cell = next(k for m, a, k, pid, amt, how in c.rows('Workforce') if a == 'Salaries' and k[5] is not None)
     R['position_cell_hidden'] = refused(s, lambda: c2.value('Workforce', 'Salaries', pos_cell, 'FY2026 P06'), 'not cleared')
-    R['cost_centre_total_complete'] = c2.total('Opex', 'Salaries') == c.total('Opex', 'Salaries')
+    # decision 122: a calculation run as that reader reads position-level inputs as approved (nothing is approved here),
+    # the same figures as the service's view for their clearance, and not the full total
+    s.set_reader(was_clr, s.scope); s.commit()
+    c3 = Calc(Engine(s), 'Plan', view='internal')
+    R['d122_reader_run_is_its_view'] = c2.view == 'internal' and c2.total('Opex', 'Salaries') == c3.total('Opex', 'Salaries') != c.total('Opex', 'Salaries')
     R['ok'] = ok(R)
     return R
 
@@ -1094,12 +1099,14 @@ def grids():
     pl, ap = C['Planner'], C['Approver']
     R['not_cached_refused'] = refused(pl, lambda: pl.execute("select * from ledger.pivot('opex_by_cc')"), 'not calculated under the rules in force')
     t0 = time.time()
-    R['cache'] = c.cache()
+    # decision 122: the full calculation and one view per clearance readers hold (internal, personal)
+    views = cache_views(e, 'Plan')
+    R['cache'] = views[0]
     s.commit()
     R['cache_seconds'] = round(time.time() - t0, 2)
     piv = lambda c_, *a: c_.execute("select row_no, row_key, cells, total_rows, hidden_detail, as_of_tx from ledger.pivot(%s, %s, %s, %s, %s)", a).fetchall()
-    rows = piv(pl, 'opex_by_cc', '{}', '[]', 1, 1000)
-    pl.commit()
+    rows = piv(ap, 'opex_by_cc', '{}', '[]', 1, 1000)
+    ap.commit()
     exp = defaultdict(int)
     for k, v in X.items():
         if k[0] == 'Opex' and k[1] in ('Salaries', 'Benefits') and k[4] in ('FY2026 P01', 'FY2026 P02', 'FY2026 P03'):
@@ -1113,30 +1120,38 @@ def grids():
     R['calculated_grid_equals_cells']['ok'] = R['calculated_grid_equals_cells']['different'] == 0 and len(got) > 20
     R['as_of_reported'] = rows[0][5] == R['cache']['as_of_tx']
     # sorted by a column, biggest first, and paged
-    full = piv(pl, 'opex_by_cc', '{}', json.dumps([{'by': 'col:FY2026 P02', 'dir': 'desc'}]), 1, 1000)
+    full = piv(ap, 'opex_by_cc', '{}', json.dumps([{'by': 'col:FY2026 P02', 'dir': 'desc'}]), 1, 1000)
     vals = [float(r[2].get('FY2026 P02') or 0) for r in full]
     R['sorted_desc'] = vals == sorted(vals, reverse=True)
-    p2 = piv(pl, 'opex_by_cc', '{}', json.dumps([{'by': 'col:FY2026 P02', 'dir': 'desc'}]), 2, 5)
+    p2 = piv(ap, 'opex_by_cc', '{}', json.dumps([{'by': 'col:FY2026 P02', 'dir': 'desc'}]), 2, 5)
     R['page_2_is_rows_6_to_10'] = [r[1] for r in p2] == [r[1] for r in full[5:10]] and p2[0][0] == 6 and p2[0][3] == len(full)
     # decision 95: a calculated grid's cursor continues the same calculation (page 2 by cursor = rows 6 to 10, same as_of_tx)
-    pc = lambda *a_: pl.execute("select row_key, as_of_tx, next_cursor from ledger.pivot(%s, %s, %s, %s, %s)", a_).fetchall()
+    pc = lambda *a_: ap.execute("select row_key, as_of_tx, next_cursor from ledger.pivot(%s, %s, %s, %s, %s)", a_).fetchall()
     c1 = pc('opex_by_cc', '{}', json.dumps([{'by': 'col:FY2026 P02', 'dir': 'desc'}]), 1, 5)
     c2 = pc('opex_by_cc', json.dumps({'cursor': c1[-1][2]}), '[]', 1, None)
-    pl.commit()
+    ap.commit()
     R['calculated_cursor_continues'] = [r[0] for r in c2] == [r[1] for r in full[5:10]] and c2[0][1] == c1[0][1] == full[0][5]
-    p_sorted_rows = piv(pl, 'opex_by_cc', '{}', json.dumps([{'by': 'row:CostCentre', 'dir': 'desc'}, {'by': 'row:Account'}]), 1, 1000)
+    p_sorted_rows = piv(ap, 'opex_by_cc', '{}', json.dumps([{'by': 'row:CostCentre', 'dir': 'desc'}, {'by': 'row:Account'}]), 1, 1000)
     keys = [(r[1]['CostCentre'], r[1]['Account']) for r in p_sorted_rows]
     R['sorted_by_rows'] = keys == sorted(keys, key=lambda x: (tuple(-ord(ch) for ch in x[0]), x[1]))
-    flt = piv(pl, 'opex_by_cc', json.dumps({'filters': {'Entity': ['OpsEU']}}), '[]', 1, 1000)
+    flt = piv(ap, 'opex_by_cc', json.dumps({'filters': {'Entity': ['OpsEU']}}), '[]', 1, 1000)
     R['filter_by_entity'] = len(flt) > 0 and all(r[1]['Entity'] == 'OpsEU' for r in flt)
     pl.commit()
-    # a reader not cleared for positions: one row per entity, marked hidden, with the complete total
+    # decision 122: a reader not cleared for positions (the planner, internal) reads the calculation made for their
+    # clearance, whose position-level inputs are read as approved; nothing is approved here, so pay is not in it.
+    # The approver (personal) reads the full figures, position by position
     hid_rows = piv(pl, 'pay_by_position', '{}', '[]', 1, 1000)
     clr_rows = piv(ap, 'pay_by_position', '{}', '[]', 1, 1000)
     pl.commit(); ap.commit()
     tot = lambda rows: sum(float(v) for r in rows for v in r[2].values())
-    R['uncleared_sees_totals_only'] = (all(r[1]['Position'] is None and r[4] for r in hid_rows) and tot(hid_rows) == tot(clr_rows)
-                                       and len(clr_rows) > len(hid_rows) and all(r[1]['Position'] for r in clr_rows))
+    iv = next(v for v in views if v['view'] == 'internal')
+    vc = Calc(Engine(s), 'Plan', view='internal')
+    vtot = sum(amt for m, a, k, pid, amt, how in vc.rows('Workforce') if a == 'Salaries' and pid == e.pid['FY2026 P01'])
+    R['views_cached'] = sorted(v['view'] or 'full' for v in views)
+    R['d122_uncleared_reads_its_view'] = (all(r[1]['Position'] is None for r in hid_rows) and tot(hid_rows) == vtot < tot(clr_rows)
+                                          and iv['hidden_tx'] is None and all(r[1]['Position'] for r in clr_rows))
+    hx = pl.execute("select hidden_as_of from ledger.pivot('pay_by_position')").fetchone(); pl.commit()
+    R['d122_hidden_as_of_says_nothing_approved'] = hx is None or hx[0] == {'Plan': None}
     # actual against plan from the ledger with variance: delta, percentage and direction worked out here
     av = piv(pl, 'rent_actual_vs_plan', '{}', json.dumps([{'by': 'variance:pct', 'dir': 'desc'}]), 1, 100)
     pl.commit()
@@ -1168,25 +1183,25 @@ def grids():
                                                                      (str(uuid.uuid4()), json.dumps([dict(cells[0], account='Salaries')]))), 'not writable in form opex_input')
     # decision 112: the form's save changed the Plan claims after the cached calculation, so a fresh read of the calculated
     # grid is refused (it would show figures without the save) until the engine calculates it again at a later commit
-    R['stale_after_input_refused'] = refused(pl, lambda: pl.execute("select * from ledger.pivot('opex_by_cc')"), 'inputs changed at commit')
+    R['stale_after_input_refused'] = refused(ap, lambda: ap.execute("select * from ledger.pivot('opex_by_cc')"), 'inputs changed at commit')
     R['cursor_still_reads_its_calculation'] = len(pc('opex_by_cc', json.dumps({'cursor': c1[-1][2]}), '[]', 1, None)) == 5
     pl.commit()
-    again = Calc(Engine(s), 'Plan').cache(); s.commit()
-    R['fresh_after_recalculation'] = piv(pl, 'opex_by_cc', '{}', '[]', 1, 1000)[0][5] == again['as_of_tx'] > R['cache']['as_of_tx']
-    pl.commit()
+    again = cache_views(Engine(s), 'Plan')[0]; s.commit()
+    R['fresh_after_recalculation'] = piv(ap, 'opex_by_cc', '{}', '[]', 1, 1000)[0][5] == again['as_of_tx'] > R['cache']['as_of_tx']
+    ap.commit()
     R['form_refuses_wrong_combination'] = refused(pl, lambda: pl.execute("select ledger.submit_form(%s, 'opex_input', %s)",
                                                                          (str(uuid.uuid4()), json.dumps([dict(cells[0], entity='OpsEU')]))), 'not a combination the links allow')
     # a rule change makes the cache stale: the grid refuses until the engine calculates again
     La.apply({'_replace': True, 'definitions': [{'kind': 'rule', 'code': 'wf_benefits', 'lang': 'ulr',
               'source': 'rule wf_benefits\n  model Workforce\n  Benefits = Salaries * Benefit_Rate[CostCentre = none, Position = none] * 2\nend'}]}, 'rule change')
     s.commit()
-    R['stale_after_rule_change'] = refused(pl, lambda: pl.execute("select * from ledger.pivot('opex_by_cc')"), 'not calculated under the rules in force')
-    R['cursor_refused_after_rule_change'] = refused(pl, lambda: pl.execute("select * from ledger.pivot('opex_by_cc', %s)", (json.dumps({'cursor': c1[-1][2]}),)),
+    R['stale_after_rule_change'] = refused(ap, lambda: ap.execute("select * from ledger.pivot('opex_by_cc')"), 'not calculated under the rules in force')
+    R['cursor_refused_after_rule_change'] = refused(ap, lambda: ap.execute("select * from ledger.pivot('opex_by_cc', %s)", (json.dumps({'cursor': c1[-1][2]}),)),
                                                     'rules changed since this page was read')
-    Calc(Engine(s), 'Plan').cache()
+    cache_views(Engine(s), 'Plan')
     s.commit()
-    after = piv(pl, 'opex_by_cc', '{}', '[]', 1, 1000)
-    pl.commit()
+    after = piv(ap, 'opex_by_cc', '{}', '[]', 1, 1000)
+    ap.commit()
     ben = lambda rows: sum(float(v) for r in rows if r[1]['Account'] == 'Benefits' for v in r[2].values())
     R['recalculated_after_rule_change'] = abs(ben(after) - 2 * ben(rows)) <= len(after) * 3
     R['ok'] = ok(R)

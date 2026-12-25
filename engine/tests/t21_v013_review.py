@@ -10,6 +10,8 @@ the fifth item, members of the right dimensions, is decision 109 and tested in t
        cannot place are listed for a person (synthetic runs, then the ERP onboarding builder)
   121  (Pentatope's "Snapshots only", 2026-12-24 23:58) a reader not cleared for some detail gets the totals over it only
        as at the newest approved snapshot: the two-reads-one-commit-apart subtraction gives 0, on every read route
+  122  (Pentatope's "Approved only", 2026-12-25 10:46) the same for calculated grids, a calculation run as a reader and the
+       consolidated reads: one person's pay moves none of them for that reader until an approval
 
 Every expected figure is worked out here, not read back from what is tested. Synthetic data only."""
 import sys, json, random, time
@@ -22,7 +24,7 @@ from tests.t01_dayone import OUT
 from tests.t14_ledger_api import su, login
 from tests.t18_capability_gaps import Writer, add_projects, plan_data, rule_set, certify_build, publish
 from ulp.pack import Loader
-from ulp.rules import Calc
+from ulp.rules import Calc, cache_views
 from ulp.db import connect
 from tests.t03_scenarios import mid as _mid
 
@@ -502,6 +504,121 @@ def leak():
     return R
 
 
+# ======================================================================================= 122: calculated and consolidated
+def approve(s, e, P, scen, model_id, p_from, p_to, code):
+    """An approved snapshot of a scenario: sealed history, a rule set, a built snapshot, a publication (prepared by
+    Admin, approved by Approver). Returns (sealed commit, publication commit)."""
+    ok_ = seal_long(s)
+    sealed = s.one("select sealed_tx from ul.tenant where tenant_id = ul.t()")
+    rs, _ = rule_set(s, P['Admin'], code)
+    tx = s.begin(P['Admin'], 'config', 'snapshot ' + code)
+    sid = s.one("""insert into ul.snapshot (tenant_id, snapshot_id, application_id, model_id, scenario_id, purpose, period_from_id, period_to_id, scope,
+                     as_of_tx, rule_set_id, rule_set_hash, engine_version, engine_hash, kernel_version, encoding_version, structure_basis, requested_by, created_tx)
+                   values (ul.t(), gen_random_uuid(), 1, %s, %s, 'plan_version', %s, %s, '{}', %s, %s, ul.rule_set_hash(%s), 'ulp', '\\x00', 'k1', 1, 'as_was', %s, %s)
+                   returning snapshot_id""", (model_id, scen, p_from, p_to, sealed, rs, rs, P['Admin'], tx))
+    s.commit()
+    certify_build(s, e, sid)
+    pub = publish(s, e, sid, rs, P)
+    return ok_, sealed, s.one("select tx from ul.publication where tenant_id = ul.t() and publication_id = %s", (pub,))
+
+
+def leak_calc():
+    R = {}
+    s, e, g, same, L = build('v13leak2', OUT, clearance='restricted')
+    add_projects(s, e)
+    e = Engine(s)
+    X, n = plan_data(s, e)
+    e = Engine(s)
+    P = {n_: s.one("select principal_id from ul.principal where tenant_id = ul.t() and display_name = %s", (n_,)) for n_ in ('Admin', 'Approver', 'Planner')}
+    La = Loader(s, actor=P['Admin']); La.app = 1
+    La.apply({'links': [{'type': 'entity_controller', 'from': 'TOTAL', 'to': 'Approver'}, {'type': 'entity_controller', 'from': 'TOTAL', 'to': 'Planner'}],
+              'definitions': [dict(kind='grid', code='opex_pay', source='calculated', model='Opex', scenarios=['Plan'], **{'from': 'FY2026 P01'},
+                                   rows=['Entity', 'Account'], columns='Period', filters={'Account': ['Salaries', 'Benefits']})]}, 'calc leak')
+    s.commit()
+    s.q("select ul.derive_security(1, %s)", (e.pend[e.pid['FY2026 P06']],)); s.commit()
+    _, C = logins(s, ['Planner'])
+    pl = C['Planner']
+    plan, p01 = e.scenario['Plan'], e.pid['FY2026 P01']
+    opex = s.one("select model_id from ul.model where tenant_id = ul.t() and code = 'Opex'")
+    grid = lambda: (lambda rows: (sum(int(float(v)) for r in rows for v in r[0].values()), rows[0][1] if rows else None))(
+        pl.execute("select cells, hidden_as_of from ledger.pivot('opex_pay')").fetchall())
+
+    def as_planner(fn):
+        with e.as_reader(P['Planner']):
+            out = fn()
+        s.commit()
+        return out
+    full_now = lambda tx=None: Calc(Engine(s), 'Plan', tx=tx).total('Opex', 'Salaries', 'FY2026 P01')
+    # one position's pay in the plan: copied from a Workforce input at a position (personal), with another amount
+    src = s.one("""select c.claim_id from ul.claim c join ul.model m on m.tenant_id = c.tenant_id and m.model_id = c.model_id
+                   where c.tenant_id = ul.t() and c.scenario_id = %s and c.period_id = %s and m.code = 'Workforce' and c.sensitivity = 'personal'
+                     and c.workspace_id is null and c.amount > 0 and ul.member_code(c.account_id) = 'Headcount' order by c.claim_id limit 1""", (plan, p01))
+    R['plan_pay_input_is_personal'] = src is not None
+
+    def post_hidden():
+        tx = s.begin(P['Admin'], 'load', 'one more head')
+        s.q("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id, account_id,
+                 flow_id, origin_id, counterparty_id, book_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, unit_id, amount, kind)
+               select tenant_id, scenario_class, fiscal_year, %s, application_id, model_id, scenario_id, period_id, entity_id, account_id,
+                      flow_id, origin_id, counterparty_id, book_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, unit_id, amount, kind
+               from ul.claim where tenant_id = ul.t() and claim_id = %s""", (tx, src))
+        s.commit()
+        return tx
+    # ---- the calculated grid, cached for every clearance at two commits around a hidden change
+    v1 = cache_views(e, 'Plan'); s.commit()
+    g1 = grid(); pl.commit()
+    run1 = as_planner(lambda: Calc(Engine(s), 'Plan').total('Opex', 'Salaries', 'FY2026 P01'))
+    f1 = full_now()
+    tx_h = post_hidden()
+    v2 = cache_views(Engine(s), 'Plan'); s.commit()
+    g2 = grid(); pl.commit()
+    run2 = as_planner(lambda: Calc(Engine(s), 'Plan').total('Opex', 'Salaries', 'FY2026 P01'))
+    f2 = full_now()
+    R['cleared_total_moves'] = f2 != f1
+    R['d122_calculated_grid_attack_gives_0'] = g2[0] == g1[0] and g1[1] in (None, {'Plan': None})     # no rows at all: nothing approved, pay is all of it
+    R['d122_reader_run_attack_gives_0'] = run1 == run2
+    R['views_cached'] = sorted(v['view'] or 'full' for v in v2)
+    # ---- consolidated reads (the trial balance consolidation and drivers read) as a person: Actual, OpsUS June salaries
+    act, p06, opsus, sal = e.scenario['Actual'], e.pid['FY2026 P06'], _mid(e, 'Entity', 'OpsUS'), e.acc['Salaries']
+    tbq = lambda: s.one("""select coalesce(sum(t.amount), 0) from ul.tb_cells(%s, %s) t where t.entity_id = %s and t.account_id = %s and t.period_id = %s""",
+                        (act, e.pend[p06], opsus, sal, p06))
+    ctq = lambda: s.one("""select coalesce(sum(t.amount), 0) from ul.claim_tb(%s, %s, null) t where t.entity_id = %s and t.account_id = %s and t.period_id = %s""",
+                        (act, e.pend[p06], opsus, sal, p06))
+    srcA = s.one("""select claim_id from ul.claim where tenant_id = ul.t() and scenario_id = %s and period_id = %s and entity_id = %s and account_id = %s
+                    and sensitivity = 'personal' and workspace_id is null order by claim_id limit 1""", (act, p06, opsus, sal))
+    service1 = int(tbq()); s.commit()
+    c1_ = as_planner(lambda: (int(tbq()), int(ctq())))
+    tx = s.begin(P['Admin'], 'load', 'one position actual')
+    s.q("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id, account_id,
+             flow_id, origin_id, counterparty_id, book_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, unit_id, amount, kind)
+           select tenant_id, scenario_class, fiscal_year, %s, application_id, model_id, scenario_id, period_id, entity_id, account_id,
+                  flow_id, origin_id, counterparty_id, book_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, unit_id, 734567, kind
+           from ul.claim where tenant_id = ul.t() and claim_id = %s""", (tx, srcA))
+    s.commit()
+    service2 = int(tbq()); s.commit()
+    c2_ = as_planner(lambda: (int(tbq()), int(ctq())))
+    R['service_consolidated_read_moves_by_the_claim'] = service2 - service1 == 734567
+    R['d122_consolidated_attack_gives_0'] = c1_ == c2_
+    # ---- after approvals of Plan and Actual: the reader's figures are the approved ones, and stay there
+    ok1, sealed_p, pub_p = approve(s, e, P, plan, opex, p01, p01, 'leak2_plan')
+    ok2, sealed_a, pub_a = approve(s, e, P, act, s.one("select model_id from ul.model where tenant_id = ul.t() and kind = 'close' limit 1"), p06, p06, 'leak2_act')
+    R['history_sealed'] = ok1 and ok2 and sealed_p >= tx_h and sealed_a >= tx
+    v3 = cache_views(Engine(s), 'Plan'); s.commit()
+    g3 = grid(); pl.commit()
+    iv3 = next(v for v in v3 if v['view'] == 'internal')
+    R['d122_after_approval_grid_is_approved'] = g3[1] == {'Plan': iv3['hidden_tx']} and iv3['hidden_tx'] == sealed_p and g3[0] != g1[0]
+    c3_ = as_planner(lambda: (int(tbq()), int(ctq())))
+    R['d122_after_approval_consolidated_is_approved'] = c3_[0] == c3_[1] == service2 and c3_ != c1_
+    post_hidden()
+    v4 = cache_views(Engine(s), 'Plan'); s.commit()
+    g4 = grid(); pl.commit()
+    R['d122_attack_after_approval_gives_0'] = g4[0] == g3[0] and full_now() != f2
+    R['figures'] = dict(grid=[g1[0], g2[0], g3[0], g4[0]], reader_run=[run1, run2], full=[f1, f2], consolidated=dict(service=[service1, service2],
+                        reader=[c1_, c2_, c3_]), sealed=[sealed_p, sealed_a])
+    pl.close()
+    return R
+
+
 def spec_class(line):
     for m in PACK['members']['Account']:
         if isinstance(m, dict) and m['code'] == line:
@@ -534,6 +651,7 @@ if __name__ == '__main__':
     print('proof', json.dumps(R['proof'], default=str), flush=True)
     R['erp'] = erp_proof(); print('erp', json.dumps(R['erp'], default=str)[:900], flush=True)
     R['leak'] = leak(); print('leak', json.dumps(R['leak'], default=str)[:1500], flush=True)
+    R['leak_calc'] = leak_calc(); print('leak_calc', json.dumps(R['leak_calc'], default=str)[:1500], flush=True)
     R['seconds'] = round(time.time() - t0, 1)
-    sys.exit(finish(R, f'{RESULTS}/t21_v013_review.json', info=('figures', 'runs', 'planner_clearance', 'units_in_data', 'planner_entities_before',
+    sys.exit(finish(R, f'{RESULTS}/t21_v013_review.json', info=('figures', 'runs', 'planner_clearance', 'views_cached', 'units_in_data', 'planner_entities_before',
                                                                  'planner_entities_after_refusal', 'seconds', 'message', 'expected')))

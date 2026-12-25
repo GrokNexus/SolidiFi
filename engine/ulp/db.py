@@ -25,8 +25,11 @@ class Session:
         self.scope = 'all'
 
     def _set(self):
+        # decision 122: a session given a clearance reads as a person (ul.as_person); without one it is the platform
+        # service. Kept apart from ul.clearance, which functions that raise it for one read put back as 'internal'
         self.cur.execute("select set_config('ul.tenant', %s, true), set_config('ul.entity_scope', %s, true), "
-                         "set_config('ul.clearance', %s, true)", (self.tenant, self.scope or 'all', self.clearance or ''))
+                         "set_config('ul.clearance', %s, true), set_config('ul.as_person', %s, true)",
+                         (self.tenant, self.scope or 'all', self.clearance or '', 'on' if self.clearance else ''))
 
     def _ensure(self):
         if self.conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE:
@@ -36,8 +39,8 @@ class Session:
         """Change clearance and entity scope for this session (as_reader), in this transaction and every later one."""
         self.clearance, self.scope = clearance or None, scope or 'all'
         self._ensure()
-        self.cur.execute("select set_config('ul.clearance', %s, true), set_config('ul.entity_scope', %s, true)",
-                         (self.clearance or '', self.scope))
+        self.cur.execute("select set_config('ul.clearance', %s, true), set_config('ul.entity_scope', %s, true), set_config('ul.as_person', %s, true)",
+                         (self.clearance or '', self.scope, 'on' if self.clearance else ''))
 
     @contextmanager
     def read_snapshot(self):
