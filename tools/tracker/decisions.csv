@@ -128,3 +128,10 @@ num,decision,area,batch,status,note
 114,Limits on one request,Security & API,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
 115,Schema changes come with a migration from day one,Publication & deployment,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
 116,"Statistics after bulk loads, and structured engine logs",Core ledger & master data,Dec 24 Phase 1 robustness,Done,"2026-12-24 (SolidiFi repo; pushed in b80e0c1, CI green 2026-12-24 12:01 UTC)"
+117,Amounts in different units never add in a grid,UI & grids,Dec 24 v0.13 review,Done,2026-12-24 (SolidiFi repo; pushed to claude/project-thread-s5v101 for review)
+118,A structure change that widens its requester's access is refused at approval,Security & API,Dec 24 v0.13 review,Done,2026-12-24 (SolidiFi repo; pushed to claude/project-thread-s5v101 for review)
+119,"Rules that read each other in one month are a declared loop, solved to the cent",Planning & contracts,Dec 24 v0.13 review,Done,2026-12-24 (SolidiFi repo; pushed to claude/project-thread-s5v101 for review)
+120,An account mapping has to reproduce the past,Data integration,Dec 24 v0.13 review,Done,2026-12-24 on synthetic data (SolidiFi repo; pushed to claude/project-thread-s5v101 for review). The database does not recompute the proof yet (section 12 item 
+121,Detail a reader is not cleared for is totalled only as approved,Security & API,Dec 25 hidden-detail leaks,Done,"2026-12-25 (SolidiFi repo; pushed in bf118dc, CI green 2026-12-25)"
+122,Calculated and consolidated figures are approved-only too,Security & API,Dec 25 hidden-detail leaks,Done,"2026-12-25 (SolidiFi repo; pushed in e70171d, CI green 2026-12-25)"
+123,Workforce group pay is approved-only too,Security & API,Dec 25 hidden-detail leaks,Done,"2026-12-25 (SolidiFi repo; local commit, not pushed)"

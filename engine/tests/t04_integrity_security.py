@@ -121,8 +121,11 @@ def security(s, e):
     r['by_position_refused'] = refused(pl, "select * from ul.claim_by_slot(%s, %s, 'd4')", (sc, p), 'only in aggregate')
     r['by_cc_allowed_total'] = sum(int(v) for k, a, x, u, v in pl.q("select * from ul.claim_by_slot(%s, %s, 'd1', %s)", (sc, p, [sal])))
     r['by_cc_admin_total'] = sum(int(v) for k, a, x, u, v in s.q("select * from ul.claim_by_slot(%s, %s, 'd1', %s)", (sc, p, [sal])))
-    r['workforce_by_function_k3'] = ep.workforce(sc, p, ['position_cc', 'cc_function'], k=3)
-    r['workforce_by_location_k10'] = ep.workforce(sc, p, ['position_location'], k=10)
+    # the k rule, on the figures as they stand (the service's read); decision 123: a person who may not see a position's
+    # pay gets group pay only as approved, and nothing is approved here, so the planner gets no groups yet
+    r['workforce_by_function_k3'] = e.workforce(sc, p, ['position_cc', 'cc_function'], k=3)
+    r['workforce_by_location_k10'] = e.workforce(sc, p, ['position_location'], k=10)
+    r['d123_planner_workforce_before_approval'] = ep.workforce(sc, p, ['position_cc', 'cc_function'], k=3)
     r['clearance_restored_after_aggregate'] = pl.one("select current_setting('ul.clearance')")
     # plans at position grain: same rule
     plan = e.scenario['Plan']
@@ -172,7 +175,8 @@ if __name__ == '__main__':
                         'cc_totals_without_unapproved_pay': sec['by_cc_allowed_total'] == 0 != sec['by_cc_admin_total'],
                         'plan_totals_without_unapproved_pay': sec['plan_salaries']['planner'] == 0 != sec['plan_salaries']['admin'],
                         'clearance_restored': sec['clearance_restored_after_aggregate'] == 'internal',
-                        'k3_none_suppressed': not any(v['suppressed'] for v in sec['workforce_by_function_k3'].values()),
+                        'k3_none_suppressed': len(sec['workforce_by_function_k3']) > 0 and not any(v['suppressed'] for v in sec['workforce_by_function_k3'].values()),
+                        'd123_planner_no_groups_before_approval': sec['d123_planner_workforce_before_approval'] == {},
                         'k10_suppressed_below_10': all(v['suppressed'] == (v['positions'] < 10) and (v['pay'] is None) == v['suppressed'] for v in wf10.values()),
                         'planner_scope_derived': sec['planner_entity_scope'] == sec['planner_scoped_entities_in_claims'] == sec['planner_scoped_tb_entities'] == ['OpsEU'],
                     }))

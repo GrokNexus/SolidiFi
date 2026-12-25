@@ -76,3 +76,8 @@ num,limit,area,state
 75,A grid's variance rows are judged per row,UI & grids,Open
 76,Decisions 92 to 94 are tested,Testing & quality,Closed
 77,"Decisions 95 to 98: tested, with limits",UI & grids,Open
+78,Hidden detail can still be worked out by subtraction,Security & API,Closed
+79,The re-org check covers change sets,Security & API,Open
+80,A declared loop stays at one cell,Planning & contracts,Open
+81,"The mapping proof is the builder's, not yet the database's",Data integration,Open
+82,"Calculated and consolidated figures, as approved",Security & API,Open

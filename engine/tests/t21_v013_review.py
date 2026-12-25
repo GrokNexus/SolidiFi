@@ -12,6 +12,8 @@ the fifth item, members of the right dimensions, is decision 109 and tested in t
        as at the newest approved snapshot: the two-reads-one-commit-apart subtraction gives 0, on every read route
   122  (Pentatope's "Approved only", 2026-12-25 10:46) the same for calculated grids, a calculation run as a reader and the
        consolidated reads: one person's pay moves none of them for that reader until an approval
+  123  (Pentatope's "Close the workforce leak", 2026-12-25 13:25) the workforce view's group pay too: neither one person's
+       pay nor a position moved between groups after an approval moves what an uncleared reader sees
 
 Every expected figure is worked out here, not read back from what is tested. Synthetic data only."""
 import sys, json, random, time
@@ -619,6 +621,77 @@ def leak_calc():
     return R
 
 
+# ======================================================================================= 123: workforce group pay
+def leak_workforce():
+    R = {}
+    from datetime import date as _d
+    s, e, g, same, L = build('v13leak3', OUT, clearance='restricted')
+    P = {n_: s.one("select principal_id from ul.principal where tenant_id = ul.t() and display_name = %s", (n_,)) for n_ in ('Admin', 'Approver', 'Planner')}
+    La = Loader(s, actor=P['Admin']); La.app = 1
+    La.apply({'links': [{'type': 'entity_controller', 'from': 'TOTAL', 'to': 'Approver'}, {'type': 'entity_controller', 'from': 'TOTAL', 'to': 'Planner'}]}, 'wf leak')
+    s.commit()
+    s.q("select ul.derive_security(1, %s)", (e.pend[e.pid['FY2026 P06']],)); s.commit()
+    e = Engine(s)
+    act, p06 = e.scenario['Actual'], e.pid['FY2026 P06']
+    path = ['position_cc', 'cc_function']
+    svc = lambda: {k: v['pay'] for k, v in Engine(s).workforce(act, p06, path, k=3).items()}
+
+    def mine():
+        with e.as_reader(P['Planner']):
+            out = {k: v['pay'] for k, v in e.workforce(act, p06, path, k=3).items()}
+        s.commit()
+        return out
+    slot = s.one("select slot from ul.dim where tenant_id = ul.t() and code = 'Position'")
+    src, pos = (s.q(f"""select claim_id, d{slot} from ul.claim where tenant_id = ul.t() and scenario_id = %s and period_id = %s and account_id = %s
+                           and d{slot} is not null and workspace_id is null order by claim_id limit 1""", (act, p06, e.acc['Salaries'])) or [(None, None)])[0]
+
+    def post(amount):
+        tx = s.begin(P['Admin'], 'load', 'pay %s' % amount)
+        s.q("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id, account_id,
+                 flow_id, origin_id, counterparty_id, book_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, unit_id, amount, kind)
+               select tenant_id, scenario_class, fiscal_year, %s, application_id, model_id, scenario_id, period_id, entity_id, account_id,
+                      flow_id, origin_id, counterparty_id, book_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, unit_id, %s, kind
+               from ul.claim where tenant_id = ul.t() and claim_id = %s""", (tx, amount, src))
+        s.commit()
+        return tx
+    diff = lambda a, b: {k: (b.get(k) or 0) - (a.get(k) or 0) for k in set(a) | set(b) if (a.get(k) or 0) != (b.get(k) or 0)}
+    # ---- before any approval: the planner gets no groups; the service's group pay moves by one person's pay
+    s1, m1 = svc(), mine()
+    R['before_approval_planner_gets_no_groups'] = m1 == {} and len(s1) > 0
+    tx_b = post(734567)
+    s2, m2 = svc(), mine()
+    R['service_group_moves_by_the_claim'] = sorted(diff(s1, s2).values()) == [734567]
+    R['d123_attack_before_approval_gives_nothing'] = m2 == {}
+    # ---- after an approval of Actual: the planner reads the approved group pay; another person's pay moves nothing for them
+    close = s.one("select model_id from ul.model where tenant_id = ul.t() and kind = 'close' limit 1")
+    ok_, sealed, tx_pub = approve(s, e, P, act, close, p06, p06, 'leak3_act')
+    R['history_sealed'] = ok_ and sealed >= tx_b
+    m3, s3 = mine(), svc()
+    R['after_approval_planner_reads_approved_pay'] = m3 == s3 and len(m3) > 0
+    post(512301)
+    m4, s4 = mine(), svc()
+    R['d123_attack_after_approval_gives_0'] = m4 == m3 and sorted(diff(s3, s4).values()) == [512301]
+    # ---- a position moved to another group after the approval: the service's two groups move, the planner's do not
+    d6 = e.pend[p06]
+    lt = s.one("select ul.lt(1, 'position_cc')")
+    cur = s.one("select to_member_id from ul.links_at(%s) where link_type_id = %s and from_member_id = %s", (d6, lt, pos))
+    fn = lambda cc: s.one("select to_member_id from ul.links_at(%s) where link_type_id = ul.lt(1, 'cc_function') and from_member_id = %s", (d6, cc))
+    other = s.one("""select distinct l.to_member_id from ul.links_at(%s) l where l.link_type_id = %s and l.to_member_id <> %s
+                     and exists (select 1 from ul.links_at(%s) f where f.link_type_id = ul.lt(1, 'cc_function') and f.from_member_id = l.to_member_id
+                                 and f.to_member_id <> (select x.to_member_id from ul.links_at(%s) x where x.link_type_id = ul.lt(1, 'cc_function') and x.from_member_id = %s))
+                     order by 1 limit 1""", (d6, lt, cur, d6, d6, cur))
+    R['found_a_cost_centre_in_another_function'] = other is not None and fn(other) != fn(cur)
+    cs = s.one("select ul.cs_open(1, 'structure', 'Move one position', %s, %s)", (_d(2026, 6, 1), P['Admin']))
+    s.q("select ul.cs_move(%s, 'position_cc', %s, %s, 1)", (cs, pos, other))
+    s.q("select ul.cs_submit(%s)", (cs,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs, P['Approver'], cs))
+    s.q("select ul.cs_apply(%s, %s)", (cs, P['Admin'])); s.commit()
+    m5, s5 = mine(), svc()
+    R['service_two_groups_move'] = len(diff(s4, s5)) == 2 and sum(diff(s4, s5).values()) == 0
+    R['d123_move_after_approval_moves_nothing_for_planner'] = m5 == m3
+    R['figures'] = dict(service_groups=len(s1), service_diffs=[diff(s1, s2), diff(s3, s4), diff(s4, s5)], planner_groups=len(m3), sealed=sealed)
+    return R
+
+
 def spec_class(line):
     for m in PACK['members']['Account']:
         if isinstance(m, dict) and m['code'] == line:
@@ -652,6 +725,7 @@ if __name__ == '__main__':
     R['erp'] = erp_proof(); print('erp', json.dumps(R['erp'], default=str)[:900], flush=True)
     R['leak'] = leak(); print('leak', json.dumps(R['leak'], default=str)[:1500], flush=True)
     R['leak_calc'] = leak_calc(); print('leak_calc', json.dumps(R['leak_calc'], default=str)[:1500], flush=True)
+    R['leak_workforce'] = leak_workforce(); print('leak_workforce', json.dumps(R['leak_workforce'], default=str)[:1500], flush=True)
     R['seconds'] = round(time.time() - t0, 1)
     sys.exit(finish(R, f'{RESULTS}/t21_v013_review.json', info=('figures', 'runs', 'planner_clearance', 'views_cached', 'units_in_data', 'planner_entities_before',
                                                                  'planner_entities_after_refusal', 'seconds', 'message', 'expected')))
