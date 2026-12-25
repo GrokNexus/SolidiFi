@@ -59,7 +59,7 @@ num,limit,area,state
 58,Goal seeking solves one driver cell for one target cell,Planning & contracts,Open
 59,Staging posts line by line,Data integration,Open
 60,"Promotion moves definitions, not link types, trees or master data",Publication & deployment,Open
-61,Certified publication writes text rows; Parquet needs pyarrow,Publication & deployment,Waits on you
+61,"Snapshot parts and Parquet chunks are not written for a plan version (Parquet export done, decision 128)",Publication & deployment,Open
 62,Grids have one column dimension and no hierarchy expansion,UI & grids,Open
 63,Headcount added into money totals; schema build raced itself,Testing & quality,Closed
 64,A bulk master-data load can stall on stale statistics,Core ledger & master data,Open

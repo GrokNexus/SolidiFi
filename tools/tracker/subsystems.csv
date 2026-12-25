@@ -1,5 +1,5 @@
 subsystem,before,now,built,holds_back
-Calculation Studio,4,7,"typed rule language and compiler with line and column errors, the database's own check, cross-model ordering and cycle refusal, cell trace, upstream and downstream analysis (decision 76)",Rule language has no conditionals or allocation functions; evaluator is Python
+Calculation Studio,4,7,"typed rule language and compiler with line and column errors, the database's own check, cross-model ordering and cycle refusal, cell trace, upstream and downstream analysis (decision 76)","Evaluator is Python, cell by cell (set-based evaluator is G0.5); logic, time, lookups and allocate added in G0.1 to G0.4"
 Temporal Intelligence,6,7.5,"rolling forecast as a process, actuals replacing forecast, year-to-date and prior-year rules across fiscal years (decisions 76, 77)",Rolling forecast seeds by carrying forward only
 Financial Consolidation,8,8.5,"unchanged; every test reran. Later the same day, decision 85: the read set-based in DuckDB, exact, 3.7M claims read in 3.1 to 3.7 s instead of 11 to 16 s (section 11)","No accountant review, no real company year"
 Planning Intelligence,5,7,"driver-based rules with types, five connected models, goal seeking as an approved proposal (decisions 75, 76, 78)",Goal seeking solves one driver at a time; plan calc not measured at millions of cells
@@ -10,5 +10,5 @@ Grid Engine,4,6.5,"grid and form definitions, pivoted, sorted, filtered and page
 Variance Intelligence,8,8.5,"percentage of the baseline's size, favourable percentage, zero baseline handled, variance columns in grids (decisions 82, 84)",Not yet run on a real company
 AI Intelligence,6,6.5,"rules an AI writes now have a typed target that the compiler and database check; goal seeking is a simulation the engine runs (decisions 76, 78)",No real language model behind it yet
 Deployment Management,3,7,"promotion with diff, approval, reconcile, dev to test to prod (decision 80)","Promotion moves definitions, not link types, trees or master data"
-Publication Engine,6,7.5,certified publication as one flow with a recomputable certificate (decision 81),Writes CSV because Parquet needs pyarrow
+Publication Engine,6,7.5,certified publication as one flow with a recomputable certificate (decision 81),Snapshot parts and Parquet chunks not written for a plan version; Parquet not in CI
 Cross-model contracts,3,8,five models joined by six contracts on the default and four companies (decision 75),"Database checks what stops a contract, not its amounts"

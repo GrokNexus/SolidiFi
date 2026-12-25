@@ -987,6 +987,7 @@ def certified_publication():
     W.flush()
     x2 = export_snapshot(Engine(s), sid, 'plan_version_csv', 'FILE', P['Admin'], folder + '/again', reproduces=x['export_run'])
     R['reexport_byte_identical'] = x2['file_sha256'] == x['file_sha256']
+    R['parquet'] = parquet_export(s, sid, b, snap_tot, x, P, folder)
     R['live_plan_moved'] = Calc(Engine(s), 'Plan').total('Opex', 'Rent') != sum(int(l.split('|')[6]) for l in b['rows'] if l.split('|')[:2] == ['Opex', 'Rent'])
     # decision 111: a rule changed after the snapshot's commit. A run as at that commit still runs the old rules (its hash is
     # the manifest's and its rows are the snapshot's), while a run now runs the new ones.
@@ -1011,6 +1012,36 @@ def certified_publication():
                  '\\x00', manifest, manifest_hash, requested_by, tx, snapshot_id, basis, content_hash, writer
           from ul.export_run where tenant_id = ul.t() and export_run_id = %s""", (json.dumps(bad), x['export_run'])), 'control totals differ')
     R['ok'] = ok(R)
+    return R
+
+
+def parquet_export(s, sid, b, snap_tot, x, P, folder):
+    """Decision 128: the same certified snapshot as one Parquet file. Skipped, and says so, where pyarrow is not installed
+    (CI installs the engine without its parquet extra)."""
+    try:
+        import pyarrow
+    except ImportError:
+        return 'skipped: pyarrow is not installed'
+    import duckdb
+    from ulp.rules import export_snapshot, parquet_rows
+    q = export_snapshot(Engine(s), sid, 'plan_version_parquet', 'FILE', P['Admin'], folder + '/parquet')
+    rows, meta = parquet_rows(q['path'])
+    con = duckdb.connect()
+    got = {f'{m}|{a}|{u}': int(v) for m, a, u, v in con.execute(
+        "select model, account, unit, sum(amount)::hugeint from read_parquet(?) group by 1, 2, 3", [q['path']]).fetchall()}
+    types = dict(con.execute("select column_name, column_type from (describe select * from read_parquet(?))", [q['path']]).fetchall())
+    run = s.q("""select encode(content_hash, 'hex'), writer, row_count from ul.export_run where tenant_id = ul.t() and export_run_id = %s""", (q['export_run'],))[0]
+    q2 = export_snapshot(Engine(s), sid, 'plan_version_parquet', 'FILE', P['Admin'], folder + '/parquet-again', reproduces=q['export_run'])
+    tampered = dict(zip(('content', 'writer', 'rows'), run))
+    R = dict(rows=len(rows), writer=q['writer'], bytes=os.path.getsize(q['path']), csv_bytes=os.path.getsize(x['path']),
+             rows_are_the_snapshots=rows == b['rows'],
+             same_logical_content_as_csv=q['content_sha256'] == b['manifest']['content_sha256'] == tampered['content'],
+             metadata_names_snapshot=meta.get('ul.snapshot') == str(sid) and meta.get('ul.content_sha256') == q['content_sha256'],
+             duckdb_totals_are_control_totals=got == {k: int(v) for k, v in snap_tot.items()},
+             amount_is_exact_integer=types.get('amount') == 'BIGINT',
+             reexport_byte_identical=q2['file_sha256'] == q['file_sha256'],
+             recorded_writer=tampered['writer'] == q['writer'] and tampered['rows'] == len(rows))
+    R['ok'] = all(v for k, v in R.items() if isinstance(v, bool))
     return R
 
 

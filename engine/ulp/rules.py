@@ -2121,7 +2121,8 @@ def goal_seek(e, scenario, target, driver, goal, tx=None, workspace=None, lo=Non
 
 
 # ------------------------------------------------------------------------------------------- certified publication
-ENCODING = 'csv-v1'     # one canonical row per cell; Parquet (the snapshot prototype's format) needs pyarrow, not installed here
+ENCODING = 'csv-v1'     # one canonical row per cell: the snapshot's content and every export's logical rows, whatever the file format
+PARQUET_COLUMNS = ('model', 'account', 'entity', 'dims', 'period', 'unit', 'amount')
 
 
 def plan_lines(c, pid_from, pid_to):
@@ -2182,7 +2183,7 @@ def build_snapshot(e, snapshot):
     manifest = dict(snapshot=str(snapshot), encoding=ENCODING, rows=len(rows), content_sha256=content, control_totals=totals,
                     as_of_tx=as_of, rule_set_sha256=bytes(rsh).hex(), rules_run_sha256=bytes(c.rules_hash).hex(), structure_sha256=bytes(st_h).hex() if st_h else None,
                     rates_sha256=bytes(rt_h).hex() if rt_h else None, contracts=recon, definitions=sorted(order),
-                    calculation_order=c.order, parquet='not written: pyarrow is not installed')
+                    calculation_order=c.order)
     mtext = json.dumps(manifest, sort_keys=True, default=str)
     mh = hashlib.sha256(mtext.encode()).digest()
     if not all(r['ok'] for r in c.recon.values()):
@@ -2197,20 +2198,60 @@ def build_snapshot(e, snapshot):
     return dict(deterministic=same, rows=rows, manifest=manifest, manifest_text=mtext)
 
 
+def parquet_body(rows, snapshot, content_hex):
+    """Decision 128: the snapshot's canonical rows as one Parquet file. Typed columns (amount an exact int64 in minor
+    units, never a float), the rows in their canonical order, zstd, and the snapshot and its logical content hash in the
+    file's own metadata. The same rows through the same writer give the same bytes; another pyarrow version may not,
+    which is why reproducibility is judged on the logical rows (content_hash) and bytes only within one writer."""
+    import io
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    cols = [[] for _ in PARQUET_COLUMNS]
+    for line in rows:
+        for i, v in enumerate(line.split('|')):
+            cols[i].append(v)
+    amounts = [int(v) for v in cols[6]]
+    if any(not -2**63 <= a < 2**63 for a in amounts):
+        raise ValueError('an amount does not fit a 64-bit integer; the Parquet export is not written')
+    schema = pa.schema([pa.field(n, pa.string(), nullable=False) for n in PARQUET_COLUMNS[:6]] + [pa.field('amount', pa.int64(), nullable=False)],
+                       metadata={'ul.snapshot': str(snapshot), 'ul.encoding': ENCODING, 'ul.content_sha256': content_hex})
+    table = pa.Table.from_arrays([pa.array(c, pa.string()) for c in cols[:6]] + [pa.array(amounts, pa.int64())], schema=schema)
+    buf = io.BytesIO()
+    pq.write_table(table, buf, compression='zstd', row_group_size=1 << 20, write_statistics=True, use_dictionary=True)
+    return buf.getvalue(), f'pyarrow {pa.__version__} parquet zstd'
+
+
+def parquet_rows(path):
+    """Read a Parquet export back into canonical rows (the reader's check that the file holds exactly the snapshot)."""
+    import pyarrow.parquet as pq
+    t = pq.read_table(path)
+    cols = [t.column(n).to_pylist() for n in PARQUET_COLUMNS]
+    return ['|'.join(str(v) for v in r) for r in zip(*cols)], {k.decode(): v.decode() for k, v in (t.schema.metadata or {}).items()}
+
+
 def export_snapshot(e, snapshot, export_code, system_code, actor, folder, reproduces=None):
-    """Write the snapshot's rows as a file and record the export run, which the database reconciles to the snapshot."""
+    """Write the snapshot's rows as a file and record the export run, which the database reconciles to the snapshot.
+    The export definition's format picks the file: csv (canonical text rows) or parquet (decision 128). Either way the
+    run's content_hash is the hash of the same logical rows, so a Parquet and a CSV export of one snapshot agree."""
     import os
     s = e.s
     sc, as_of, rsh, eh, p0, p1 = s.q("""select scenario_id, as_of_tx, rule_set_hash, engine_hash, period_from_id, period_to_id
                                         from ul.snapshot where tenant_id = ul.t() and snapshot_id = %s""", (snapshot,))[0]
+    fmt = s.one("""select coalesce(body->>'format', 'csv') from ul.definition where tenant_id = ul.t() and kind = 'export' and code = %s
+                   and status = 'active' and tx_to is null""", (export_code,))
+    if fmt not in ('csv', 'parquet'):
+        raise ValueError(f'export {export_code}: format {fmt!r} is not written by this engine (csv or parquet)')
     rows, totals = plan_lines(Calc(e, sc, tx=as_of), p0, p1)
-    body = ('model|account|entity|dims|period|unit|amount\n' + '\n'.join(rows) + '\n').encode()
+    content = hashlib.sha256('\n'.join(rows).encode()).digest()
+    if fmt == 'parquet':
+        body, writer = parquet_body(rows, snapshot, content.hex())
+    else:
+        body, writer = ('model|account|entity|dims|period|unit|amount\n' + '\n'.join(rows) + '\n').encode(), ENCODING
     os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, f'{snapshot}.csv')
+    path = os.path.join(folder, f'{snapshot}.{fmt}')
     with open(path, 'wb') as f:
         f.write(body)
-    content = hashlib.sha256('\n'.join(rows).encode()).digest()
-    manifest = dict(file=os.path.basename(path), bytes=len(body), rows=len(rows), control_totals=totals, encoding=ENCODING)
+    manifest = dict(file=os.path.basename(path), bytes=len(body), rows=len(rows), control_totals=totals, encoding=ENCODING, format=fmt, writer=writer)
     tx = s.begin(actor, 'export', f'export {snapshot}')
     rid = s.one("""insert into ul.export_run (tenant_id, export_run_id, export_definition_id, as_of_tx, rule_set_hash, engine_hash, mode, target_system_id,
                      status, row_count, control_totals, file_hash, manifest, manifest_hash, requested_by, tx, snapshot_id, basis, content_hash, writer, reproduces_run_id)
@@ -2218,6 +2259,6 @@ def export_snapshot(e, snapshot, export_code, system_code, actor, folder, reprod
                            and status = 'active' and tx_to is null), %s, %s, %s, 'full', (select system_id from ul.external_system where tenant_id = ul.t() and code = %s),
                            'built', %s, %s, %s, %s, %s, %s, %s, %s, 'snapshot', %s, %s, %s) returning export_run_id""",
                 (export_code, as_of, rsh, eh, system_code, len(rows), json.dumps(totals), hashlib.sha256(body).digest(), json.dumps(manifest),
-                 hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).digest(), actor, tx, snapshot, content, ENCODING, reproduces))
+                 hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).digest(), actor, tx, snapshot, content, writer, reproduces))
     s.commit()
-    return dict(export_run=rid, path=path, file_sha256=hashlib.sha256(body).hexdigest(), rows=len(rows))
+    return dict(export_run=rid, path=path, file_sha256=hashlib.sha256(body).hexdigest(), rows=len(rows), content_sha256=content.hex(), writer=writer)

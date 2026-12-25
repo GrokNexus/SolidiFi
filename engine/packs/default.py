@@ -407,8 +407,11 @@ PACK = {
         {'kind': 'transform', 'code': 'erp_trial_balance', 'steps': ['derive amount = (debit - credit) in minor units, unit = company currency',
                                                                       'convert period code to month and flow', 'map company, account, cost centre, partner',
                                                                       'filter zero balances'], 'owner': 'vendor'},
-        # decision 81: a certified plan version is exported as its canonical rows (csv-v1; Parquet needs pyarrow)
+        # decision 81: a certified plan version is exported as its canonical rows (csv-v1); decision 128: or as one Parquet file
+        # of the same rows (needs the engine's parquet extra, pyarrow)
         {'kind': 'export', 'code': 'plan_version_csv', 'format': 'csv', 'encoding': 'csv-v1', 'scope': 'every model of the plan, every cell',
+         'owner': 'vendor'},
+        {'kind': 'export', 'code': 'plan_version_parquet', 'format': 'parquet', 'encoding': 'csv-v1', 'scope': 'every model of the plan, every cell',
          'owner': 'vendor'},
         # decision 77: the forecast rolls a month forward as each actual month closes; actuals replace it up to there
         {'kind': 'rolling_forecast', 'code': 'rolling_forecast', 'scenario': 'Forecast', 'actual': 'Actual', 'horizon': 12,

@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# pyarrow: Parquet export (platform-v3.md section 12, waiting on a yes to install). Not needed for the tests.
+# pyarrow: Parquet export of a certified plan version (decision 128). Not installed in CI; t18 skips that check without it.
 parquet = ["pyarrow>=15"]
 dev = ["ruff>=0.5"]
 

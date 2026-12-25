@@ -1,24 +1,25 @@
 test,covers,result,seconds,files,run
-t01,"Day one on the universal default, no configuration",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t02,"Four companies built by extension (Anthropic-like, Apple-like, Meta-like, oil and gas)",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t03,"Reorg, acquisition, disposal and reclass change sets",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t04,"Integrity, lifecycle and security",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t06,Regression against the consolidation benchmark,Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t07,"v3 records, snapshots, TB totals, as-was views",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t09,"Prior years, opening balances, restatement",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t10,Unrealised profit on group stock,Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t11,"AI layer: attribution, narratives, Essbase builder, journals",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t12,"Coverage gaps: triggers, calendar, lineage",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t13,"Open items: merger, multi-GAAP, Pillar Two, ERP and HR, 10 more",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t14,Ledger API (schema v6 items),Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t15,"Schema v7 items: fence, privilege, drill-through",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t16,"AI proposals: evidence, outcomes, capabilities",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t17,Valid plan input combinations,Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t18,"Capability gaps: contracts, rules, forecast, promotion, grids",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t19,"Interface gaps: multi-column and TB grids, change feed, spread, cell types, decisions 92 to 98",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t20,"Phase 0 and Phase 1: currency scale, rate sets, isolation, locks, member check, migrations",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t21,"v0.13 review: units, re-org access, rule loops, mapping proof; hidden detail only as approved (decisions 117 to 123)",Pass,,,"Dec 25 12:22 UTC, CI on e70171d"
-t05,"Scale: 50k cost centres, planted misbookings",Pass,204.2,1,Dec 19 11:41 UTC
-t08 S M,"Flow split and cash flow, small and medium",Pass,89.0,1,Dec 19 11:41 UTC
-t08 L,Flow split and cash flow at 3.7M claims,Pass,301.0,1,Dec 19 11:41 UTC
-t17 scale,Plan combinations at 50k cost centres,Pass,379.6,1,Dec 19 11:41 UTC
+t01,"Day one on the universal default, no configuration",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t02,"Four companies built by extension (Anthropic-like, Apple-like, Meta-like, oil and gas)",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t03,"Reorg, acquisition, disposal and reclass change sets",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t04,"Integrity, lifecycle and security",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t06,Regression against the consolidation benchmark,Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t07,"v3 records, snapshots, TB totals, as-was views",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t09,"Prior years, opening balances, restatement",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t10,Unrealised profit on group stock,Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t11,"AI layer: attribution, narratives, Essbase builder, journals",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t12,"Coverage gaps: triggers, calendar, lineage",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t13,"Open items: merger, multi-GAAP, Pillar Two, ERP and HR, 10 more",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t14,Ledger API (schema v6 items),Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t15,"Schema v7 items: fence, privilege, drill-through",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t16,"AI proposals: evidence, outcomes, capabilities",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t17,Valid plan input combinations,Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t18,"Capability gaps: contracts, rules, forecast, promotion, grids",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t19,"Interface gaps: multi-column and TB grids, change feed, spread, cell types, decisions 92 to 98",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t20,"Phase 0 and Phase 1: currency scale, rate sets, isolation, locks, member check, migrations",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t21,"v0.13 review: units, re-org access, rule loops, mapping proof; hidden detail only as approved (decisions 117 to 123)",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t22,"Rule language: logic, time, lookups, totals, allocate and finance (decisions 124 to 127)",Pass,,,"Dec 25 18:02 UTC, CI on abd3235"
+t05,"Scale: 50k cost centres, planted misbookings",Not run,,,
+t08 S M,"Flow split and cash flow, small and medium",Not run,,,
+t08 L,Flow split and cash flow at 3.7M claims,Not run,,,
+t17 scale,Plan combinations at 50k cost centres,Not run,,,

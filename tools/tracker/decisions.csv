@@ -92,7 +92,7 @@ num,decision,area,batch,status,note
 78,Goal seeking through the same calculation,Planning & contracts,Dec 19 capability gaps,Done,
 79,Staging and transformation between a file and the claims,Data integration,Dec 19 capability gaps,Done,
 80,Promotion between environments,Publication & deployment,Dec 19 capability gaps,Done,
-81,Certified publication as one flow,Publication & deployment,Dec 19 capability gaps,Done,Parquet not tested
+81,Certified publication as one flow,Publication & deployment,Dec 19 capability gaps,Done,Parquet export added by decision 128
 82,Percentage variance and close status,Consolidation & close,Dec 19 capability gaps,Done,
 83,Checks before go-live,Publication & deployment,Dec 19 capability gaps,Done,
 84,"Grids, server side",UI & grids,Dec 19 capability gaps,Done,
@@ -134,4 +134,9 @@ num,decision,area,batch,status,note
 120,An account mapping has to reproduce the past,Data integration,Dec 24 v0.13 review,Done,2026-12-24 on synthetic data (SolidiFi repo; pushed to claude/project-thread-s5v101 for review). The database does not recompute the proof yet (section 12 item 
 121,Detail a reader is not cleared for is totalled only as approved,Security & API,Dec 25 hidden-detail leaks,Done,"2026-12-25 (SolidiFi repo; pushed in bf118dc, CI green 2026-12-25)"
 122,Calculated and consolidated figures are approved-only too,Security & API,Dec 25 hidden-detail leaks,Done,"2026-12-25 (SolidiFi repo; pushed in e70171d, CI green 2026-12-25)"
-123,Workforce group pay is approved-only too,Security & API,Dec 25 hidden-detail leaks,Done,"2026-12-25 (SolidiFi repo; local commit, not pushed)"
+123,Workforce group pay is approved-only too,Security & API,Dec 25 hidden-detail leaks,Done,"2026-12-25 (SolidiFi repo; pushed in 8aa2cbd, CI green 2026-12-25)"
+124,The rule language has logic and maths,Planning & contracts,Dec 25 G0 rule language,Done,"2026-12-25 (SolidiFi repo; pushed to claude/project-thread-s5v101, Pentatope's yes)"
+125,The rule language reads time the way planners write it,Planning & contracts,Dec 25 G0 rule language,Done,"2026-12-25 (SolidiFi repo; pushed to claude/project-thread-s5v101, Pentatope's yes)"
+126,The rule language looks up and totals over a dimension,Planning & contracts,Dec 25 G0 rule language,Done,"2026-12-25 (SolidiFi repo; pushed to claude/project-thread-s5v101, Pentatope's yes)"
+127,The rule language allocates and has the planning finance functions,Planning & contracts,Dec 25 G0 rule language,Done,"2026-12-25 (SolidiFi repo; pushed to claude/project-thread-s5v101, Pentatope's yes)"
+128,A certified plan version can also be exported as one Parquet file,Publication & deployment,Dec 25 Parquet export,Done,"2026-12-25 (SolidiFi repo; local commit, not pushed)"
