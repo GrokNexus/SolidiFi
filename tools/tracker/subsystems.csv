@@ -10,5 +10,5 @@ Grid Engine,4,6.5,"grid and form definitions, pivoted, sorted, filtered and page
 Variance Intelligence,8,8.5,"percentage of the baseline's size, favourable percentage, zero baseline handled, variance columns in grids (decisions 82, 84)",Not yet run on a real company
 AI Intelligence,6,6.5,"rules an AI writes now have a typed target that the compiler and database check; goal seeking is a simulation the engine runs (decisions 76, 78)",No real language model behind it yet
 Deployment Management,3,7,"promotion with diff, approval, reconcile, dev to test to prod (decision 80)","Promotion moves definitions, not link types, trees or master data"
-Publication Engine,6,7.5,certified publication as one flow with a recomputable certificate (decision 81),Snapshot parts and Parquet chunks not written for a plan version; Parquet not in CI
+Publication Engine,6,7.5,certified publication as one flow with a recomputable certificate (decision 81),Snapshot parts and Parquet chunks not written for a plan version
 Cross-model contracts,3,8,five models joined by six contracts on the default and four companies (decision 75),"Database checks what stops a contract, not its amounts"

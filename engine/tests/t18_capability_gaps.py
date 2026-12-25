@@ -1016,12 +1016,12 @@ def certified_publication():
 
 
 def parquet_export(s, sid, b, snap_tot, x, P, folder):
-    """Decision 128: the same certified snapshot as one Parquet file. Skipped, and says so, where pyarrow is not installed
-    (CI installs the engine without its parquet extra)."""
+    """Decision 128: the same certified snapshot as one Parquet file. Skipped, and says so, where pyarrow is not installed;
+    CI installs it (make deps-parquet), so there a missing pyarrow fails the check instead of skipping it."""
     try:
         import pyarrow
     except ImportError:
-        return 'skipped: pyarrow is not installed'
+        return False if os.environ.get('CI') else 'skipped: pyarrow is not installed'
     import duckdb
     from ulp.rules import export_snapshot, parquet_rows
     q = export_snapshot(Engine(s), sid, 'plan_version_parquet', 'FILE', P['Admin'], folder + '/parquet')
