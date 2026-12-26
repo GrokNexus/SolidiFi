@@ -149,7 +149,8 @@ v = calc.ev(('/', ('num', (1, 1)), ('num', (0, 1))), 1, (None,) * 12, p)
 c['division_by_zero_recorded'] = v is None and len(calc.findings) == 1 and calc.findings[0]['kind'] == 'division_by_zero'
 c['cycle_in_python_raises'] = raised(lambda: e.ancestors({'parent': {1: 2, 2: 1}}, 1), 'cycle')['refused']
 c['sql_fail_numeric_raises'] = sql_refused(s, "select ul.fail_numeric('stop here')", None, 'stop here')['refused']
-c['unsupported_aggregation_refused'] = raised(lambda: L.apply({'members': {'Account': [{'code': 'Avg_Thing', 'class': 'statistical', 'agg': 'avg'}]}}, 'test'), 'not supported yet')['refused']
+# decision 133 made avg, min and max honoured by ledger.pivot; first and last still have no reader (members have no order yet)
+c['unsupported_aggregation_refused'] = raised(lambda: L.apply({'members': {'Account': [{'code': 'First_Thing', 'class': 'statistical', 'agg': 'first'}]}}, 'test'), 'not supported yet')['refused']
 s.rollback()
 c['conflicting_redeclaration_refused'] = raised(lambda: L.apply({'members': {'Account': [{'code': 'Revenue', 'class': 'revenue', 'agg': 'none'}]}}, 'test'), 'already declared')['refused']
 s.rollback()

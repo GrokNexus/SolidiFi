@@ -24,7 +24,7 @@ DB = os.path.join(REPO, 'db')
 RESULTS = os.path.join(H, 'results')
 TESTS = {os.path.basename(p)[:3]: os.path.basename(p)[:-3] for p in sorted(glob.glob(os.path.join(H, 'tests', 't[0-9][0-9]_*.py')))}
 LANES = [['t01', 't02', 't03', 't04', 't06', 't09', 't10'],
-         ['t11', 't12', 't14', 't15', 't16'],
+         ['t11', 't12', 't14', 't15', 't16', 't24'],
          ['t13', 't17', 't19', 't20', 't22', 't23']]
 # Tests that seal history wait for every transaction in the cluster that was open at the seal mark, other databases'
 # too, so beside t12 and t13 they could time out (t07 did on GitHub, 2026-12-26). They run one at a time after the lanes.

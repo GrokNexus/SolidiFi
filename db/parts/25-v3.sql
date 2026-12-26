@@ -3874,6 +3874,136 @@ begin
   return r || jsonb_build_object('editable', v_why is null) || case when v_why is null then '{}'::jsonb else jsonb_build_object('why', v_why) end;
 end $$;
 
+-- Decision 133: rollups. A cell of a grid often stands for many cells of the ledger (a cost centre group, several
+-- entities, every product); each account says how its cells fold into one: member.agg_op (sum, avg, min, max, none,
+-- recalc), a rule's "rollup" clause in place of it, and agg_override for one dimension folded first. Time is not
+-- folded here (account_class.time_balance). The helpers below turn an amount into the value a rule reads and back, and
+-- evaluate a rule's compiled expression over folded values, so a ratio is worked from its rolled-up parts.
+
+-- An amount at its unit's scale as the value a rule reads (PCT 355000 is 0.355), at 40 decimal places, and back
+create function ul.unit_value(p_amount numeric, p_unit text) returns numeric language sql stable as $$
+  select ul.round_half_even(p_amount, 40) / power(10::numeric, u.scale) / case when u.kind = 'ratio' then 100 else 1 end
+  from ul.unit u where u.tenant_id = ul.t() and u.code = p_unit $$;
+
+create function ul.unit_amount(p_value numeric, p_unit text) returns numeric language sql stable as $$
+  select ul.round_half_even(p_value * power(10::numeric, u.scale) * case when u.kind = 'ratio' then 100 else 1 end, 0)
+  from ul.unit u where u.tenant_id = ul.t() and u.code = p_unit $$;
+
+-- The accounts a compiled expression reads
+create function ul.rollup_refs(e jsonb) returns text[] language sql immutable as $$
+  with recursive w(x) as (select e union all
+    select c from w cross join lateral jsonb_array_elements(case when jsonb_typeof(w.x) = 'array' then w.x else '[]' end) c)
+  select coalesce(array_agg(distinct x->>1), '{}') from w where jsonb_typeof(x) = 'array' and x->>0 = 'ref' $$;
+
+-- Whether a compiled expression can be worked at a folded cell: it reads accounts at the cell itself (no dimension
+-- qualifier, no other period) and uses only arithmetic, logic, min, max, round, abs, sign, divide and ifmissing
+create function ul.rollup_evaluable(e jsonb) returns bool language plpgsql immutable as $$
+declare t text := e->>0;
+begin
+  if jsonb_typeof(e) <> 'array' then return false; end if;
+  return case
+    when t in ('num', 'missing') then true
+    when t = 'ref' then jsonb_array_length(e) = 5 and e->2 = '{}'::jsonb and (e->>3)::int = 0 and not (e->>4)::bool
+    when t in ('neg', 'not', 'round', 'ismissing') then ul.rollup_evaluable(e->1)
+    when t in ('+', '-', '*', '/', 'and', 'or') then ul.rollup_evaluable(e->1) and ul.rollup_evaluable(e->2)
+    when t = 'if' then ul.rollup_evaluable(e->1) and ul.rollup_evaluable(e->2) and ul.rollup_evaluable(e->3)
+    when t = 'cmp' then ul.rollup_evaluable(e->2) and ul.rollup_evaluable(e->3)
+    when t in ('min', 'max') then not exists (select 1 from jsonb_array_elements(e->1) a where not ul.rollup_evaluable(a))
+    when t = 'call' then e->>1 in ('abs', 'sign', 'divide', 'ifmissing')
+                         and not exists (select 1 from jsonb_array_elements(e->2) a where not ul.rollup_evaluable(a))
+    else false end;
+end $$;
+
+-- A compiled expression's value from {account: value} (null: missing), as the engine works it: missing added to a
+-- value is that value, any other operation on missing is missing, division by zero is missing
+create function ul.rollup_num(e jsonb, v jsonb) returns numeric language plpgsql immutable as $$
+declare t text := e->>0; a numeric; b numeric; c bool;
+begin
+  case
+  when t = 'num' then return ul.round_half_even((e->1->>0)::numeric, 40) / (e->1->>1)::numeric;
+  when t = 'missing' then return null;
+  when t = 'ref' then return (v->>(e->>1))::numeric;
+  when t = 'neg' then return - ul.rollup_num(e->1, v);
+  when t = 'round' then return ul.round_half_even(ul.round_half_even(ul.rollup_num(e->1, v), (e->>2)::int), 40);
+  when t in ('min', 'max') then
+    select case when t = 'min' then min(x) else max(x) end into a
+    from (select ul.rollup_num(y, v) x from jsonb_array_elements(e->1) y) s;
+    return a;
+  when t = 'if' then
+    c := ul.rollup_cond(e->1, v);
+    return case when c is null then null when c then ul.rollup_num(e->2, v) else ul.rollup_num(e->3, v) end;
+  when t in ('and', 'or', 'not', 'ismissing', 'cmp') then
+    c := ul.rollup_cond(e, v);
+    return case when c is null then null when c then 1 else 0 end;
+  when t = 'call' then
+    if e->>1 = 'ifmissing' then return coalesce(ul.rollup_num(e->2->0, v), ul.rollup_num(e->2->1, v)); end if;
+    a := ul.rollup_num(e->2->0, v);
+    if a is null then return null; end if;
+    if e->>1 = 'abs' then return abs(a); end if;
+    if e->>1 = 'sign' then return sign(a); end if;
+    b := ul.rollup_num(e->2->1, v);                   -- divide
+    return case when b is null or b = 0 then null else ul.round_half_even(a / b, 40) end;
+  else
+    a := ul.rollup_num(e->1, v); b := ul.rollup_num(e->2, v);
+    if t in ('+', '-') then
+      if a is null and b is null then return null; end if;
+      return case t when '+' then coalesce(a, 0) + coalesce(b, 0) else coalesce(a, 0) - coalesce(b, 0) end;
+    end if;
+    if a is null or b is null then return null; end if;
+    if t = '*' then return ul.round_half_even(a * b, 40); end if;
+    return case when b = 0 then null else ul.round_half_even(a / b, 40) end;
+  end case;
+end $$;
+
+create function ul.rollup_cond(e jsonb, v jsonb) returns bool language plpgsql immutable as $$
+declare t text := e->>0; a numeric; b numeric; p bool; q bool;
+begin
+  case
+  when t = 'not' then return not ul.rollup_cond(e->1, v);
+  when t = 'and' then
+    p := ul.rollup_cond(e->1, v);
+    if p is false then return false; end if;
+    q := ul.rollup_cond(e->2, v);
+    return case when q is false then false when p is null or q is null then null else true end;
+  when t = 'or' then
+    p := ul.rollup_cond(e->1, v);
+    if p is true then return true; end if;
+    q := ul.rollup_cond(e->2, v);
+    return case when q is true then true when p is null or q is null then null else false end;
+  when t = 'ismissing' then return (ul.rollup_num(e->1, v) is null) <> coalesce((e->>2)::bool, false);
+  when t = 'if' then
+    p := ul.rollup_cond(e->1, v);
+    return case when p is null then null when p then ul.rollup_cond(e->2, v) else ul.rollup_cond(e->3, v) end;
+  when t = 'cmp' then
+    a := ul.rollup_num(e->2, v); b := ul.rollup_num(e->3, v);
+    if a is null or b is null then return null; end if;
+    return case e->>1 when '=' then a = b when '<>' then a <> b when '<' then a < b when '<=' then a <= b when '>' then a > b else a >= b end;
+  else
+    a := ul.rollup_num(e, v);
+    return case when a is null then null else a <> 0 end;
+  end case;
+end $$;
+
+-- The accounts of an application that do not simply add up, as at a date: how each folds (a rule's rollup clause wins
+-- over member.agg_op; a rule of p_model is preferred, then any), the expression it is recalculated from, and the
+-- dimensions it folds differently ({dimension code: op}, from agg_override). Accounts that only add up are left out.
+create function ul.rollup_ops(p_app int, p_model text, p_date date)
+returns table (code text, op text, expr jsonb, by_dim jsonb) language sql stable as $$
+  with rl as (select d.code rule, d.body->'compiled'->'target'->>'account' acc, d.body->'compiled'->'target'->>'model' mdl,
+                     d.body->'compiled'->>'rollup' ro, d.body->'compiled'->'expr' ex
+              from ul.calc_definitions(p_app) d where d.kind = 'rule'),
+  m as (select m.member_id, m.code, m.agg_op from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+        where m.tenant_id = ul.t() and d.application_id = p_app and d.role = 'account'),
+  o as (select a.member_id, jsonb_object_agg(case d.role when 'entity' then 'Entity' when 'counterparty' then 'Counterparty' else d.code end, a.op) by_dim
+        from ul.agg_override a join ul.dim d on d.tenant_id = a.tenant_id and d.dim_id = a.dim_id
+        where a.tenant_id = ul.t() and a.tx_to is null and a.valid @> p_date group by a.member_id),
+  x as (select m.code, coalesce((select r.ro from rl r where r.acc = m.code and r.ro is not null
+                                 order by (r.mdl is not distinct from p_model) desc, r.rule limit 1), m.agg_op) op,
+               (select r.ex from rl r where r.acc = m.code order by (r.mdl is not distinct from p_model) desc, (r.ro is not null) desc, r.rule limit 1) expr,
+               coalesce(o.by_dim, '{}') by_dim
+        from m left join o on o.member_id = m.member_id)
+  select code, op, expr, by_dim from x where op <> 'sum' or by_dim <> '{}' $$;
+
 -- A grid definition (kind grid): {"source": "ledger" or "calculated", "model" (calculated), "scenarios": [...], "from", "to",
 -- "rows": [dimension codes, Period allowed], "columns": one dimension code or an array of them (decision 87: Period,
 -- Scenario, Entity, Account, Counterparty or a custom dimension; a cell's column key is their members joined by " | "),
@@ -3911,6 +4041,8 @@ declare b ul.login_binding := ul.bind_login(); g jsonb; sc text; v_from text; v_
         v_hcut bigint; v_lim bool := coalesce(ul.sensitivity_rank(current_setting('ul.clearance', true)), 0) < ul.sensitivity_rank('restricted'); v_hx jsonb := '{}';
         v_view text := case when coalesce(ul.sensitivity_rank(current_setting('ul.clearance', true)), 0) < ul.sensitivity_rank('restricted')
                             then coalesce(nullif(current_setting('ul.clearance', true), ''), 'none') end;
+        v_ro jsonb := '{}'; v_shown jsonb; v_ext text[]; v_ns int[] := '{}'; v_nsc text[]; v_slots text[]; v_date date; o record;
+        v_did text[] := '{}'; v_todo text[]; k2 text; e2 jsonb; v_inops text[] := '{}'; v_hideops text[] := '{}';
 begin
   -- decision 95: a cursor carries the read it continues
   if p_params ? 'cursor' then
@@ -3945,6 +4077,24 @@ begin
      or exists (select 1 from jsonb_each(g->'variance'->'better') e where e.value not in ('"higher"', '"lower"'))) then
     raise exception 'variance better is {account code: "higher" or "lower"}'; end if;
   colk := array_to_string(cols, ' | ');
+  -- decision 133: the accounts that do not simply add up. A recalculated account is worked from the accounts its rule
+  -- reads, so those are read too when the grid names its accounts; they are left out of what the grid shows (v_shown)
+  select p.ends into v_date from ul.period p where p.tenant_id = b.tenant_id and p.label = v_to and p.grain = 'period';
+  select coalesce(jsonb_object_agg(r.code, jsonb_build_object('op', case when r.op = 'recalc' or r.by_dim @? '$.* ? (@ == "recalc")' then 'recalc'
+                                                                        else r.op end, 'expr', r.expr, 'over', r.by_dim)), '{}')
+    into v_ro from ul.rollup_ops(b.application_id, g->>'model', v_date) r;
+  v_shown := v_filters->'Account';
+  if v_ro <> '{}' and v_filters ? 'Account' then
+    loop
+      v_ext := array(select distinct x from jsonb_array_elements_text(v_filters->'Account') a(c)
+                     cross join lateral unnest(case when v_ro->a.c->>'op' = 'recalc' then ul.rollup_refs(v_ro->a.c->'expr') else '{}' end) x
+                     where not (v_filters->'Account') ? x);
+      exit when cardinality(v_ext) = 0;
+      v_filters := jsonb_set(v_filters, '{Account}', (v_filters->'Account') || to_jsonb(v_ext));
+    end loop;
+    -- only the accounts this grid reads matter: a grid of accounts that all add up takes the plain path
+    v_ro := coalesce((select jsonb_object_agg(e.key, e.value) from jsonb_each(v_ro) e where v_filters->'Account' ? e.key), '{}');
+  end if;
   -- decision 117: amounts in different units never add. Every row carries its unit (the row key gets Unit unless Unit is
   -- a column), so a grid without Entity shows EUR, GBP and USD as three rows, never one sum. Translation is the
   -- consolidated read's job (decisions 13, 99, 100), not the grid's
@@ -3970,10 +4120,20 @@ begin
         and d.application_id = b.application_id and d.role = 'entity' where m.tenant_id = b.tenant_id and v_filters->'Entity' ? m.code); end if;
     if v_filters ? 'Account' then v_fa := array(select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
         and d.application_id = b.application_id and d.role = 'account' where m.tenant_id = b.tenant_id and v_filters->'Account' ? m.code); end if;
+    -- decision 133: totals add up; an account that folds another way is read from its claims instead (below)
+    if v_ro <> '{}' then
+      v_nsc := array(select k from jsonb_object_keys(v_ro) k where not v_filters ? 'Account' or v_filters->'Account' ? k);
+      v_ns := array(select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+        and d.application_id = b.application_id and d.role = 'account' where m.tenant_id = b.tenant_id and v_ro ? m.code);
+    end if;
   end if;
   sz := coalesce(p_page_size, (g->>'page_size')::int, 50);
   if sz not between 1 and 1000 or coalesce(p_page, 0) < 1 then raise exception 'a page is 1 to 1000 rows, pages count from 1'; end if;
-  create temp table if not exists _pv (rk jsonb, ck text, amt numeric, hid bool, acct text) on commit drop;
+  create temp table if not exists _pv (rk jsonb, ck text, amt numeric, hid bool, acct text, lk jsonb, un text) on commit drop;
+  if v_ro <> '{}' then
+    v_slots := array(select (select dm.code from ul.dim dm where dm.tenant_id = b.tenant_id and dm.application_id = b.application_id
+                             and dm.role = 'custom' and dm.slot = i) from generate_series(1, 10) i);
+  end if;
   -- decision 95: pin the commit a ledger read is as at, and count the commits at or below it (one statement, one snapshot)
   if coalesce(g->>'source', 'ledger') = 'ledger' then
     if v_cut is null then
@@ -4012,7 +4172,7 @@ begin
                               case cols[2] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end,
                               case cols[3] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end,
                               case cols[4] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end),
-             t.amt, t.hid, t.acc
+             t.amt, t.hid, t.acc, null::jsonb, t.un
       from (select p.label per, me.code ent, ma.code acc, mc.code cp, un.code un, a.amt, a.hid
             from (select x.period_id, x.entity_id, x.account_id, case when v_cp then x.counterparty_id else 0 end cp_id, x.unit_id,
                          sum(x.amount)::numeric amt, bool_or(ul.sensitivity_rank(x.sensitivity) > ul.sensitivity_rank(v_caller)) hid
@@ -4048,6 +4208,7 @@ begin
                         where r.tenant_id = b.tenant_id and r.tx > v_hcut and c.scenario_id = v_sc and c.workspace_id is null
                           and ul.sensitivity_rank(c.sensitivity) > ul.sensitivity_rank(v_caller)) x
                   where x.period_id = any (v_pids) and (v_fe is null or x.entity_id = any (v_fe)) and (v_fa is null or x.account_id = any (v_fa))
+                    and x.account_id <> all (v_ns)
                   group by 1, 2, 3, 4, 5 having sum(x.n) > 0) a
             join ul.period p on p.tenant_id = b.tenant_id and p.period_id = a.period_id
             join ul.unit un on un.tenant_id = b.tenant_id and un.unit_id = a.unit_id
@@ -4057,6 +4218,23 @@ begin
       where not exists (select 1 from jsonb_each(v_filters) f where not (f.value ? (case f.key when 'Entity' then t.ent when 'Account' then t.acc
                           when 'Counterparty' then t.cp when 'Scenario' then sc when 'Unit' then t.un end)));
       perform set_config('ul.clearance', v_caller, true);
+      -- decision 133: accounts that do not simply add up are read cell by cell from their claims, which the totals sum away
+      if cardinality(v_nsc) > 0 and (exists (select 1 from ul.tb_total x where x.tenant_id = b.tenant_id and x.scenario_id = v_sc
+              and x.account_id = any (v_ns) and x.period_id = any (v_pids))
+           or exists (select 1 from ul.tb_write_log x where x.tenant_id = b.tenant_id and x.scenario_id = v_sc
+              and x.account_id = any (v_ns) and x.period_id = any (v_pids))) then
+        insert into _pv
+        select coalesce((select jsonb_object_agg(d, case d when 'Entity' then x.entity when 'Account' then x.account when 'Period' then x.period
+                                                   when 'Counterparty' then x.counterparty when 'Scenario' then sc when 'Unit' then x.unit else x.dims->>d end)
+                         from jsonb_array_elements_text(rw) d), '{}') || case when v_ucol then '{}'::jsonb else jsonb_build_object('Unit', x.unit) end,
+               (select string_agg(coalesce(case c when 'Scenario' then sc when 'Period' then x.period when 'Entity' then x.entity
+                                         when 'Account' then x.account when 'Counterparty' then x.counterparty when 'Unit' then x.unit else x.dims->>c end, ''), ' | ' order by o)
+                  from unnest(cols) with ordinality u(c, o)),
+               x.amount, x.hidden_detail, x.account,
+               jsonb_build_object('Entity', x.entity, 'Counterparty', x.counterparty, 'Scenario', sc) || coalesce(x.dims, '{}'), x.unit
+        from ledger.grid(sc, v_from, v_to, (v_filters - 'Scenario' - 'Unit') || jsonb_build_object('Account', to_jsonb(v_nsc)), v_cut) x
+        where not v_filters ? 'Unit' or (v_filters->'Unit') ? x.unit or not coalesce(v_shown ? x.account, true);
+      end if;
     elsif coalesce(g->>'source', 'ledger') = 'ledger' then
       -- decision 121: ledger.grid reads the hidden part as at the approved commit; say which, per scenario
       if v_lim then
@@ -4070,9 +4248,11 @@ begin
              (select string_agg(coalesce(case c when 'Scenario' then sc when 'Period' then x.period when 'Entity' then x.entity
                                        when 'Account' then x.account when 'Counterparty' then x.counterparty when 'Unit' then x.unit else x.dims->>c end, ''), ' | ' order by o)
                 from unnest(cols) with ordinality u(c, o)),
-             x.amount, x.hidden_detail, x.account
+             x.amount, x.hidden_detail, x.account,
+             case when v_ro <> '{}' then jsonb_build_object('Entity', x.entity, 'Counterparty', x.counterparty, 'Scenario', sc) || coalesce(x.dims, '{}') end,
+             x.unit
       from ledger.grid(sc, v_from, v_to, v_filters - 'Scenario' - 'Unit', v_cut) x
-      where not v_filters ? 'Unit' or (v_filters->'Unit') ? x.unit;
+      where not v_filters ? 'Unit' or (v_filters->'Unit') ? x.unit or not coalesce(v_shown ? x.account, true);
     else
       select model_id into v_model from ul.model where tenant_id = b.tenant_id and application_id = b.application_id and code = g->>'model';
       v_hash := ul.calc_rules_hash(b.application_id);
@@ -4125,7 +4305,12 @@ begin
                                                   from ul.dim dm where dm.tenant_id = c.tenant_id and dm.application_id = b.application_id and dm.code = cc) end end, ''),
                                ' | ' order by o) from unnest(cols) with ordinality u(cc, o)),
              c.amount::numeric, ul.sensitivity_rank(c.sensitivity) > ul.sensitivity_rank(v_caller),
-             ul.member_code(c.account_id)
+             ul.member_code(c.account_id),
+             -- decision 133: the cell of the ledger this row is, without its period (time is not folded here)
+             case when v_ro <> '{}' then jsonb_build_object('Entity', c.entity_id, 'Counterparty', c.counterparty_id, 'Scenario', sc)
+                  || coalesce((select jsonb_object_agg(v_slots[i], (array[c.d1, c.d2, c.d3, c.d4, c.d5, c.d6, c.d7, c.d8, c.d9, c.d10])[i])
+                               from generate_series(1, 10) i where v_slots[i] is not null), '{}') end,
+             (select code from ul.unit where tenant_id = c.tenant_id and unit_id = c.unit_id)
       from ul_cache.calc_cache c join ul.period p on p.tenant_id = c.tenant_id and p.period_id = c.period_id
       join ul.scenario s on s.tenant_id = c.tenant_id and s.scenario_id = c.scenario_id and s.code = sc
       where c.tenant_id = b.tenant_id and c.model_id = v_model and c.as_of_tx = v_tx and c.rule_set_hash = v_hash and c.workspace_id is null
@@ -4137,6 +4322,28 @@ begin
                          else (select ul.member_code(case dm.slot when 1 then c.d1 when 2 then c.d2 when 3 then c.d3 when 4 then c.d4 when 5 then c.d5
                                when 6 then c.d6 when 7 then c.d7 when 8 then c.d8 when 9 then c.d9 when 10 then c.d10 end)
                                from ul.dim dm where dm.tenant_id = c.tenant_id and dm.application_id = b.application_id and dm.code = f.key) end)));
+      -- decision 133: a recalculated account reads the model's inputs too; they are not in the cache (only calculated
+      -- cells are), so they are read from the ledger at the commit the calculation was made at, to work the rule, and shown
+      -- by no calculated grid
+      v_inops := array(select ma.code from (select m.code from ul.model_account x join ul.member m on m.tenant_id = x.tenant_id and m.member_id = x.account_id
+                                            where x.tenant_id = b.tenant_id and x.model_id = v_model and x.role = 'input' and x.tx_to is null) ma
+                       where (not v_filters ? 'Account' or v_filters->'Account' ? ma.code)
+                         and exists (select 1 from jsonb_each(v_ro) e where e.value->>'op' = 'recalc' and ma.code = any (ul.rollup_refs(e.value->'expr'))));
+      v_hideops := v_hideops || v_inops;
+      if cardinality(v_inops) > 0 then
+        insert into _pv
+        select coalesce((select jsonb_object_agg(d, case d when 'Entity' then x.entity when 'Account' then x.account when 'Period' then x.period
+                                                   when 'Counterparty' then x.counterparty when 'Scenario' then sc when 'Unit' then x.unit else x.dims->>d end)
+                         from jsonb_array_elements_text(rw) d), '{}') || case when v_ucol then '{}'::jsonb else jsonb_build_object('Unit', x.unit) end,
+               (select string_agg(coalesce(case c when 'Scenario' then sc when 'Period' then x.period when 'Entity' then x.entity
+                                         when 'Account' then x.account when 'Counterparty' then x.counterparty when 'Unit' then x.unit else x.dims->>c end, ''), ' | ' order by o)
+                  from unnest(cols) with ordinality u(c, o)),
+               x.amount, x.hidden_detail, x.account,
+               jsonb_build_object('Entity', x.entity, 'Counterparty', x.counterparty, 'Scenario', sc) || coalesce(x.dims, '{}'), x.unit
+        from ledger.grid(sc, v_from, v_to, (v_filters - 'Scenario' - 'Unit') || jsonb_build_object('Account', to_jsonb(v_inops)), v_tx) x
+        where ul.scope_covers(v_scope, (select m.member_id from ul.member m join ul.dim dm on dm.tenant_id = m.tenant_id and dm.dim_id = m.dim_id
+                                         and dm.application_id = b.application_id and dm.role = 'entity' where m.tenant_id = b.tenant_id and m.code = x.entity));
+      end if;
     end if;
   end loop;
   -- decision 95: the read holds only if the commits at or below the pinned one are the ones counted when it began
@@ -4149,7 +4356,63 @@ begin
   select max(l.tx), count(*) into v_cut, v_k from ul.commit_log l where l.tenant_id = b.tenant_id;
   v_cut := coalesce(v_cut, 0); as_of_tx := v_cut;
   end loop;
-  -- sort: [{"by": "row:<dimension>" | "col:<column key>" | "variance:<delta|pct|favourable|favourable_pct>", "dir": "asc" | "desc"}]
+  -- decision 133: fold the ledger cells under each grid cell, account by account. The parts of one ledger cell (flows,
+  -- origins, books, periods) add; then the dimensions an account folds differently (agg_override), one at a time in
+  -- dimension order; then the rest by the account's own way: sum; avg, min or max of the cells that have a value (an
+  -- average rounded half-even to the unit); none: the value when one cell is under it, otherwise missing; first and last
+  -- as none until hierarchy rows give members an order. A fold other than sum over detail the caller is not cleared for
+  -- is missing (marked hidden): a single hidden total cannot be averaged or compared. A recalculated account is its
+  -- rule worked again from the folded values of what the rule reads, in the same grid cell (decision 133's ratio rule)
+  create temp table if not exists _lv (rk jsonb, ck text, acct text, un text, lk jsonb, v numeric, h bool, n int) on commit drop;
+  create temp table if not exists _pa (rk jsonb, ck text, acct text, un text, s numeric, h bool, n int, pk jsonb) on commit drop;
+  truncate _lv; truncate _pa;
+  if v_ro = '{}' then
+    insert into _pa select rk, ck, acct, max(un), sum(amt), bool_or(hid), 1, null from _pv group by rk, ck, acct;
+  else
+    insert into _lv select rk, ck, acct, max(un), lk, sum(amt), bool_or(hid), 1 from _pv group by rk, ck, acct, lk;
+    for o in select e.key acct, d.key dim, d.value #>> '{}' op from jsonb_each(v_ro) e cross join lateral jsonb_each(e.value->'over') d
+             where e.value->>'op' <> 'recalc' order by 1, 2 loop
+      with x as (delete from _lv where acct = o.acct returning *)
+      insert into _lv select x.rk, x.ck, x.acct, max(x.un), x.lk - o.dim,
+             case when o.op <> 'sum' and bool_or(x.h) then null when o.op = 'sum' then sum(x.v) when o.op = 'avg' then ul.round_half_even(avg(x.v), 0)
+                  when o.op = 'min' then min(x.v) when o.op = 'max' then max(x.v) when count(*) = 1 then max(x.v) end,
+             bool_or(x.h), sum(x.n)
+      from x group by x.rk, x.ck, x.acct, x.lk - o.dim;
+    end loop;
+    insert into _pa
+    select l.rk, l.ck, l.acct, max(l.un),
+           case coalesce(v_ro->l.acct->>'op', 'sum') when 'sum' then sum(l.v) when 'recalc' then null
+                else case when bool_or(l.h) then null when v_ro->l.acct->>'op' = 'avg' then ul.round_half_even(avg(l.v), 0)
+                          when v_ro->l.acct->>'op' = 'min' then min(l.v) when v_ro->l.acct->>'op' = 'max' then max(l.v)
+                          when count(*) = 1 then max(l.v) end end,
+           bool_or(l.h), sum(l.n), null
+    from _lv l group by l.rk, l.ck, l.acct;
+    -- recalculated accounts, each after the recalculated accounts it reads (a cycle between them reads as missing)
+    if exists (select 1 from jsonb_each(v_ro) e where e.value->>'op' = 'recalc') then
+      update _pa set pk = (rk - 'Account' - 'Unit') || jsonb_build_object('_c', (select string_agg(case when cols[i] in ('Account', 'Unit') then '' else c end,
+                            ' | ' order by i) from unnest(string_to_array(ck, ' | ')) with ordinality u(c, i)));
+      for i in 1..20 loop
+        v_todo := array(select e.key from jsonb_each(v_ro) e where e.value->>'op' = 'recalc' and e.key <> all (v_did)
+                          and not exists (select 1 from unnest(ul.rollup_refs(e.value->'expr')) r
+                                          where v_ro->r->>'op' = 'recalc' and r <> all (v_did) and r <> e.key));
+        exit when cardinality(v_todo) = 0;
+        foreach k2 in array v_todo loop
+          e2 := v_ro->k2->'expr';
+          if e2 is not null and jsonb_typeof(e2) = 'array' and ul.rollup_evaluable(e2) then
+            -- each value the rule reads: the folded value of that account in the same grid cell, in one unit (amounts in
+            -- two currencies under one cell do not make a ratio until they are translated: missing)
+            update _pa p set s = ul.unit_amount(ul.rollup_num(e2, coalesce(q.vals, '{}')), p.un), h = p.h or coalesce(q.h, false)
+            from _pa p0 left join (select z.pk, jsonb_object_agg(z.acct, ul.unit_value(z.s, z.un)) vals, bool_or(z.h) h
+                                   from (select pk, acct, case when count(distinct un) = 1 then sum(s) end s, max(un) un, bool_or(h) h
+                                         from _pa where acct = any (ul.rollup_refs(e2)) group by pk, acct) z group by z.pk) q on q.pk = p0.pk
+            where p.ctid = p0.ctid and p.acct = k2;
+          end if;
+        end loop;
+        v_did := v_did || v_todo;
+      end loop;
+    end if;
+  end if;
+  -- sort:[{"by": "row:<dimension>" | "col:<column key>" | "variance:<delta|pct|favourable|favourable_pct>", "dir": "asc" | "desc"}]
   for srt in select * from jsonb_array_elements(coalesce(nullif(p_sort, 'null'::jsonb), '[]')) loop
     k := srt->>'by';
     if coalesce(srt->>'dir', 'asc') not in ('asc', 'desc') then raise exception 'sort direction is asc or desc'; end if;
@@ -4161,8 +4424,9 @@ begin
   end loop;
   obs := g->'variance'->>'observed'; base := g->'variance'->>'baseline';
   return query execute format($q$
-    with a as (select rk, ck, sum(amt) s, bool_or(hid) h, max(acct) acct from _pv group by rk, ck),
-    r as (select rk, jsonb_object_agg(ck, s) cl, bool_or(h) h, max(acct) acct from a group by rk),
+    with a as (select rk, ck, sum(s) s, bool_or(h) h, max(acct) acct from _pa where ($13::jsonb is null or $13::jsonb ? acct) and acct <> all ($14)
+               group by rk, ck),
+    r as (select rk, coalesce(jsonb_object_agg(ck, s) filter (where s is not null), '{}') cl, bool_or(h) h, max(acct) acct from a group by rk),
     t as (select r.rk row_key, case when %L is null then r.cl
                  else r.cl || jsonb_build_object('variance', (select to_jsonb(v) from ledger.variance((r.cl->>%L)::numeric,
                         (r.cl->>%L)::numeric, ul.grid_direction($6, r.rk->>'Account', $5)) v)) end cells, r.h
@@ -4171,18 +4435,19 @@ begin
     o as (select (row_number() over (order by %s t.row_key::text))::int rn, t.row_key, t.cells, t.h from t),
     pg as (select * from o where o.rn > $2 and o.rn <= $2 + $3),
     ks as (select distinct ck from a),
-    st as (select pg.rn, jsonb_object_agg(ks.ck, ul.grid_cell_state($6, $7, $8, $9, pg.row_key, ks.ck, a.s, a.h, a.rk is not null)) s
+    st as (select pg.rn, jsonb_object_agg(ks.ck, ul.grid_cell_state($6, $7, $8, $9, pg.row_key, ks.ck, a.s, a.h, a.s is not null)) s
            from pg cross join ks left join a on a.rk = pg.row_key and a.ck = ks.ck group by pg.rn)
     select pg.rn, pg.row_key, pg.cells, n.c, pg.h, $1, $4, coalesce(st.s, '{}'),
            case when $2 + $3 < n.c then translate(encode(convert_to(($10 || jsonb_build_object('page', $11 + 1))::text, 'UTF8'), 'base64'), E'\n', '') end,
            $12
     from pg join n on true left join st on st.rn = pg.rn order by pg.rn $q$, obs, obs, base, ord)
-  using as_of_tx, (p_page - 1) * sz, sz, v_read, coalesce(g->'variance'->'better', '{}'), b.application_id, g, cols, v_filters,
+  using as_of_tx, (p_page - 1) * sz, sz, v_read, coalesce(g->'variance'->'better', '{}'), b.application_id, g, cols,
+        case when v_shown is null then v_filters else jsonb_set(v_filters, '{Account}', v_shown) end,
         jsonb_build_object('g', p_grid, 'v', v_defv, 'p', p_params - 'cursor' - 'cut', 's', coalesce(nullif(p_sort, 'null'::jsonb), '[]'), 'z', sz,
                            'cut', case when coalesce(g->>'source', 'ledger') = 'ledger' then v_cut end, 'k', v_k,
                            'cx', case when coalesce(g->>'source', 'ledger') <> 'ledger' then v_cx end,
                            'h', case when coalesce(g->>'source', 'ledger') <> 'ledger' then encode(v_hash, 'hex') end),
-        p_page, case when v_lim then v_hx end;
+        p_page, case when v_lim then v_hx end, v_shown, v_hideops;
 end $$;
 
 -- A form is a grid with writable accounts of one model: its cells are booked through ledger.submit as that model's input,

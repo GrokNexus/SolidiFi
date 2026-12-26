@@ -189,10 +189,14 @@ class Loader:
 
     def _member(self, dim_code, m):
         did = self.dim(dim_code)
-        # decision 101: avg, min, max, first and last are declared in the schema but no reader rolls up that way yet,
-        # so a member asking for one is refused rather than silently summed
-        if m.get('agg', 'sum') not in ('sum', 'none', 'recalc'):
-            raise ValueError(f"member {dim_code}.{m['code']}: aggregation {m['agg']!r} is not supported yet (sum, none or recalc)")
+        # decision 101: a way of rolling up that no reader honours is refused rather than silently summed. Decision 133:
+        # ledger.pivot folds sum, avg, min, max, none and recalc; first and last wait for members to have an order
+        agg_ok = ('sum', 'avg', 'min', 'max', 'none', 'recalc')
+        if m.get('agg', 'sum') not in agg_ok:
+            raise ValueError(f"member {dim_code}.{m['code']}: aggregation {m['agg']!r} is not supported yet ({', '.join(agg_ok)})")
+        for dc, op in m.get('agg_by', {}).items():
+            if op not in agg_ok:
+                raise ValueError(f"member {dim_code}.{m['code']}: aggregation {op!r} over {dc} is not supported yet ({', '.join(agg_ok)})")
         old = self.s.q("""select m.measure_type, m.agg_op, u.code from ul.member m left join ul.unit u on u.tenant_id = m.tenant_id
                           and u.unit_id = m.default_unit_id where m.tenant_id = ul.t() and m.dim_id = %s and m.code = %s""", (did, m['code']))
         if old:
@@ -228,6 +232,9 @@ class Loader:
                      (mid, aid, json.dumps(v), self.tx))
         if 'state' in m:
             self.s.q("insert into ul.member_state values (ul.t(), %s, %s, '(,)', %s)", (mid, m['state'], self.tx))
+        for dc, op in m.get('agg_by', {}).items():     # decision 133: rolled up differently along one dimension
+            self.s.q("insert into ul.agg_override (tenant_id, member_id, dim_id, op, valid, tx_from) values (ul.t(), %s, %s, %s, '(,)', %s)",
+                     (mid, self.dim(dc), op, self.tx))
 
     UPGRADABLE = ('min_per_from', 'sensitivity', 'observed', 'effects', 'purpose', 'change_control', 'input_check')
 

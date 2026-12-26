@@ -12,7 +12,7 @@ record; every other number is calculated when it is read. There is no product ye
 | Question | Source of truth |
 |---|---|
 | What is happening now, who is on what | ROADMAP.md "Now" board (read it first) and `.context/threads/THREADS.md` |
-| What the platform does and why (decisions 1 to 132, each with its test) | `docs/design/platform-v3.md` section 3. Never read it whole (about 300 KB): grep for the decision number or section |
+| What the platform does and why (decisions 1 to 133, each with its test) | `docs/design/platform-v3.md` section 3. Never read it whole (about 300 KB): grep for the decision number or section |
 | What comes next | ROADMAP.md milestones |
 | Engineering choices (repo, CI, tooling) | `docs/adr/` |
 | Terms | `docs/glossary.md` |

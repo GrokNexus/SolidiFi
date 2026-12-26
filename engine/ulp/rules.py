@@ -60,7 +60,7 @@ from .engine import rnd, split_exact
 
 KEYWORDS = {'rule', 'contract', 'model', 'end', 'from', 'to', 'move', 'grain', 'timing', 'via', 'none', 'negate',
             'same_month', 'lag', 'profile', 'straight_line', 'after', 'period', 'prior', 'ytd', 'loop', 'solved',
-            'if', 'then', 'else', 'and', 'or', 'not', 'is', 'missing', 'over'}
+            'if', 'then', 'else', 'and', 'or', 'not', 'is', 'missing', 'over', 'rollup'}
 # Decision 124: logic and maths. NUM1 take one value (and optional places for the rounding ones); the rest are listed by arity
 FUNCS = {'min', 'max', 'round', 'abs', 'sign', 'floor', 'ceiling', 'roundup', 'rounddown', 'mod', 'power', 'sqrt', 'exp', 'ln',
          'divide', 'ifmissing',
@@ -246,8 +246,12 @@ class Parser:
         target = self.ident('the target account')
         self.want('=')
         e = self.expr()
+        rollup = None
+        if self.peek()[1] == 'rollup':        # decision 133: how the target's cells fold into a total
+            rt = self.take()
+            rollup = (self.take(), rt)
         self.want('end')
-        return dict(kind='rule', code=code[1], title=title, model=model, target=target, expr=e, at=start, loop=loop)
+        return dict(kind='rule', code=code[1], title=title, model=model, target=target, expr=e, at=start, loop=loop, rollup=rollup)
 
     def contract(self):
         start = self.want('contract')
@@ -533,6 +537,35 @@ def _src_of(u, src):
     while b < len(lines) and lines[b].strip() != 'end':
         b += 1
     return '\n'.join(lines[a:b + 1])
+
+
+# Decision 133: how a rule's target folds into a total (ledger.pivot). recalculate works the rule again from the folded
+# values of what it reads (a margin is total margin over total revenue at every level), so its expression must be one the
+# database can work at a total: ul.rollup_evaluable says the same as this
+ROLLUPS = {'sum': 'sum', 'avg': 'avg', 'min': 'min', 'max': 'max', 'none': 'none', 'recalculate': 'recalc'}
+_RECALC_FNS = {'abs', 'sign', 'divide', 'ifmissing'}
+
+
+def _not_recalculable(x):
+    """What in a compiled expression cannot be worked at a total, or None."""
+    t = x[0]
+    if t in ('num', 'missing'):
+        return None
+    if t == 'ref':
+        return None if not x[2] and not x[3] and not x[4] and len(x) == 5 else f'{x[1]} at another cell or period'
+    if t in ('neg', 'not', 'round', 'ismissing'):
+        return _not_recalculable(x[1])
+    if t in ('+', '-', '*', '/', 'and', 'or'):
+        return _not_recalculable(x[1]) or _not_recalculable(x[2])
+    if t == 'if':
+        return _not_recalculable(x[1]) or _not_recalculable(x[2]) or _not_recalculable(x[3])
+    if t == 'cmp':
+        return _not_recalculable(x[2]) or _not_recalculable(x[3])
+    if t in ('min', 'max'):
+        return next((w for w in map(_not_recalculable, x[1]) if w), None)
+    if t == 'call' and x[1] in _RECALC_FNS:
+        return next((w for w in map(_not_recalculable, x[2]) if w), None)
+    return f'{x[1] if t in ("call", "agg") else t}()'
 
 
 def _check_rule(u, cat, src):
@@ -826,6 +859,16 @@ def _check_rule(u, cat, src):
         errs.append(_e(u['at'], f'{tgt} is {tname(want)} but the expression is {tname(typ)}', 'type'))
     if not unqualified[0]:
         errs.append(_e(u['at'], 'a rule needs one reference at its own grain (with no dimension qualifier) to say which cells it calculates', 'grain'))
+    if u.get('rollup'):                       # decision 133
+        tok, rt = u['rollup']
+        if tok[1] not in ROLLUPS:
+            errs.append(_e(tok, f'rollup is one of {", ".join(sorted(ROLLUPS))}, not {tok[1]!r}'
+                                + ('; first and last wait for hierarchy rows, which give members an order' if tok[1] in ('first', 'last') else ''), 'rollup'))
+        elif ROLLUPS[tok[1]] == 'recalc':
+            why = _not_recalculable(code)
+            if why:
+                errs.append(_e(rt, f'rollup recalculate works the rule again at every total, so it reads accounts at the cell itself '
+                                   f'with arithmetic, logic, min, max, round, abs, sign, divide and ifmissing; this rule uses {why}', 'rollup'))
     if errs:
         raise CompileError(errs)
     text = _src_of(u, src)
@@ -839,6 +882,8 @@ def _check_rule(u, cat, src):
                     reads=[dict(account=r['account'], model=r['model']) for r in seen], own_history=lagged)
     if u.get('loop'):                         # decision 119: only a rule in a loop carries it, so other rules' bodies are unchanged
         compiled['loop'] = dict(name=u['loop']['name'], solved=u['loop']['solved'])
+    if u.get('rollup'):                       # decision 133: likewise only a rule that says how its totals fold
+        compiled['rollup'] = ROLLUPS[u['rollup'][0][1]]
     return dict(kind='rule', code=u['code'], title=u['title'], lang='ulr', source=text,
                 source_sha256=hashlib.sha256(text.encode()).hexdigest(), model=model, compiled=compiled)
 
