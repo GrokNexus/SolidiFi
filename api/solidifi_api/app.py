@@ -179,7 +179,10 @@ def create_app(settings: Settings) -> FastAPI:
         return JSONResponse(status_code=x.status, content=Problem(message=x.message, code=x.code, line=x.line,
                                                                   request_id=request.state.rid).model_dump())
 
-    R = {401: {'model': Problem}, 403: {'model': Problem}, 409: {'model': Problem}, 422: {'model': Problem}}
+    # descriptions written out: Python's own phrase for 422 differs between versions, and the contract must not
+    R = {401: {'model': Problem, 'description': 'Not signed in'}, 403: {'model': Problem, 'description': 'Not allowed'},
+         409: {'model': Problem, 'description': 'Conflict: a cell changed since it was read'},
+         422: {'model': Problem, 'description': 'Refused by the ledger, or the request is not valid'}}
 
     @app.get('/v1/health', tags=['service'])
     def health() -> dict:

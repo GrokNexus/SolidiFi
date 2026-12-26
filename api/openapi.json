@@ -249,7 +249,7 @@
         }
        }
       },
-      "description": "Unauthorized"
+      "description": "Not signed in"
      },
      "403": {
       "content": {
@@ -259,7 +259,7 @@
         }
        }
       },
-      "description": "Forbidden"
+      "description": "Not allowed"
      },
      "409": {
       "content": {
@@ -269,7 +269,7 @@
         }
        }
       },
-      "description": "Conflict"
+      "description": "Conflict: a cell changed since it was read"
      },
      "422": {
       "content": {
@@ -279,7 +279,7 @@
         }
        }
       },
-      "description": "Unprocessable Content"
+      "description": "Refused by the ledger, or the request is not valid"
      }
     },
     "summary": "Changes",
@@ -321,7 +321,7 @@
         }
        }
       },
-      "description": "Unauthorized"
+      "description": "Not signed in"
      },
      "403": {
       "content": {
@@ -331,7 +331,7 @@
         }
        }
       },
-      "description": "Forbidden"
+      "description": "Not allowed"
      },
      "409": {
       "content": {
@@ -341,7 +341,7 @@
         }
        }
       },
-      "description": "Conflict"
+      "description": "Conflict: a cell changed since it was read"
      },
      "422": {
       "content": {
@@ -351,7 +351,7 @@
         }
        }
       },
-      "description": "Unprocessable Content"
+      "description": "Refused by the ledger, or the request is not valid"
      }
     },
     "summary": "Dev Sign In",
@@ -441,7 +441,7 @@
         }
        }
       },
-      "description": "Unauthorized"
+      "description": "Not signed in"
      },
      "403": {
       "content": {
@@ -451,7 +451,7 @@
         }
        }
       },
-      "description": "Forbidden"
+      "description": "Not allowed"
      },
      "409": {
       "content": {
@@ -461,7 +461,7 @@
         }
        }
       },
-      "description": "Conflict"
+      "description": "Conflict: a cell changed since it was read"
      },
      "422": {
       "content": {
@@ -471,7 +471,7 @@
         }
        }
       },
-      "description": "Unprocessable Content"
+      "description": "Refused by the ledger, or the request is not valid"
      }
     },
     "summary": "Explain",
@@ -566,7 +566,7 @@
         }
        }
       },
-      "description": "Unauthorized"
+      "description": "Not signed in"
      },
      "403": {
       "content": {
@@ -576,7 +576,7 @@
         }
        }
       },
-      "description": "Forbidden"
+      "description": "Not allowed"
      },
      "409": {
       "content": {
@@ -586,7 +586,7 @@
         }
        }
       },
-      "description": "Conflict"
+      "description": "Conflict: a cell changed since it was read"
      },
      "422": {
       "content": {
@@ -596,7 +596,7 @@
         }
        }
       },
-      "description": "Unprocessable Content"
+      "description": "Refused by the ledger, or the request is not valid"
      }
     },
     "summary": "Read Grid",
@@ -648,7 +648,7 @@
         }
        }
       },
-      "description": "Unauthorized"
+      "description": "Not signed in"
      },
      "403": {
       "content": {
@@ -658,7 +658,7 @@
         }
        }
       },
-      "description": "Forbidden"
+      "description": "Not allowed"
      },
      "409": {
       "content": {
@@ -668,7 +668,7 @@
         }
        }
       },
-      "description": "Conflict"
+      "description": "Conflict: a cell changed since it was read"
      },
      "422": {
       "content": {
@@ -678,7 +678,7 @@
         }
        }
       },
-      "description": "Unprocessable Content"
+      "description": "Refused by the ledger, or the request is not valid"
      }
     },
     "summary": "Submit",
@@ -807,7 +807,7 @@
         }
        }
       },
-      "description": "Unauthorized"
+      "description": "Not signed in"
      },
      "403": {
       "content": {
@@ -817,7 +817,7 @@
         }
        }
       },
-      "description": "Forbidden"
+      "description": "Not allowed"
      },
      "409": {
       "content": {
@@ -827,7 +827,7 @@
         }
        }
       },
-      "description": "Conflict"
+      "description": "Conflict: a cell changed since it was read"
      },
      "422": {
       "content": {
@@ -837,7 +837,7 @@
         }
        }
       },
-      "description": "Unprocessable Content"
+      "description": "Refused by the ledger, or the request is not valid"
      }
     },
     "summary": "Valid Members",
