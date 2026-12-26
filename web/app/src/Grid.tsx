@@ -1,0 +1,235 @@
+// The one production grid (ADR 0007): any grid definition of any application, read through ledger.grid_view and
+// saved through ledger.submit_grid. Rows and columns are virtualised (TanStack Virtual); the header and the row labels
+// stay in place while the cells scroll. Every number on screen is the gateway's (section 19.0).
+import { useMemo, useRef, useState, useEffect, KeyboardEvent, ClipboardEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import * as api from './api.gen';
+import {
+  Edits, Page, Pos, WHY, cellId, cellsToSend, contextOf, copyText, editable, fillDown, format, move, parse, planPaste, range, scaleAt,
+} from './grid';
+
+type View = { context: Record<string, string>; rows?: string[]; columns?: string[]; expanded: Record<string, string[]>; page: number; page_size: number };
+const ROW_H = 28, COL_W = 120, LABEL_W = 180, HEAD_H = 30;
+
+export function Grid({ grid }: { grid: string }) {
+  const qc = useQueryClient();
+  const [view, setView] = useState<View>({ context: {}, expanded: {}, page: 1, page_size: 200 });
+  const q = useQuery({ queryKey: ['view', grid, view], queryFn: () => api.gridView(grid, view) as unknown as Promise<Page>, placeholderData: (prev) => prev });
+  const p = q.data;
+  const [edits, setEdits] = useState<Edits>({});
+  const [undo, setUndo] = useState<Edits[]>([]);
+  const [bad, setBad] = useState<Record<string, string>>({});
+  const [status, setStatus] = useState(''); const [alert, setAlert] = useState('');
+  const [cur, setCur] = useState<Pos>({ r: 0, c: 0 }); const [anchor, setAnchor] = useState<Pos>({ r: 0, c: 0 });
+  const [editing, setEditing] = useState<string | null>(null);
+  const [spreadTo, setSpreadTo] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { setEdits({}); setUndo([]); setBad({}); setCur({ r: 0, c: 0 }); setAnchor({ r: 0, c: 0 }); }, [grid]);
+
+  const rowDims = p?.axes.rows ?? [], colDims = p?.axes.columns ?? [];
+  const nRows = p?.rows.length ?? 0, nCols = p?.columns.length ?? 0;
+  const labelW = LABEL_W * Math.max(rowDims.length, 1) * 0.8;
+  const rv = useVirtualizer({ count: nRows, getScrollElement: () => box.current, estimateSize: () => ROW_H, overscan: 12 });
+  const cv = useVirtualizer({ horizontal: true, count: nCols, getScrollElement: () => box.current, estimateSize: () => COL_W, overscan: 4 });
+  const pending = Object.keys(edits).length;
+  const sel = range(anchor, cur);
+
+  const apply = (set: Edits) => { if (Object.keys(set).length) { setUndo((u) => [...u, edits]); setEdits({ ...edits, ...set }); } };
+  const scrollTo = (x: Pos) => { rv.scrollToIndex(x.r); cv.scrollToIndex(x.c); };
+
+  const submit = async () => {
+    if (!p) return;
+    const cells = cellsToSend(p, edits);
+    setStatus('Saving…'); setAlert('');
+    try {
+      const r = await api.submitCells(grid, { request_id: crypto.randomUUID(), read_at: p.as_of_tx ?? null, context: contextOf(p), cells });
+      setEdits({}); setUndo([]); setBad({}); setStatus(`Saved at commit ${r.commit}`);
+    } catch (e) {
+      const x = e as api.GatewayError, n = x.problem?.line;
+      setStatus(''); setAlert(x.message);
+      if (n && cells[n - 1]) setBad({ [JSON.stringify([cells[n - 1].row, cells[n - 1].column])]: x.message });
+    }
+    await qc.invalidateQueries({ queryKey: ['view', grid] });   // the edits stay; the page shows what is there now
+  };
+
+  // a total typed on a parent: the database spreads it to the parent's children (decision 90)
+  const spread = async () => {
+    if (!p) return;
+    const rk = p.rows[cur.r]?.key ?? {}, ck = p.columns[cur.c]?.key ?? {}, k = { ...contextOf(p), ...rk, ...ck } as Record<string, string | null>;
+    const nodes = { ...p.rows[cur.r]?.nodes, ...p.columns[cur.c]?.nodes };
+    const over = Object.keys(nodes).find((d) => d !== 'Account' && !nodes[d].leaf);
+    const total = parse(spreadTo, scaleAt(p, cur.r, cur.c));
+    if (!over || typeof total !== 'string') { setAlert('Choose a total of a parent member and type a number to spread.'); return; }
+    const dims = Object.fromEntries(Object.entries(k).filter(([d, v]) => v !== null && !['Scenario', 'Period', 'Entity', 'Account', 'Unit'].includes(d)));
+    try {
+      const r = await api.spread(grid, { request_id: crypto.randomUUID(), total, cell: {
+        scenario: k.Scenario ?? p.scenarios?.[0], period: k.Period, entity: k.Entity, account: k.Account, dims, over } });
+      setStatus(`Spread at commit ${r.commit}`); setAlert(''); setSpreadTo('');
+    } catch (e) { setAlert((e as Error).message); }
+    await qc.invalidateQueries({ queryKey: ['view', grid] });
+  };
+
+  const commitEdit = (text: string) => {
+    if (!p || editing === null) return;
+    const v = parse(text, scaleAt(p, cur.r, cur.c));
+    setEditing(null);
+    if (v === undefined) { setAlert(`"${text}" is not a number in this unit`); return; }
+    const id = cellId(p, cur.r, cur.c), was = p.values[cur.r]?.[cur.c] ?? null;
+    if (v === was) { const { [id]: _, ...rest } = edits; setEdits(rest); return; }
+    apply({ [id]: v });
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (!p || editing !== null) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); const u = undo.pop(); if (u) { setUndo([...undo]); setEdits(u); } return; }
+    if (ctrl && e.key.toLowerCase() === 'd') { e.preventDefault(); apply(fillDown(p, edits, anchor, cur)); return; }
+    if (e.key === 'F2' || (e.key === 'Enter' && e.altKey)) { if (editable(p, cur.r, cur.c)) { e.preventDefault(); setEditing(format(valueAt(cur.r, cur.c), scaleAt(p, cur.r, cur.c))); } return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault(); const set: Edits = {};
+      for (let r = sel.r0; r <= sel.r1; r++) for (let c = sel.c0; c <= sel.c1; c++) if (editable(p, r, c)) set[cellId(p, r, c)] = null;
+      apply(set); return;
+    }
+    if (e.key.length === 1 && !ctrl && /[-\d.,]/.test(e.key) && editable(p, cur.r, cur.c)) { e.preventDefault(); setEditing(e.key); return; }
+    const nx = move(cur, e.key, nRows, nCols, { ctrl, shift: e.shiftKey });
+    if (nx !== cur) { e.preventDefault(); setCur(nx); if (!(e.shiftKey && e.key.startsWith('Arrow'))) setAnchor(nx); scrollTo(nx); }
+  };
+  const onCopy = (e: ClipboardEvent) => { if (!p || editing !== null) return; e.preventDefault(); e.clipboardData.setData('text/plain', copyText(p, edits, anchor, cur)); };
+  const onPaste = (e: ClipboardEvent) => {
+    if (!p || editing !== null) return; e.preventDefault();
+    const { set, skipped } = planPaste(p, { r: sel.r0, c: sel.c0 }, e.clipboardData.getData('text/plain'), sel);
+    apply(set); setStatus(skipped ? `Pasted ${Object.keys(set).length} cells; ${skipped} skipped (not open for input or not a number)` : `Pasted ${Object.keys(set).length} cells`);
+  };
+
+  const valueAt = (r: number, c: number) => { const id = cellId(p!, r, c); return id in edits ? edits[id] : p!.values[r]?.[c] ?? null; };
+  const toggle = (dim: string, code: string) => {
+    const open = new Set(view.expanded[dim] ?? []);
+    open.has(code) ? open.delete(code) : open.add(code);
+    setView({ ...view, expanded: { ...view.expanded, [dim]: [...open] } });
+  };
+  const moveDim = (d: string, to: 'rows' | 'columns' | 'context') => {
+    if (!p) return;
+    const rows = p.axes.rows.filter((x) => x !== d), columns = p.axes.columns.filter((x) => x !== d);
+    if (to === 'rows') rows.push(d); if (to === 'columns') columns.push(d);
+    let context = view.context;
+    if (to === 'context' && !p.context.some((c) => c.dim === d)) {
+      const first = p.rows.concat(p.columns).map((h) => h.key[d]).find((x) => x);
+      if (first) context = { ...context, [d]: first };
+    }
+    setView({ ...view, context, rows, columns: columns.length ? columns : ['Scenario'], page: 1 });
+  };
+
+  if (!p) return <p role="status">{q.error ? (q.error as Error).message : 'Loading…'}</p>;
+  const active = `cell-${cur.r}-${cur.c}`;
+  const why = (() => { const s = p.states[cur.r]?.[cur.c]; return s?.editable ? 'Open for input' : WHY[s?.why ?? ''] ?? (s?.via === 'rollup' ? 'A total' : s?.via ?? ''); })();
+  return (
+    <section className="grid-screen">
+      <header className="toolbar">
+        <h2>{p.title ?? p.grid}</h2>
+        {p.context.map((c) => <Context key={c.dim} dim={c.dim} member={c.member} scenarios={p.scenarios}
+          onPick={(m) => setView({ ...view, context: { ...view.context, [c.dim]: m }, page: 1 })} />)}
+        <Layout p={p} onMove={moveDim} />
+      </header>
+      <div className="meta" aria-live="polite">
+        As of commit {p.as_of_tx ?? '—'}{p.hidden_as_of && Object.values(p.hidden_as_of).some((v) => v === null) ? ' · detail you are not cleared for is left out until it is approved' : ''}
+        {' · '}rows {(p.page - 1) * p.page_size + 1}–{(p.page - 1) * p.page_size + nRows} of {p.total_rows}
+        {p.page > 1 && <button onClick={() => setView({ ...view, page: view.page - 1 })}>Previous</button>}
+        {p.page * p.page_size < p.total_rows && <button onClick={() => setView({ ...view, page: view.page + 1 })}>Next</button>}
+        <span className="why"> · {why}</span>
+      </div>
+      <div ref={box} className="scroller" role="grid" aria-label={p.title ?? p.grid} aria-rowcount={nRows + 1} aria-colcount={nCols + rowDims.length}
+        tabIndex={0} aria-activedescendant={active} onKeyDown={onKey} onCopy={onCopy} onPaste={onPaste}
+        style={{ height: 520, overflow: 'auto', position: 'relative' }}>
+        <div style={{ height: HEAD_H + rv.getTotalSize(), width: labelW + cv.getTotalSize(), position: 'relative' }}>
+          <div role="row" aria-rowindex={1} className="head" style={{ position: 'sticky', top: 0, height: HEAD_H, zIndex: 3, width: labelW + cv.getTotalSize() }}>
+            <div role="columnheader" className="corner" style={{ position: 'sticky', left: 0, width: labelW, zIndex: 4 }}>{rowDims.join(' / ')}</div>
+            {cv.getVirtualItems().map((c) => {
+              const h = p.columns[c.index], n = Object.entries(h.nodes).find(([, x]) => x.children);
+              return <div role="columnheader" key={c.key} aria-colindex={c.index + rowDims.length + 1} className="col"
+                style={{ position: 'absolute', left: labelW + c.start, width: c.size, top: 0 }}>
+                {n && <button className="twisty" aria-label={(n[1].expanded ? 'Close ' : 'Open ') + h.key[n[0]]} onClick={() => toggle(n[0], h.key[n[0]] as string)}>{n[1].expanded ? '▾' : '▸'}</button>}
+                {colDims.map((d) => h.key[d]).concat(h.key.Variance ? [h.key.Variance] : []).filter(Boolean).join(' | ')}
+              </div>;
+            })}
+          </div>
+          {rv.getVirtualItems().map((r) => {
+            const h = p.rows[r.index], total = Object.values(h.nodes).some((x) => !x.leaf);
+            return <div role="row" key={r.key} aria-rowindex={r.index + 2} className={total ? 'row total' : 'row'}
+              style={{ position: 'absolute', top: HEAD_H + r.start, height: r.size, width: labelW + cv.getTotalSize() }}>
+              <div role="rowheader" className="label" style={{ position: 'sticky', left: 0, width: labelW, zIndex: 2 }}>
+                {rowDims.map((d) => {
+                  const n = h.nodes[d];
+                  return <span key={d} className="part" style={{ paddingLeft: (n?.depth ?? 0) * 12 }}>
+                    {n?.children && <button className="twisty" aria-label={(n.expanded ? 'Close ' : 'Open ') + h.key[d]} onClick={() => toggle(d, h.key[d] as string)}>{n.expanded ? '▾' : '▸'}</button>}
+                    {h.key[d] ?? '—'}</span>;
+                })}
+                {h.key.Unit && <span className="unit"> {h.key.Unit}</span>}
+              </div>
+              {cv.getVirtualItems().map((c) => {
+                const st = p.states[r.index]?.[c.index], id = cellId(p, r.index, c.index), dirty = id in edits;
+                const on = cur.r === r.index && cur.c === c.index;
+                const inSel = r.index >= sel.r0 && r.index <= sel.r1 && c.index >= sel.c0 && c.index <= sel.c1;
+                const cls = ['cell', st?.editable ? 'open' : 'closed', dirty ? 'dirty' : '', bad[id] ? 'bad' : '', inSel ? 'sel' : '', on ? 'on' : '', st?.hidden ? 'hidden' : ''].join(' ');
+                return <div role="gridcell" key={c.key} id={`cell-${r.index}-${c.index}`} aria-colindex={c.index + rowDims.length + 1}
+                  aria-readonly={st?.editable ? undefined : true} aria-selected={inSel} aria-invalid={bad[id] ? true : undefined}
+                  title={bad[id] || (st?.editable ? '' : WHY[st?.why ?? ''] ?? '')} className={cls} data-cell={`${r.index}|${c.index}`}
+                  style={{ position: 'absolute', left: labelW + c.start, width: c.size, height: r.size }}
+                  onMouseDown={(e) => { const x = { r: r.index, c: c.index }; setCur(x); if (!e.shiftKey) setAnchor(x); box.current?.focus(); }}
+                  onDoubleClick={() => { if (st?.editable) setEditing(format(valueAt(r.index, c.index), scaleAt(p, r.index, c.index))); }}>
+                  {on && editing !== null
+                    ? <input autoFocus aria-label="Cell value" defaultValue={editing}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') { setEditing(null); box.current?.focus(); }
+                          if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); commitEdit(e.currentTarget.value); const nx = move(cur, e.key, nRows, nCols, { shift: e.shiftKey }); setCur(nx); setAnchor(nx); box.current?.focus(); }
+                        }}
+                        onBlur={(e) => { if (editing !== null) commitEdit(e.currentTarget.value); }} />
+                    : <>{dirty && <span className="mark" aria-label="changed">●</span>}{st?.hidden && <span className="mark" aria-label="includes detail you are not cleared for">◐</span>}{format(valueAt(r.index, c.index), scaleAt(p, r.index, c.index))}</>}
+                </div>;
+              })}
+            </div>;
+          })}
+        </div>
+      </div>
+      <footer className="actions">
+        <button disabled={!pending} onClick={submit}>Submit {pending} change{pending === 1 ? '' : 's'}</button>
+        <button disabled={!pending} onClick={() => { setUndo([...undo, edits]); setEdits({}); setBad({}); }}>Discard</button>
+        {p.writable && <span className="spread">
+          <label>Spread a total <input aria-label="Total to spread" value={spreadTo} onChange={(e) => setSpreadTo(e.target.value)} size={12} /></label>
+          <button onClick={spread} disabled={!spreadTo}>Spread to children</button></span>}
+        <span role="status">{status}</span>
+        {alert && <p role="alert">{alert}</p>}
+      </footer>
+    </section>
+  );
+}
+
+// A context picker: the members of the dimension's hierarchy, read from the gateway (a scenario from the grid's list)
+function Context({ dim, member, scenarios, onPick }: { dim: string; member: string | null; scenarios: string[]; onPick: (m: string) => void }) {
+  const q = useQuery({ queryKey: ['members', dim], enabled: dim !== 'Scenario', queryFn: () => walk(dim) });
+  const opts = dim === 'Scenario' ? scenarios.map((s) => ({ code: s, depth: 0 })) : q.data ?? (member ? [{ code: member, depth: 0 }] : []);
+  return <label className="context">{dim}{' '}
+    <select aria-label={dim} value={member ?? ''} onChange={(e) => onPick(e.target.value)}>
+      {opts.map((o) => <option key={o.code} value={o.code}>{'\u00a0'.repeat(o.depth * 2) + o.code}</option>)}
+    </select></label>;
+}
+
+async function walk(dim: string, parent?: string, depth = 0, out: { code: string; depth: number }[] = []) {
+  const r = await api.members(parent ? { dimension: dim, parent } : { dimension: dim });
+  for (const m of r.rows as { code: string; has_children: boolean }[]) {
+    if (out.length > 400) break;
+    out.push({ code: m.code, depth });
+    if (m.has_children && depth < 6) await walk(dim, m.code, depth + 1, out);
+  }
+  return out;
+}
+
+// Where each of the grid's dimensions sits, and a way to move it (a pivot at run time, server-side)
+function Layout({ p, onMove }: { p: Page; onMove: (d: string, to: 'rows' | 'columns' | 'context') => void }) {
+  const place = (d: string) => (p.axes.rows.includes(d) ? 'rows' : p.axes.columns.includes(d) ? 'columns' : 'context');
+  const dims = [...new Set([...p.axes.rows, ...p.axes.columns, ...p.axes.movable])].filter((d) => d !== 'Unit');
+  return <details className="layout"><summary>Layout</summary>
+    {dims.map((d) => <div key={d}>{d}: <select aria-label={`Place of ${d}`} value={place(d)} onChange={(e) => onMove(d, e.target.value as 'rows' | 'columns' | 'context')}>
+      <option value="rows">rows</option><option value="columns">columns</option><option value="context">context</option></select></div>)}
+  </details>;
+}

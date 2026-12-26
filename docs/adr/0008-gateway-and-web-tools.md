@@ -27,6 +27,12 @@ pinned exactly in `engine/pyproject.toml` (optional group `gateway`; a newer Pyd
 
 Not part of this approval: CodeMirror 6 (the formula editor, G2.2) and pyarrow in CI. Each waits on its own yes.
 
+Added 2026-12-26 (Pentatope's "1 and 2", the configurable grid): **TanStack Virtual** 3.15.4 (MIT, rows and columns
+virtualised) and **TanStack Query** 5.108.10 (MIT, server data cached and refreshed), pinned exactly in
+`web/app/package.json`. TanStack Table was approved too and is not used (ADR 0007 item 4). The gateway gained
+`GET /v1/model`, `GET /v1/members`, `POST /v1/grids/{grid}/view`, `/cells` and `/spread` (decisions 147 to 149); the
+earlier calls stay for the form test and any older client.
+
 ## Consequences
 
 - One HTTP contract and one generated client; a breaking change to `api/openapi.json` needs an ADR.

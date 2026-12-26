@@ -1,11 +1,16 @@
 // Generated from api/openapi.json by scripts/gen_client.mjs. Do not edit.
 
 export type Commit = { "commit": number };
+export type GridCell = { "column": Record<string, string>; "row": Record<string, string>; "value": string | null };
 export type GridPage = { "columns": string[]; "grid": string; "rows": Record<string, unknown>[] };
+export type GridPageV2 = { "as_of_tx"?: number | null; "axes": Record<string, string[]>; "columns": Record<string, unknown>[]; "context": Record<string, unknown>[]; "grid": string; "hidden_as_of"?: Record<string, unknown> | null; "model"?: string | null; "page": number; "page_size": number; "read_from"?: string | null; "rows": Record<string, unknown>[]; "scenarios"?: string[]; "source": string; "states": Record<string, unknown>[][]; "title"?: string | null; "total_rows": number; "units": Record<string, Record<string, unknown>>; "values": ((string | null)[])[]; "version": number; "writable": boolean };
+export type GridView = { "columns"?: string[] | null; "context"?: Record<string, string>; "cut"?: number | null; "expanded"?: Record<string, string[]>; "from"?: string | null; "page"?: number; "page_size"?: number | null; "rows"?: string[] | null; "suppress"?: string | null; "to"?: string | null };
 export type Person = { "people": string[]; "person": string | null };
 export type Problem = { "code"?: string | null; "line"?: number | null; "message": string; "request_id": string };
 export type Rows = { "columns": string[]; "rows": Record<string, unknown>[] };
 export type SignIn = { "person": string };
+export type Spread = { "cell": Record<string, unknown>; "profile"?: string | null; "request_id": string; "total": string };
+export type SubmitCells = { "cells": GridCell[]; "context"?: Record<string, string>; "read_at"?: number | null; "request_id": string };
 export type SubmitForm = { "cells": Record<string, unknown>[]; "read_at"?: number | null; "request_id": string };
 
 export class GatewayError extends Error {
@@ -40,9 +45,21 @@ export const explain = (query: { scenario: string; period: string; cell: string;
 export const readGrid = (grid: string, query: { params?: string; sort?: string; page?: number; page_size?: number | null } = {}) =>
   call<GridPage>('GET', `/v1/grids/${encodeURIComponent(grid)}`, query);
 
+/** Submit Cells */
+export const submitCells = (grid: string, body: SubmitCells) =>
+  call<Commit>('POST', `/v1/grids/${encodeURIComponent(grid)}/cells`, undefined, body);
+
+/** Spread */
+export const spread = (grid: string, body: Spread) =>
+  call<Commit>('POST', `/v1/grids/${encodeURIComponent(grid)}/spread`, undefined, body);
+
 /** Submit */
 export const submit = (grid: string, body: SubmitForm) =>
   call<Commit>('POST', `/v1/grids/${encodeURIComponent(grid)}/submit`, undefined, body);
+
+/** Grid View */
+export const gridView = (grid: string, body: GridView) =>
+  call<GridPageV2>('POST', `/v1/grids/${encodeURIComponent(grid)}/view`, undefined, body);
 
 /** Health */
 export const health = () =>
@@ -51,6 +68,14 @@ export const health = () =>
 /** Me */
 export const me = () =>
   call<Person>('GET', `/v1/me`);
+
+/** Members */
+export const members = (query: { dimension: string; parent?: string | null; search?: string | null; hierarchy?: string | null }) =>
+  call<Rows>('GET', `/v1/members`, query);
+
+/** Model */
+export const model = () =>
+  call<Record<string, unknown>>('GET', `/v1/model`);
 
 /** Sign Out */
 export const signOut = () =>

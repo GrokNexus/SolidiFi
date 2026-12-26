@@ -1,41 +1,148 @@
-// The grid's own logic, kept apart from React so it can be read and tested. It computes no number of record: the
-// gateway returns every amount; this file only turns typed text into minor units and back for display, and works out
-// the difference to send, since a form line adds to what the cell holds (ledger.submit_form books input claims).
+// The grid's own logic, kept apart from React so it can be read and tested (tests/grid_unit.ts). It computes no number
+// of record (platform-v3.md section 19.0): the gateway returns every amount, total and state. This file only turns
+// typed text into minor units and back for display, moves the cursor, plans a paste, and lists what to send. A save
+// sends the value the person typed; the database works the change (decision 149).
 
-// Minor units per currency (ISO 4217). The grid page does not carry a unit's scale yet: an open item for ledger.pivot.
-const MINOR: Record<string, number> = { JPY: 0, KRW: 0, BHD: 3, KWD: 3, OMR: 3, EA: 0, PCT: 4 };
-export const scaleOf = (unit: string | undefined) => (unit && unit in MINOR ? MINOR[unit] : 2);
+// ------------------------------------------------------------------ the page the gateway returns (ledger.grid_view)
+export type Node = { depth: number; leaf: boolean; children: boolean; expanded: boolean };
+export type Header = { key: Record<string, string | null>; nodes: Record<string, Node> };
+export type CellState = { state: 'value' | 'missing'; editable?: boolean; why?: string; via?: string; hidden?: boolean };
+export type Page = {
+  grid: string; version: number; title?: string | null; model?: string | null; source: string; writable: boolean;
+  as_of_tx?: number | null; hidden_as_of?: Record<string, unknown> | null; read_from?: string | null;
+  context: { dim: string; member: string | null; set?: unknown }[];
+  axes: { rows: string[]; columns: string[]; movable: string[] };
+  page: number; page_size: number; total_rows: number; scenarios: string[];
+  rows: Header[]; columns: Header[]; values: (string | null)[][]; states: CellState[][];
+  units: Record<string, { scale: number; kind: string }>;
+};
 
-export function format(minor: number | null | undefined, unit?: string): string {
-  if (minor === null || minor === undefined) return '';          // missing is blank, never 0
-  const s = scaleOf(unit), neg = minor < 0, a = Math.abs(minor).toString().padStart(s + 1, '0');
-  const whole = a.slice(0, a.length - s).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return (neg ? '-' : '') + whole + (s ? '.' + a.slice(a.length - s) : '');
+// ------------------------------------------------------------------ amounts: text of minor units, exact (BigInt)
+export function format(minor: string | null | undefined, scale: number): string {
+  if (minor === null || minor === undefined) return '';            // missing is blank, never 0
+  const neg = minor.startsWith('-'), a = (neg ? minor.slice(1) : minor).padStart(scale + 1, '0');
+  const whole = a.slice(0, a.length - scale).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return (neg ? '-' : '') + whole + (scale ? '.' + a.slice(a.length - scale) : '');
 }
 
-// Typed text to minor units, exactly (no float): "1,234.5" -> 123450 at scale 2. null when it is not a number.
-export function parse(text: string, unit?: string): number | null {
+// Typed text to minor units as text: "1,234.5" -> "123450" at scale 2. undefined when it is not a number; null when empty
+export function parse(text: string, scale: number): string | null | undefined {
   const t = text.replace(/,/g, '').trim();
+  if (t === '') return null;
   const m = /^(-)?(\d*)(?:\.(\d*))?$/.exec(t);
-  if (!t || !m || (!m[2] && !m[3])) return null;
-  const s = scaleOf(unit), frac = (m[3] || '');
-  if (frac.length > s) return null;                                // more places than the unit has: refused, not rounded
-  const v = Number(BigInt((m[2] || '0') + frac.padEnd(s, '0')));
-  return m[1] ? -v : v;
+  if (!m || (!m[2] && !m[3])) return undefined;
+  const frac = m[3] || '';
+  if (frac.length > scale) return undefined;                       // more places than the unit has: refused, not rounded
+  const v = BigInt((m[2] || '0') + frac.padEnd(scale, '0'));
+  return (m[1] && v !== 0n ? '-' : '') + v.toString();
 }
 
-export type Row = { row_key: Record<string, string>; cells: Record<string, number | null>; cell_states: Record<string, CellState>; as_of_tx: number };
-export type CellState = { state: string; editable?: boolean; why?: string; via?: string; hidden?: boolean };
-
-export type Edit = { row: number; col: string; typed: number };
-
-// The form lines to send: one per edited cell, the difference from what was read. Returns the lines in the order the
-// database will number them (cell 1, cell 2, ...), so a refusal naming "cell n" maps back to edits[n - 1].
-export function lines(rows: Row[], edits: Edit[], scenario: string) {
-  return edits.map((e) => {
-    const k = rows[e.row].row_key, read = rows[e.row].cells[e.col] ?? 0;
-    const dims: Record<string, string> = {};
-    for (const [d, m] of Object.entries(k)) if (!['Entity', 'Account', 'Unit', 'Period', 'Scenario'].includes(d)) dims[d] = m;
-    return { scenario, period: e.col, entity: k.Entity, account: k.Account, dims, amount: e.typed - read };
-  });
+// The scale of the cell at (row, column): the row's unit, else the column's, else 2
+export function scaleAt(p: Page, r: number, c: number): number {
+  const u = p.rows[r]?.key.Unit ?? p.columns[c]?.key.Unit;
+  return (u ? p.units[u]?.scale : undefined) ?? 2;
 }
+
+// ------------------------------------------------------------------ the edit buffer
+export const cellId = (p: Page, r: number, c: number) => JSON.stringify([p.rows[r].key, p.columns[c].key]);
+export type Edits = Record<string, string | null>;                  // cell id -> new value (minor units) or null (empty)
+
+export function editable(p: Page, r: number, c: number) { return p.states[r]?.[c]?.editable === true; }
+
+// What a save sends: one cell per edit, the row and column keys and the value typed (never a difference)
+export function cellsToSend(p: Page, edits: Edits) {
+  const out: { row: Record<string, string>; column: Record<string, string>; value: string | null }[] = [];
+  for (const [id, value] of Object.entries(edits)) {
+    const [row, column] = JSON.parse(id) as [Record<string, string | null>, Record<string, string | null>];
+    const clean = (o: Record<string, string | null>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null)) as Record<string, string>;
+    out.push({ row: clean(row), column: clean(column), value });
+  }
+  return out;
+}
+
+// The page's context, as members the save names (Entity, Scenario and the rest the grid reads at)
+export const contextOf = (p: Page) => Object.fromEntries(p.context.filter((c) => c.member).map((c) => [c.dim, c.member as string]));
+
+// ------------------------------------------------------------------ the cursor
+export type Pos = { r: number; c: number };
+export function move(pos: Pos, key: string, rows: number, cols: number, opts: { ctrl?: boolean; shift?: boolean } = {}): Pos {
+  const clamp = (x: number, n: number) => Math.max(0, Math.min(n - 1, x));
+  switch (key) {
+    case 'ArrowUp': return { r: opts.ctrl ? 0 : clamp(pos.r - 1, rows), c: pos.c };
+    case 'ArrowDown': case 'Enter': return { r: opts.ctrl ? rows - 1 : clamp(pos.r + (opts.shift && key === 'Enter' ? -1 : 1), rows), c: pos.c };
+    case 'ArrowLeft': return { r: pos.r, c: opts.ctrl ? 0 : clamp(pos.c - 1, cols) };
+    case 'ArrowRight': return { r: pos.r, c: opts.ctrl ? cols - 1 : clamp(pos.c + 1, cols) };
+    case 'Tab': {
+      if (opts.shift) return pos.c > 0 ? { r: pos.r, c: pos.c - 1 } : { r: clamp(pos.r - 1, rows), c: pos.r > 0 ? cols - 1 : 0 };
+      return pos.c < cols - 1 ? { r: pos.r, c: pos.c + 1 } : { r: clamp(pos.r + 1, rows), c: pos.r < rows - 1 ? 0 : pos.c };
+    }
+    case 'Home': return { r: opts.ctrl ? 0 : pos.r, c: 0 };
+    case 'End': return { r: opts.ctrl ? rows - 1 : pos.r, c: cols - 1 };
+    case 'PageDown': return { r: clamp(pos.r + 20, rows), c: pos.c };
+    case 'PageUp': return { r: clamp(pos.r - 20, rows), c: pos.c };
+  }
+  return pos;
+}
+
+// A range from the anchor to the cursor, as inclusive bounds
+export const range = (a: Pos, b: Pos) => ({ r0: Math.min(a.r, b.r), r1: Math.max(a.r, b.r), c0: Math.min(a.c, b.c), c1: Math.max(a.c, b.c) });
+
+// ------------------------------------------------------------------ copy and paste (tab-separated, as Excel sends)
+export function copyText(p: Page, edits: Edits, a: Pos, b: Pos): string {
+  const { r0, r1, c0, c1 } = range(a, b), lines: string[] = [];
+  for (let r = r0; r <= r1; r++) {
+    const cells: string[] = [];
+    for (let c = c0; c <= c1; c++) {
+      const id = cellId(p, r, c), v = id in edits ? edits[id] : p.values[r]?.[c];
+      cells.push(format(v ?? null, scaleAt(p, r, c)).replace(/,/g, ''));
+    }
+    lines.push(cells.join('\t'));
+  }
+  return lines.join('\n');
+}
+
+// A paste lands from the cursor down and right. A single value pasted over a selected range fills it. Cells not open for
+// input, beyond the page, or whose text is not a number are skipped and counted, never guessed
+export function planPaste(p: Page, at: Pos, text: string, sel?: { r0: number; r1: number; c0: number; c1: number }) {
+  const grid = text.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((l) => l.split('\t'));
+  const set: Edits = {}; let skipped = 0;
+  const fill = grid.length === 1 && grid[0].length === 1 && sel && (sel.r1 > sel.r0 || sel.c1 > sel.c0);
+  const rows = fill ? sel!.r1 - sel!.r0 + 1 : grid.length, r00 = fill ? sel!.r0 : at.r, c00 = fill ? sel!.c0 : at.c;
+  for (let i = 0; i < rows; i++) {
+    const cols = fill ? sel!.c1 - sel!.c0 + 1 : grid[i].length;
+    for (let j = 0; j < cols; j++) {
+      const r = r00 + i, c = c00 + j, t = fill ? grid[0][0] : grid[i][j];
+      if (r >= p.rows.length || c >= p.columns.length || !editable(p, r, c)) { skipped++; continue; }
+      const v = parse(t, scaleAt(p, r, c));
+      if (v === undefined) { skipped++; continue; }
+      set[cellId(p, r, c)] = v;
+    }
+  }
+  return { set, skipped };
+}
+
+// Fill down: the top row of the range copied into the rows below it, cell by cell
+export function fillDown(p: Page, edits: Edits, a: Pos, b: Pos): Edits {
+  const { r0, r1, c0, c1 } = range(a, b), set: Edits = {};
+  for (let c = c0; c <= c1; c++) {
+    const top = cellId(p, r0, c), v = top in edits ? edits[top] : p.values[r0]?.[c] ?? null;
+    for (let r = r0 + 1; r <= r1; r++) if (editable(p, r, c)) set[cellId(p, r, c)] = v;
+  }
+  return set;
+}
+
+// The words shown for why a cell is closed (ledger.pivot's and ledger.grid_view's reasons)
+export const WHY: Record<string, string> = {
+  not_at_write_grain: 'A total: type it on a member below, or spread it',
+  account_not_writable: 'This form does not take this account',
+  received_by_contract: 'Received from another model',
+  calculated: 'Worked by a rule',
+  not_held_by_model: 'The model does not hold this account',
+  scenario_not_in_form: 'This scenario is not open in the form',
+  hidden_detail: 'Holds detail you are not cleared for',
+  locked: 'Locked for input',
+  accounts_do_not_add: 'Its accounts do not simply add up',
+};
+
+// A row's label for one dimension: the member, indented by depth
+export const label = (h: Header, d: string) => h.key[d] ?? '';
