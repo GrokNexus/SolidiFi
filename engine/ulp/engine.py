@@ -1152,14 +1152,17 @@ class Engine:
                     rest = defaultdict(F, d)
                     for g in sorted(groups, key=lambda g: (g[0], self.code.get(g[1], ''), self.code.get(g[2], ''))):
                         lt, f, b, decl = g
-                        for (e, aa, own), v in sorted(bvals[g].items(), key=lambda kv: -abs(kv[1])):
+                        # ties by a stable key (decision 98), never by the order the database returned rows: a booking
+                        # moves the same amount out of one entity and into another, so equal sizes are the rule here
+                        for (e, aa, own), v in sorted(bvals[g].items(), key=lambda kv: (-abs(kv[1]), self.code.get(kv[0][0], ''),
+                                                                                        self.code.get(kv[0][1], ''), not kv[0][2])):
                             if aa != a or not v:
                                 continue
                             rest[(e, own)] -= v
                             path = dict(types=[lt], members=[self.code[f], self.code[decl[0]]], date=asof.isoformat()) if decl else None
                             tot += add('booking', e, own, v, issue=lt, member=self.code[f], booked_to=self.code[b],
                                        declared=[self.code[x] for x in decl], path=path)
-                    for (e, own), v in rest.items():
+                    for (e, own), v in sorted(rest.items(), key=lambda kv: (-abs(kv[1]), self.code.get(kv[0][0], ''), not kv[0][1])):
                         if v:
                             tot += add('booking', e, own, v, issue='other')
                 else:

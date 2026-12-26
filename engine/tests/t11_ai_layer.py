@@ -544,9 +544,18 @@ def graph_section():
     s0, s1 = strip(r0), strip(r1)
     differ = {a for a in set(s0) | set(s1) if s0.get(a) != s1.get(a)}
     # what differs: the accounts that hold personal claims, and only accounts the consolidation derives from them (CTA,
-    # equity and NCI lines, which nobody books); every booked account without personal claims is the same
-    G['controller_equals_unscoped_without_unapproved_pay'] = bool(differ & pers) and differ <= pers | (set(s0) - booked)
+    # equity and NCI lines, which nobody books); every booked account without personal claims is the same. A derived
+    # account can be in either explanation alone: leaving out the pay can move it by a cent where the full read does not
+    derived = (set(s0) | set(s1)) - booked
+    G['controller_equals_unscoped_without_unapproved_pay'] = bool(differ & pers) and differ <= pers | derived
     G['controller_differs_on'] = sorted(ge.code[a] for a in differ)
+    if not G['controller_equals_unscoped_without_unapproved_pay']:
+        # what to look at when it fails: the accounts that differ but should not, and the first field that differs on each
+        odd = sorted(differ - pers - derived)
+        first = lambda a: next((k for k in sorted(set(s0.get(a, {})) | set(s1.get(a, {}))) if s0.get(a, {}).get(k) != s1.get(a, {}).get(k)), None)
+        G['_controller_check'] = dict(personal_accounts=sorted(ge.code[a] for a in pers), unexpected=[ge.code[a] for a in odd],
+                                      first_field=dict((ge.code[a], first(a)) for a in odd),
+                                      unscoped=dict((ge.code[a], s0.get(a)) for a in odd[:2]), controller=dict((ge.code[a], s1.get(a)) for a in odd[:2]))
     G['consolidation_exact'] = ok(r0) and ok(r1)
     G['structure_items'] = [(i['id'], i['kind'], i['change']) for i in r0['items']]
     G['each_structure_item_names_its_change_set'] = len(r0['items']) == 2 and all(i['change_set'] for i in r0['items'])
