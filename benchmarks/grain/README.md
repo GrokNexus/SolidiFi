@@ -55,3 +55,5 @@ measured on an unchanged table.
 - **Growing the slots on demand keeps today's speed** and has no fixed cap. Not measured: DuckDB (the consolidated
   read path of decision 85) was not installed here, and a columnar engine joins a small dictionary far more cheaply
   than PostgreSQL does, so the grain's cost there is unknown.
+
+Chosen 2026-12-26 20:06 (Pentatope's "Add slots on demand"): decision 150 in platform-v3.

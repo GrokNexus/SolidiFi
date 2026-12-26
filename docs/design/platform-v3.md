@@ -397,9 +397,10 @@ How a variance between any two bases is read (decisions 143, 145, 146):
 
 **Qualifiers and model definitions** (section 12 item 85) were settled on 2026-12-26 at 19:29 as decisions 150 to 153
 ("Go with all four"): qualifiers have no fixed cap, each model is one versioned definition changed through a model
-change set, the default's models are templates a customer can hide, and drafts are previewed on live data. How
-qualifiers are stored is still open: the agreed shape, a grain dictionary, failed its speed test, and so did its
-fallback (decision 150). The next subsection has the model designer these decisions make.
+change set, the default's models are templates a customer can hide, and drafts are previewed on live data. Qualifiers
+are stored as slots added on demand (Pentatope's "Add slots on demand", 20:06), after the grain dictionary and the
+sorted list both failed their speed test (decision 150). The next subsection has the model designer these decisions
+make.
 
 #### What v3 already does, partly does, or needs to change
 
@@ -415,7 +416,7 @@ the scenario model, and both change again with the qualifier decision, so they a
 | unit (135) | `claim.unit_id`; `unit.kind` currency, volume, energy, mass, time, count, ratio, price | Partly | a default unit on the measure, used when a fact gives none |
 | time (135) | `claim.period_id`; constants live outside claims (`rate`, `unit_conversion`, `ownership` carry `valid` dates) | Partly | a fact may carry a from-date open to the future instead of a period |
 | stamp (136) | `commit_log` (actor from the database login, kind, at), `claim.tx`, `load_batch_id` + `source_row`, `journal_id`, `proposal_id`, staging lineage, `ul.claims_at(tx)` | In v3 | none (source is spread over four columns; one source reference would be tidier, not needed) |
-| qualifiers open, owner a qualifier (135) | `entity_id`, `flow_id`, `origin_id` required on every claim; `counterparty_id`; slots d1 to d10 | Change | entity, flow and origin required only by the profiles that need them; no fixed cap on qualifiers (decision 150); the storage shape waits on Pentatope's choice after the speed test |
+| qualifiers open, owner a qualifier (135) | `entity_id`, `flow_id`, `origin_id` required on every claim; `counterparty_id`; slots d1 to d10 | Change | entity, flow and origin required only by the profiles that need them; no fixed cap on qualifiers: slots added on demand, named by qualifier code everywhere above storage (decision 150) |
 | profiles (137) | requirements are claim columns, the same for every measure; `account_class` holds the finance type | Change | a profile per measure: required qualifiers, allowed bases |
 | basis tree, two roots (138) | `scenario` with four fixed classes actual, plan, forecast, whatif; flat; the class is the partition key | Partly | a parent per basis member and the two roots; kind read from the root |
 | estimate on observed (139) | claim kind has no estimate marker | Change | an estimate qualifier on observed facts |
@@ -522,8 +523,29 @@ All three shapes returned the same answer on every read. Both the grain dictiona
 1.5-times gate on the close month; the grain also fails on the grid page. The cause is structural: one grain id
 carries every qualifier, so a read that needs two of them must still resolve each fact's grain. Growing today's slots
 past d10 when an application needs more (one nullable column, 2.9 ms, no row rewritten, size unchanged, reads within
-the run-to-run drift) keeps today's speed with no fixed cap. Which shape to build is Pentatope's choice; not measured:
-DuckDB, the consolidated read path of decision 85, was not installed for the test.
+the run-to-run drift) keeps today's speed with no fixed cap. Not measured: DuckDB, the consolidated read path of
+decision 85, was not installed for the test.
+
+**Chosen: slots added on demand** (Pentatope's "Add slots on demand", 2026-12-26 20:06):
+
+```
+  qualifier code (what a customer, the designer, a rule, a grid and the API use)
+        │  ul.dim: code → slot, per application, set once when the qualifier is created
+        ▼
+  claim column dN (storage only; never shown, never typed)
+        • a new qualifier takes the application's lowest free slot
+        • none free: the platform adds column d(N+1) to claim: nullable, no default, catalogue only in PostgreSQL 16,
+          no row rewritten; partitions take it; existing facts read it as missing
+        • a slot number is per application, so the table has as many slots as the largest application needs
+          (PostgreSQL allows 1,600 columns; empty slots cost nothing on disk)
+```
+
+Every reader names qualifiers by code and finds the column through the catalogue (`ul.dim_column`), so the storage can
+change later, for example a grain dictionary inside a columnar read copy, without a customer, a rule or a grid
+noticing. To build: the places that name d1 to d10 by hand (about ten in `db/parts` and `ulp`: the member and
+sensitivity checks on claims, the slot check on `dim`, `Calc`'s hidden dimensions, the loader, TB totals and the
+consolidation read) read the slot list from the catalogue instead, and `ul.add_slot` adds a column under the
+schema owner's role, recorded in the commit log.
 
 ### One consolidation engine (decision 19)
 
@@ -747,7 +769,7 @@ Status words: **Done** (built and tested), **Partial** (built, part not tested o
 | 147 | One grid for any application (Pentatope's "1 and 2", 2026-12-26 16:59: build the configurable grid, server first; "Don't get stuck on 47m facts", 13:00). `ledger.grid_view(grid, view)` reads any grid definition and returns one page: a context (each `{dim, select, set}`: the member the whole grid reads at; a parent means its leaves), rows and columns written as dimension codes or `{dim, set, expand, hierarchy}` entries, member sets (a code, a list, `member(X)`, `children(X)`, `descendants(X)`, `idescendants(X)`, `leaves(X)`), hierarchy rows that open and close (`expand`: collapsed, all or a number of levels; the view's `expanded` names the members shown open), and a pivot at run time (the view moves the grid's own dimensions between rows, columns and context; any other is refused). Members are ordered by the hierarchy link's `sort`, then code, and the tree is read as it stood at the read's commit. Every number still comes from `ledger.pivot`, the one read (it now takes rows and columns from the read and object axis entries): the leaves are read with their dimension on the axis, and each visible parent is read with that dimension folded over its leaves, so each account folds by its own rollup (decision 133) and time by decision 134 once it lands, all pinned to one commit (decision 95). Accounts are the exception: a parent account is the sum of its leaf accounts by the hierarchy's weights, per unit, and is missing when a leaf under it does not simply add. A parent's cell is a total, never typed into (`not_at_write_grain`; spread it instead). The page carries the row and column headers with each member's depth, children and open state, the values as text in minor units (null is missing, never 0, decision 92), a state per cell (decision 97) and each unit's scale; the screen computes nothing | `ul.grid_dims`, `ul.grid_tree`, `ledger.grid_view`, `ledger.pivot` (`rows`, `columns` in the read; object axis entries), migration 0009; gateway `POST /v1/grids/{grid}/view` | t25 (the cost centre group equal to the sum of its cost centres' claims, open or closed; each cost centre equal to its claims; the parent account equal to its leaf accounts' claims; children in link order; cost centres on columns at run time; a foreign dimension and a dimension on both axes refused; a parent entity in the context reads its leaves; another entity reads its own; a member not in the dimension and a scenario not in the grid refused; a plain definition reads as before; text amounts and unit scales; one commit; an editable leaf, a total that is not typed into, a parent account; the planner's totals hold only what the planner sees; the Anthropic-style company's GPU hours by model family and cluster equal to their claims, opened and pivoted, with no platform code); t23 (the view through the gateway, no float) | Done 2026-12-26 (SolidiFi repo, local commit; push waits on Pentatope's yes) |
 | 148 | What a screen needs to build a grid for any application comes from the application itself (decision 147's companion). `ledger.grid_model()`: the application's dimensions (role, sensitivity, hierarchy link types; a dimension above the caller's clearance left out), scenarios, periods, units with their scale and kind, and the grids (definition kind grid) with title, source, model and whether each is a form. `ledger.members(dimension, parent, search, hierarchy)`: a parent's children, the top of the hierarchy, or a search by code, each with its parent, whether it has children and its place; a dimension above the caller's clearance is refused. The screen's grid list, context pickers and layout come from these, so a new application needs no screen code | `ledger.grid_model`, `ledger.members`; gateway `GET /v1/model`, `GET /v1/members` | t25 (the model lists the grids, the cost centre hierarchy and the unit scales; children in link order; the top of the hierarchy; a search); t23 (both through the gateway) | Done 2026-12-26 (SolidiFi repo, local commit; push waits on Pentatope's yes) |
 | 149 | A grid is saved by the values a person typed, never by differences (decision 132 sent the difference from what the screen read, so the browser did arithmetic on amounts). `ledger.submit_grid(request, grid, cells, read_at, context)`: each cell names its row and column keys and the new value as text of a whole number in minor units, or null for empty; the database reads what the cell held at read_at, books the change through `ledger.submit_form` (every check of a form: writable account, scenario, scope, locks, combinations, the read_at conflict of decision 96, retry by request id) and books nothing for a cell already holding the value (all unchanged is refused: nothing changed). A refusal names the cell of this request, not the line of the booking. A value at a total is refused (spread it: `POST /v1/grids/{grid}/spread` calls `ledger.spread_to_children`, decision 90). Empty books 0 for now: an input cannot retract a claim yet | `ledger.submit_grid`; gateway `POST /v1/grids/{grid}/cells`, `POST /v1/grids/{grid}/spread`; `web/app/src/grid.ts` (`cellsToSend`) | t25 (the cell reads the value typed and its claims sum to it; the group moves with it; nothing changed refused; a stale cell named by its place in the request; a total, a decimal and an account the form does not write refused; an earlier commit still reads as it was); t23 (save by value, the stale cell as line 2 with 409, a spread from the cost centre group lands on its total exactly, a non-whole total refused); `web/app/tests/grid_unit.ts` (the value typed is what is sent) | Done 2026-12-26 (SolidiFi repo, local commit; push waits on Pentatope's yes) |
-| 150 | Qualifiers have no fixed cap (Pentatope's "Go with all four", 2026-12-26 19:29, section 12 item 85): a canvas for any organisation cannot promise a number of dimensions, so raising the slots to a new fixed number is out. The agreed shape was a grain dictionary (one id per distinct combination of qualifiers on each fact, entity kept as a column) if it passed a speed test at about 47M facts, else a sorted list of member ids. Run 2026-12-26 at 47,040,000 facts: the grain dictionary is 1.9 times slower than today on a grid page and 5.8 times on the close-month trial balance; the sorted list is 71 times slower on the close month; both fail the 1.5-times gate. Growing today's slots on demand (a nullable column added when an application needs one more, catalogue only) kept today's speed | section 2 "The model designer"; `benchmarks/grain/` (gen.sql, queries*.sql, README, results) | `benchmarks/grain/results*.txt` (the same checksums in the three shapes on every read) | Not yet: the storage shape waits on Pentatope's choice after the test (recommended: slots grown on demand). Section 12 items 85 and 87 |
+| 150 | Qualifiers have no fixed cap (Pentatope's "Go with all four", 2026-12-26 19:29, section 12 item 85): a canvas for any organisation cannot promise a number of dimensions, so a new fixed number of slots is out. The first agreed shape, a grain dictionary (one id per distinct combination of qualifiers on each fact) gated by a speed test at about 47M facts with a sorted list as fallback, failed: at 47,040,000 facts in PostgreSQL 16 the grain dictionary was 1.9 times slower than today on a grid page and 5.8 times on the close-month trial balance, the sorted list 71 times on the close month, both past the 1.5-times gate; adding 20 nullable slots took 2.9 ms, rewrote no row and kept today's speed. Chosen (Pentatope's "Add slots on demand", 20:06): qualifiers stay claim columns, a slot per qualifier per application; when an application needs one more than the table has, the platform adds a nullable column (catalogue only). Customers, the designer, rules, grids and the API name qualifiers by code, never by slot, so storage can change later without anyone noticing | section 2 "The model designer" (Qualifiers); planned: `ul.add_slot`, slot lists read from `ul.dim` wherever d1 to d10 are named by hand today; `benchmarks/grain/` (gen.sql, queries*.sql, README, results) | `benchmarks/grain/results*.txt` (the same checksums in the three shapes on every read); planned: an application with 12 qualifiers books, reads, consolidates and totals on slots d11 and d12, and old facts read them as missing | Not yet: chosen and designed, not built. Section 12 item 87 |
 | 151 | Each model is one versioned definition of kind `model`, the authoring form for its measures (profile, class, type and unit, role, shape, time, rollup, direction, entry, format, notes, inline rule or received contract), materialised at apply by the loader into the tables the engine reads today (`model`, `member`, `account_class`, `agg_override`, `model_account`, `model_dimension`, rule and contract definitions, `member_attr`); packs write models in the same form. It is changed by small operations through `ledger.model_op`, each carrying the hash of the draft it read; a stale one is refused (Pentatope's "Go with all four", 2026-12-26 19:29) | section 2 "The model designer"; planned: `definition.kind` `model`, `ledger.model_get`, `ledger.model_op`, `Loader.apply_model`, gateway `/models`, `/builds` | none yet (planned: the default's five models rebuilt only through `ledger.model_op` give the same catalogue and t18 passes unchanged) | Not yet. Section 12 item 87 |
 | 152 | The default's models and the company packs are templates: a customer can hide a default model or measure in an application, never delete it, so the default stays one known thing and its later versions still apply (Pentatope's "Go with all four", 2026-12-26 19:29; changes "extended, never edited" of section 5 only by adding a hide) | section 2 "The model designer"; section 5 | none yet | Not yet |
 | 153 | A model change is a change set of kind `model` (the draft model, its rules, grids and new members, applied at one commit; the author and any agent cannot approve; approval signs the preview) previewed on live data with no copy: the change set is applied inside a transaction, compiled, checked and read through `Calc`, then rolled back. Development, test and production environments (decision 80) stay, and an everyday change does not need them (Pentatope's "Go with all four", 2026-12-26 19:29) | section 2 "The model designer"; planned: `change_set.kind` `model`, the preview call; `ul.cs_submit`, `cs_approve`, `cs_apply` reused | none yet (planned: a stale operation, an author approving and an agent approving each refused; a preview writes nothing) | Not yet. Section 12 item 87 |
@@ -1631,11 +1653,11 @@ the Python path; the SQL product above reads 18M claims in 0.14 s but does not s
     `inherits_from_scenario_id`. (d) A variance read that finds the grain two bases share. (e) A per-application
     archive setting (12 months untouched by default) and a job that detaches a working leaf's partitions, never an
     approved leaf's. Size: medium, after item 83.
-85. **Decided 2026-12-26 19:29, except the storage shape: qualifiers and model definitions** (decisions 150 to 153,
-    Pentatope's "Go with all four"). Qualifiers have no fixed cap; each model is one versioned definition changed
-    through a model change set and previewed on live data; default models can be hidden. The storage shape is open:
-    the grain dictionary and its fallback, the sorted list, both failed the speed test (decision 150), and growing
-    today's slots on demand kept today's speed. Items 83 and 84 wait on that choice so the claim table changes once.
+85. **Decided 2026-12-26: qualifiers and model definitions** (decisions 150 to 153; Pentatope's "Go with all four",
+    19:29, and "Add slots on demand", 20:06). Qualifiers have no fixed cap and are stored as slots added on demand,
+    named by code above storage; each model is one versioned definition changed through a model change set and
+    previewed on live data; default models can be hidden. The grain dictionary and the sorted list were measured and
+    rejected (decision 150, `benchmarks/grain/`). Items 83 and 84 can now change the claim table once.
 86. **Open: what the configurable grid does not do yet** (decisions 147 to 149, 2026-12-26). (a) Empty rows a form may
     write to are not generated: a row appears only when it holds a value, so a new combination is entered through
     another row or a load. (b) Each visible parent is one more `ledger.pivot` read (with two hierarchy dimensions open,
@@ -1647,14 +1669,15 @@ the Python path; the SQL product above reads 18M claims in 0.14 s but does not s
     form). (h) Members picked in the context are walked from the hierarchy (400 at most), no search box yet. (i) The
     browser tests run in CI only: this workspace has no browser. (j) Decision 134 (time totals) also replaces
     `ledger.pivot`; when it lands, migration 0009 is drafted again on top of it.
-87. **Planned: the model designer** (decisions 151 to 153, 2026-12-26, not built). (a) The storage shape for
-    qualifiers (decision 150) before a customer can add one past the free slots (d5 to d10 today). (b) Reshape at
+87. **Planned: the model designer** (decisions 151 to 153, 2026-12-26, not built). (a) Slots added on demand
+    (decision 150): `ul.add_slot` and the slot list read from the catalogue wherever d1 to d10 are named by hand,
+    before a customer can add a qualifier past d10. (b) Reshape at
     volume is unmeasured: adding a qualifier to a measure with a year of working facts rewrites them in one commit.
     (c) A preview holds one transaction open while it reads; fine for one grid page, not tested on a large
     application. (d) New code should stop branching on `model.kind` and read profile and basis instead. (e) Building
     from a file and an agent's draft need a language model, not wired yet (section 16.7). (f) Decision numbers 150 to
     153 were taken from branch head 9fef6ad; another thread's unpushed decisions above 149 would need renumbering at
-    merge. Build order, recommended with the four decisions: the working grid first, then the storage shape, then the designer:
+    merge. Build order, recommended with the four decisions: the working grid first, then slots on demand (with item 83's claim change), then the designer:
     MD1 server (definition kind, operations, apply, preview; size M), MD2 gateway and Build › Models (L), MD3 shape on
     write and reshape (M to L), MD4 from a file, templates and the agent (M), MD5 dependency map, notes and size per
     measure (M).
