@@ -18,6 +18,13 @@ from fastapi.testclient import TestClient
 from solidifi_api.app import Settings, create_app, openapi_text
 
 RESULTS = 'results'
+# Decision 147: a grid with a context, hierarchy rows and the same writable accounts as the form (the browser opens it too)
+OPEX_TREE = dict(kind='grid', code='opex_tree', title='Opex by cost centre', source='ledger', scenarios=['Plan'],
+                 **{'from': 'FY2026 P01', 'to': 'FY2026 P03'},
+                 context=[{'dim': 'Entity', 'select': 'OpsUS', 'set': 'idescendants(TOTAL)'}, {'dim': 'Scenario', 'select': 'Plan'}],
+                 rows=[{'dim': 'CostCentre', 'set': 'idescendants(CCG_OpsUS)', 'expand': 'collapsed'},
+                       {'dim': 'Account', 'set': 'idescendants(Operating_Expense)', 'expand': 'all'}],
+                 columns=['Period'], writable={'model': 'Opex', 'accounts': ['Rent', 'Other_Opex']})
 API = os.path.join(os.path.dirname(os.path.abspath(os.environ.get('UL_ROOT', '.'))), 'api')
 
 
@@ -43,7 +50,7 @@ def seed(name='gateway', web_dist=None):
     La.apply({'links': [{'type': 'entity_controller', 'from': 'TOTAL', 'to': 'Approver'}, {'type': 'entity_controller', 'from': 'OpsUS', 'to': 'Planner'}],
               'definitions': [dict(kind='grid', code='opex_form', source='ledger', scenarios=['Plan'], **{'from': 'FY2026 P07', 'to': 'FY2026 P07'},
                                    rows=['Entity', 'CostCentre', 'Account'], columns='Period', filters={'Entity': ['OpsUS']},
-                                   writable={'model': 'Opex', 'accounts': ['Rent', 'Other_Opex']})]}, 'gateway form')
+                                   writable={'model': 'Opex', 'accounts': ['Rent', 'Other_Opex']}), OPEX_TREE]}, 'gateway form')
     s.commit()
     s.q("select ul.derive_security(1, %s)", (e.pend[e.pid['FY2026 P06']],)); s.commit()
     s.q("update ul.principal set clearance = 'restricted' where tenant_id = ul.t() and principal_id = %s", (P['Approver'],)); s.commit()
@@ -116,7 +123,33 @@ def main():
     after = cell.get((ccs[1], 'Rent'), {}).get('FY2026 P07')
     # a form line is an input claim: it adds to what the cell held (the screen sends the difference from what it read)
     G['reread_shows_the_saved_value'] = dict(before=before, after=after, ok=after == (before or 0) + 321_00)
-    G['no_float_leaves'] = floats([page, page2, vm, ex, ch]) == 0
+    # decisions 147 to 149: the application's model, members, any grid's view, a save by new values, a spread
+    md = pl.get('/v1/model').json()
+    G['model'] = dict(grids=[g['code'] for g in md['grids']], ok='opex_tree' in [g['code'] for g in md['grids']] and md['units']['USD']['scale'] == 2)
+    mb = pl.get('/v1/members', params=dict(dimension='CostCentre', parent='CCG_OpsUS')).json()
+    G['members'] = dict(got=[r['code'] for r in mb['rows']], ok=[r['code'] for r in mb['rows']] == ccs[:4] and mb['columns'][0] == 'code')
+    v1 = pl.post('/v1/grids/opex_tree/view', json={'expanded': {'CostCentre': ['CCG_OpsUS']}}).json()
+    keys = [(r['key']['CostCentre'], r['key']['Account']) for r in v1['rows']]
+    G['view'] = dict(rows=len(keys), ok=('CCG_OpsUS', 'Rent') in keys and (ccs[0], 'Rent') in keys and len(v1['values']) == len(keys)
+                     and all(v is None or isinstance(v, str) for row in v1['values'] for v in row) and v1['axes']['rows'] == ['CostCentre', 'Account'])
+    at = v1['as_of_tx']
+    ctx = {'Entity': 'OpsUS', 'Scenario': 'Plan'}
+    cell = lambda cc, v: {'row': {'CostCentre': cc, 'Account': 'Rent', 'Unit': 'USD'}, 'column': {'Period': 'FY2026 P01'}, 'value': v}
+    r6 = pl.post('/v1/grids/opex_tree/cells', json=dict(request_id=str(uuid.uuid4()), read_at=at, context=ctx, cells=[cell(ccs[2], '4444400')]))
+    v2 = pl.post('/v1/grids/opex_tree/view', json={'expanded': {'CostCentre': ['CCG_OpsUS']}}).json()
+    got = {(r['key']['CostCentre'], r['key']['Account']): vals for r, vals in zip(v2['rows'], v2['values'])}.get((ccs[2], 'Rent'), [None])[0]
+    G['save_by_value'] = dict(status=r6.status_code, got=got, ok=r6.status_code == 200 and got == '4444400')
+    r7 = pl.post('/v1/grids/opex_tree/cells', json=dict(request_id=str(uuid.uuid4()), read_at=at, context=ctx, cells=[cell(ccs[3], '1'), cell(ccs[2], '5')]))
+    G['save_by_value_stale_names_cell'] = dict(status=r7.status_code, problem=r7.json(), ok=r7.status_code == 409 and r7.json()['line'] == 2)
+    r8 = pl.post('/v1/grids/opex_tree/spread', json=dict(request_id=str(uuid.uuid4()), total='1000000',
+                                                         cell=dict(scenario='Plan', period='FY2026 P02', entity='OpsUS', account='Rent',
+                                                                   dims={'CostCentre': 'CCG_OpsUS'}, over='CostCentre')))
+    v3 = pl.post('/v1/grids/opex_tree/view', json={}).json()
+    grp = {(r['key']['CostCentre'], r['key']['Account']): dict(zip([c['key']['Period'] for c in v3['columns']], vals)) for r, vals in zip(v3['rows'], v3['values'])}
+    G['spread_from_the_group'] = dict(status=r8.status_code, got=grp.get(('CCG_OpsUS', 'Rent'), {}).get('FY2026 P02'),
+                                      ok=r8.status_code == 200 and grp.get(('CCG_OpsUS', 'Rent'), {}).get('FY2026 P02') == '1000000')
+    G['spread_total_must_be_whole'] = pl.post('/v1/grids/opex_tree/spread', json=dict(request_id=str(uuid.uuid4()), total='1.5', cell={})).status_code == 422
+    G['no_float_leaves'] = floats([page, page2, vm, ex, ch, md, mb, v1, v2, v3]) == 0
     bad = TestClient(app); bad.cookies.set('solidifi_session', 'eyJsb2dpbiI6ICJ4In0=.00')
     G['forged_session_refused'] = bad.get('/v1/me').json()['person'] is None and bad.get('/v1/changes').status_code == 401
     off = TestClient(create_app(Settings(pg=pg, gateway_login=gw, key_id='k_' + gw, secret=secret, session_secret=os.urandom(32))))
