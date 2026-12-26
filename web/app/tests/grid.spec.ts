@@ -35,7 +35,8 @@ test('a hierarchy row opens, and the layout pivots on the server', async ({ page
   await expect(page.getByRole('rowheader').filter({ hasText: 'CC_OpsUS_00' }).first()).toBeVisible();
   await page.getByText('Layout').click();
   await page.getByRole('combobox', { name: 'Place of CostCentre' }).selectOption('columns');
-  await expect(page.getByRole('columnheader').filter({ hasText: 'CC_OpsUS_00' })).toBeVisible();
+  await expect(page.getByRole('columnheader').filter({ hasText: 'CC_OpsUS_00' }).first()).toBeVisible();
+  await expect(page.getByRole('rowheader').filter({ hasText: 'CC_OpsUS_00' })).toHaveCount(0);
 });
 
 test('a paste lands on open cells and counts the rest', async ({ page }) => {

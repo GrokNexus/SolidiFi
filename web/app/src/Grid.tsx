@@ -174,7 +174,7 @@ export function Grid({ grid }: { grid: string }) {
                 return <div role="gridcell" key={c.key} id={`cell-${r.index}-${c.index}`} aria-colindex={c.index + rowDims.length + 1}
                   aria-readonly={st?.editable ? undefined : true} aria-selected={inSel} aria-invalid={bad[id] ? true : undefined}
                   title={bad[id] || (st?.editable ? '' : WHY[st?.why ?? ''] ?? '')} className={cls} data-cell={`${r.index}|${c.index}`}
-                  style={{ position: 'absolute', left: labelW + c.start, width: c.size, height: r.size }}
+                  style={{ position: 'absolute', top: 0, left: labelW + c.start, width: c.size, height: r.size }}
                   onMouseDown={(e) => { const x = { r: r.index, c: c.index }; setCur(x); if (!e.shiftKey) setAnchor(x); box.current?.focus(); }}
                   onDoubleClick={() => { if (st?.editable) setEditing(format(valueAt(r.index, c.index), scaleAt(p, r.index, c.index))); }}>
                   {on && editing !== null

@@ -9,13 +9,13 @@ main { padding: 12px 16px; }
 .head { background: var(--muted); border-bottom: 1px solid var(--line); }
 .corner, .col { height: 30px; line-height: 30px; padding: 0 6px; box-sizing: border-box; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--muted); }
 .col { text-align: right; border-left: 1px solid var(--line); }
-.row { border-bottom: 1px solid var(--line); }
+.row { box-sizing: border-box; }
 .row.total .label, .row.total .cell { font-weight: 600; }
-.label { height: 28px; line-height: 28px; padding: 0 6px; box-sizing: border-box; background: #fff; border-right: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.label { height: 28px; border-bottom: 1px solid var(--line); line-height: 28px; padding: 0 6px; box-sizing: border-box; background: #fff; border-right: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .label .part + .part::before { content: ' · '; color: #aaa; }
 .label .unit { color: #8a877f; font-size: 11px; }
 .twisty { border: 0; background: none; cursor: pointer; padding: 0 3px; font-size: 11px; }
-.cell { line-height: 28px; padding: 0 6px; box-sizing: border-box; text-align: right; border-left: 1px solid var(--line); white-space: nowrap; overflow: hidden; }
+.cell { line-height: 27px; border-bottom: 1px solid var(--line); padding: 0 6px; box-sizing: border-box; text-align: right; border-left: 1px solid var(--line); white-space: nowrap; overflow: hidden; }
 .cell.closed { background: repeating-linear-gradient(135deg, #faf9f6, #faf9f6 4px, #f4f2ed 4px, #f4f2ed 5px); color: #4a4843; }
 .cell.dirty { font-style: italic; }
 .cell.sel { background: #fdebe7; }
