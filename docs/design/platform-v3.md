@@ -1253,7 +1253,14 @@ the Python path; the SQL product above reads 18M claims in 0.14 s but does not s
     added those counts into money totals when no accounts were named (t01's profit-centre P&L was 1,200 too high: the
     heads). A quantity is no longer translated and such a view now adds money accounts only. The test scripts also
     built the schema file once per database in parallel, which corrupted it once; the build now writes aside and moves
-    the file into place, and parallel runs build once.
+    the file into place, and parallel runs build once. Found and fixed 2026-12-26: t11's check that a controller's
+    explanation equals the unscoped one off the personal-pay accounts (decision 122) failed in about 1 of 3 full runs.
+    It let a derived account (consolidation equity, CTA, NCI lines, which nobody books) differ only when the unscoped
+    explanation listed it; leaving out the unapproved pay can move Consol_Equity_Adj by a cent so that only the
+    controller's explanation lists it. The check now lets a derived account differ in either explanation, and names
+    the accounts and the first field that differ when it fails. Why that cent shows in some runs and not others is
+    not pinned down. Also fixed on the way: `explain` ordered a booking step's lines by size alone, so lines of the
+    same size took the database's row order; ties now go by entity, account and place, as decision 98 has it.
 64. **A bulk master-data load can stall on stale statistics** (seen 2026-12-19, t17 scale): the link triggers look
     up each new link's members; once 150k members were inserted in one statement, a plan made on the build's
     statistics could scan the member table per link, and the 50k cost-centre link insert ran 12 minutes instead of
