@@ -22,6 +22,8 @@ RESULTS = 'results'
 ENTS = ['OpsUS', 'OpsEU', 'OpsUK']
 PAIR = ['OpsEU', 'OpsUK']               # two entities in two currencies: counts add up across them, amounts do not
 MONTHS = ['FY2026 P01', 'FY2026 P02']
+ALLM = [f'FY2026 P{i:02d}' for i in range(1, 7)]   # decision 134: two quarters
+TIMED = [('R_Cash', 'last'), ('R_Open', 'first'), ('R_AvgHead', 'average'), ('R_DayBal', 'average_days')]
 RULES = {
     'r_gm': ('R_GM', 'R_Rev - R_Cost', None),
     'r_gmpct': ('R_GMPct', 'divide(R_GM, R_Rev)', 'recalculate'),
@@ -57,10 +59,14 @@ def setup():
                           [{'code': c, 'class': 'statistical', 'measure': 'ratio', 'unit': 'PCT', 'agg': 'none'} for c in ratio_calc] +
                           [{'code': 'R_Rate', 'class': 'statistical', 'measure': 'ratio', 'unit': 'PCT', 'agg': 'none'}] +
                           [dict({'code': c, 'class': 'statistical', 'measure': 'count', 'unit': 'EA', 'time': 'last', 'agg': a},
-                                **({'agg_by': by} if by else {})) for c, a, by in stats]},
-              'links': [{'type': 'account_rollup', 'from': c, 'to': 'STAT'} for c in ratio_calc + ['R_Rate'] + [x[0] for x in stats]] +
+                                **({'agg_by': by} if by else {})) for c, a, by in stats] +
+                          [{'code': 'R_Cash', 'class': 'asset'}] +
+                          [{'code': t, 'class': 'statistical', 'measure': 'count', 'unit': 'EA', 'time': tb} for t, tb in TIMED[1:]]},
+              'links': [{'type': 'account_rollup', 'from': c, 'to': 'STAT'} for c in ratio_calc + ['R_Rate'] + [x[0] for x in stats] + [t for t, _ in TIMED[1:]]] +
+                       [{'type': 'account_rollup', 'from': 'R_Cash', 'to': 'Assets'}] +
                        [{'type': 'account_rollup', 'from': c, 'to': 'Below_Line'} for c in money_in + money_calc],
-              'model_accounts': {'Opex': {'input': money_in + ['R_Rate'] + [x[0] for x in stats], 'calc': money_calc + ratio_calc}}}, 'rollup accounts')
+              'model_accounts': {'Opex': {'input': money_in + ['R_Rate'] + [x[0] for x in stats] + [t for t, _ in TIMED], 'calc': money_calc + ratio_calc}}},
+             'rollup accounts')
     s.commit()
     return s, P
 
@@ -105,9 +111,16 @@ def main():
            for en in ENTS}
     rnd_ = random.Random(133)
     I = defaultdict(dict)          # account -> (entity, cc, month) -> amount in minor units
+    gaps = {('R_Cash', 0, 'FY2026 P03'), ('R_Open', 1, 'FY2026 P01'), ('R_AvgHead', 2, 'FY2026 P02'), ('R_DayBal', 3, 'FY2026 P05')}
     for en in ENTS:
-        for per in MONTHS:
+        for per in ALLM:
             for j, cc in enumerate(ccs[en]):
+                for a, _ in TIMED:                                     # decision 134: a gap in each, at a month that matters
+                    if (a, j, per) in gaps:
+                        continue
+                    v = (rnd_.randint(1_000, 90_000) * 100 + rnd_.randint(0, 99)) if a == 'R_Cash' else rnd_.randint(1, 60) * 10 ** e_scale(s, 'EA')
+                    I[a][(en, cc, per)] = v
+                    W.add('Opex', 'Plan', per, en, a, v, cur[en] if a == 'R_Cash' else 'EA', {'CostCentre': cc})
                 rev = rnd_.randint(20_000, 90_000) * 100 + rnd_.randint(0, 99)
                 I['R_Rev'][(en, cc, per)] = rev
                 W.add('Opex', 'Plan', per, en, 'R_Rev', rev, cur[en], {'CostCentre': cc})
@@ -132,6 +145,7 @@ def main():
     s.q("update ul.principal set clearance = 'restricted' where tenant_id = ul.t() and display_name = 'Approver'"); s.commit()
     ap = C['Approver']
     CCG = ccs['OpsUS'][:2]                 # a cost centre group below the entity
+    TACC = [t for t, _ in TIMED] + ['R_Cost', 'R_Rate']
     stat_accts = ['R_Head', 'R_Peak', 'R_Low', 'R_HeadBy', 'R_Rate', 'R_Cost']
     span = {'from': MONTHS[0], 'to': MONTHS[1]}
     grids = [
@@ -153,6 +167,17 @@ def main():
              columns='Period', filters={'Account': ['R_GMPct']}),
         dict(kind='grid', code='gm_cols', source='calculated', model='Opex', scenarios=['Plan'], **{'from': MONTHS[0], 'to': MONTHS[0]},
              rows=['Entity'], columns=['Account'], filters={'Account': ['R_GMPct', 'R_GM'], 'Entity': ENTS}),
+        # decision 134: months folded by each account's time balance, into quarter columns or the whole range
+        dict(kind='grid', code='tq', source='ledger', scenarios=['Plan'], **{'from': ALLM[0], 'to': ALLM[-1]}, period_grain='quarter',
+             rows=['Entity', 'Account'], columns='Period', filters={'Account': TACC, 'Entity': ENTS}),
+        dict(kind='grid', code='tq_claims', source='ledger', read='claims', scenarios=['Plan'], **{'from': ALLM[0], 'to': ALLM[-1]},
+             period_grain='quarter', rows=['Entity', 'Account'], columns='Period', filters={'Account': TACC, 'Entity': ENTS}),
+        dict(kind='grid', code='trange', source='ledger', scenarios=['Plan'], **{'from': ALLM[0], 'to': ALLM[-1]},
+             rows=['Entity', 'Account'], columns='Scenario', filters={'Account': TACC, 'Entity': ENTS}),
+        dict(kind='grid', code='gq', source='calculated', model='Opex', scenarios=['Plan'], **{'from': ALLM[0], 'to': ALLM[-1]},
+             period_grain='quarter', rows=['Entity', 'Account'], columns='Period', filters={'Account': ['R_GMPct', 'R_GM'], 'Entity': ENTS}),
+        dict(kind='grid', code='tq_form', source='ledger', scenarios=['Plan'], **{'from': ALLM[0], 'to': ALLM[-1]}, period_grain='quarter',
+             rows=['Entity', 'CostCentre', 'Account'], columns='Period', writable={'model': 'Opex', 'accounts': ['R_Cost']}),
     ]
     Lg = Loader(s, actor=P); Lg.app = 1
     Lg.apply({'definitions': grids}, 'rollup grids')
@@ -292,6 +317,68 @@ def main():
     gk = cells(piv('gm_cols'), ('Entity',))
     bad = [(en, gk.get((en, 'R_GMPct')), ratios([en], MONTHS[0])[0]) for en in ENTS if (gk.get((en, 'R_GMPct')) or (None,))[0] != ratios([en], MONTHS[0])[0]]
     R['account_in_columns'] = dict(wrong=bad, ok=not bad and len(gk) == 2 * len(ENTS))
+    # ---- decision 134: months, each ledger cell by its time balance first, then the cells add (or fold their own way)
+    days = {lbl: d for lbl, d in s.q("select label, ends - starts + 1 from ul.period where tenant_id = ul.t() and grain = 'period'")}
+    tbal = dict(TIMED + [('R_Cost', 'flow'), ('R_Rate', 'last'), ('R_Rev', 'flow')])
+
+    def tfold(a, en, cc, months):
+        vals = [(m, I[a].get((en, cc, m))) for m in months]
+        tb = tbal[a]
+        if tb == 'flow':
+            xs = [v for _, v in vals if v is not None]
+            return sum(xs) if xs else None
+        if tb == 'last':
+            return vals[-1][1]
+        if tb == 'first':
+            return vals[0][1]
+        xs = [(m, v) for m, v in vals if v is not None]
+        if not xs:
+            return None
+        if tb == 'average':
+            return he(Fr(sum(v for _, v in xs), len(xs)))
+        return he(Fr(sum(v * days[m] for m, v in xs), sum(days[m] for m, _ in xs)))
+
+    def texp(a, en, months):
+        per_cc = [tfold(a, en, cc, months) for cc in ccs[en]]
+        if a == 'R_Rate':
+            present = [v for v in per_cc if v is not None]
+            return present[0] if len([cc for cc in ccs[en] if any((en, cc, m) in I[a] for m in months)]) == 1 and present else None
+        xs = [v for v in per_cc if v is not None]
+        return sum(xs) if xs else None
+    Q = {'FY2026 Q1': ALLM[:3], 'FY2026 Q2': ALLM[3:]}
+    gq_ = cells(piv('tq'), ('Entity', 'Account'))
+    bad = [(en, a, q, texp(a, en, ms), gq_.get((en, a, q))) for en in ENTS for a in TACC for q, ms in Q.items()
+           if (gq_.get((en, a, q)) or (None,))[0] != texp(a, en, ms)]
+    naive = sum(I['R_Cash'].get((ENTS[0], cc, m), 0) for cc in ccs[ENTS[0]] for m in Q['FY2026 Q1'])
+    R['quarter_columns'] = dict(cells=len(gq_), wrong=bad[:6], ok=not bad and len(gq_) == len(ENTS) * len(TACC) * 2,
+                                balance_not_added_over_months=gq_[(ENTS[0], 'R_Cash', 'FY2026 Q1')][0] != naive)
+    R['quarter_claims_route_same'] = cells(piv('tq_claims'), ('Entity', 'Account')) == gq_
+    gr_ = cells(piv('trange'), ('Entity', 'Account'))
+    bad = [(en, a, texp(a, en, ALLM), gr_.get((en, a, 'Plan'))) for en in ENTS for a in TACC if (gr_.get((en, a, 'Plan')) or (None,))[0] != texp(a, en, ALLM)]
+    R['range_without_period'] = dict(cells=len(gr_), wrong=bad[:6], ok=not bad and len(gr_) == len(ENTS) * len(TACC))
+
+    def qratio(en, ms):
+        g_ = sum(gm(en, c_, m) for c_ in ccs[en] for m in ms)
+        r_ = sum(I['R_Rev'][(en, c_, m)] for c_ in ccs[en] for m in ms)
+        return pct(Fr(g_, r_)), g_
+    gg = cells(piv('gq'), ('Entity', 'Account'))
+    bad = [(en, q, qratio(en, ms), gg.get((en, 'R_GMPct', q)), gg.get((en, 'R_GM', q))) for en in ENTS for q, ms in Q.items()
+           if (gg.get((en, 'R_GMPct', q)) or (None,))[0] != qratio(en, ms)[0] or (gg.get((en, 'R_GM', q)) or (None,))[0] != qratio(en, ms)[1]]
+    R['quarter_margin_total_over_total'] = dict(wrong=bad[:4], ok=not bad and len(gg) == len(ENTS) * 2 * 2)
+    try:
+        piv('tq_form')
+        R['form_refuses_quarters'] = False
+    except Exception as x:
+        ap.rollback()
+        R['form_refuses_quarters'] = 'period_grain is for reading grids' in str(x)
+    tf = lambda *a: s.one("select ul.time_fold(%s, %s, %s::numeric[], %s::int[], %s, %s, %s::int[])", a)
+    R['time_skip'] = dict(
+        last_missing_is_missing=tf('last', 'none', [5, 6], [1, 2], 1, 3, [31, 28, 31]) is None,
+        last_skips_missing=tf('last', 'missing', [5, 6], [1, 2], 1, 3, [31, 28, 31]) == 6,
+        first_skips_zero=tf('first', 'zeros', [0, 7], [1, 2], 1, 3, [31, 28, 31]) == 7,
+        last_skips_both=tf('last', 'missing_and_zeros', [4, 0], [1, 2], 1, 3, [31, 28, 31]) == 4,
+        average_leaves_out_missing=tf('average', 'none', [1, 2], [1, 3], 1, 3, [31, 28, 31]) == 2,
+        none_one_month_only=tf('none', 'none', [4], [2], 1, 3, [31, 28, 31]) is None and tf('none', 'none', [4], [2], 2, 2, [31, 28, 31]) == 4)
     R['no_float_leaves'] = floats([tb, cl_, gc, ga]) == 0
     return R
 

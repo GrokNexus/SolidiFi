@@ -3984,6 +3984,50 @@ begin
   end case;
 end $$;
 
+-- Decision 134: one cell's months folded into a total by the account's time balance (account_class.time_balance and
+-- time_skip). p_vals and p_pos are the months that have a value, in order (positions in the grid's range); p_a and p_b
+-- are the first and last month of the bucket (a quarter, a year, or the whole range); p_days the days of each month by
+-- position. flow adds; first and last take the bucket's first or last month, passing over a missing month when time_skip
+-- says missing and a zero when it says zeros (otherwise that month's missing is the answer); average and average_days
+-- average the months that have a value (a missing month is never read as 0; zeros left out when time_skip says so),
+-- by month or by day, rounded half-even to the unit; none is the value only when the bucket is one month.
+create function ul.time_fold(p_tb text, p_skip text, p_vals numeric[], p_pos int[], p_a int, p_b int, p_days int[])
+returns numeric language plpgsql immutable as $$
+declare m numeric[] := array_fill(null::numeric, array[greatest(p_b, 1)]); i int; v numeric; sm numeric := 0; w numeric := 0; n int := 0;
+        skip_m bool := p_skip in ('missing', 'missing_and_zeros'); skip_z bool := p_skip in ('zeros', 'missing_and_zeros');
+begin
+  if p_vals is null or cardinality(p_vals) = 0 then return null; end if;
+  for i in 1 .. cardinality(p_vals) loop m[p_pos[i]] := coalesce(m[p_pos[i]], 0) + p_vals[i]; end loop;
+  if p_tb = 'flow' then
+    for i in p_a .. p_b loop if m[i] is not null then sm := sm + m[i]; n := n + 1; end if; end loop;
+    return case when n > 0 then sm end;
+  elsif p_tb in ('first', 'last') then
+    i := case when p_tb = 'first' then p_a else p_b end;
+    loop
+      exit when i < p_a or i > p_b;
+      v := m[i];
+      if v is null then
+        if not skip_m then return null; end if;
+      elsif not (v = 0 and skip_z) then
+        return v;
+      end if;
+      i := i + case when p_tb = 'first' then 1 else -1 end;
+    end loop;
+    return null;
+  elsif p_tb in ('average', 'average_days') then
+    for i in p_a .. p_b loop
+      if m[i] is not null and not (m[i] = 0 and skip_z) then
+        n := n + 1;
+        if p_tb = 'average' then sm := sm + m[i]; w := w + 1;
+        else sm := sm + m[i] * p_days[i]; w := w + p_days[i]; end if;
+      end if;
+    end loop;
+    return case when n > 0 and w > 0 then ul.round_half_even(sm / w, 0) end;
+  else
+    return case when p_a = p_b then m[p_a] end;
+  end if;
+end $$;
+
 -- The accounts of an application that do not simply add up, as at a date: how each folds (a rule's rollup clause wins
 -- over member.agg_op; a rule of p_model is preferred, then any), the expression it is recalculated from, and the
 -- dimensions it folds differently ({dimension code: op}, from agg_override). Accounts that only add up are left out.
@@ -4043,6 +4087,7 @@ declare b ul.login_binding := ul.bind_login(); g jsonb; sc text; v_from text; v_
                             then coalesce(nullif(current_setting('ul.clearance', true), ''), 'none') end;
         v_ro jsonb := '{}'; v_shown jsonb; v_ext text[]; v_ns int[] := '{}'; v_nsc text[]; v_slots text[]; v_date date; o record;
         v_did text[] := '{}'; v_todo text[]; k2 text; e2 jsonb; v_inops text[] := '{}'; v_hideops text[] := '{}';
+        v_grain text; v_tfold bool := false; v_tbal jsonb := '{}'; v_ppos jsonb; v_pbk jsonb; v_plab jsonb := '{}'; v_bnds jsonb; v_pdays int[];
 begin
   -- decision 95: a cursor carries the read it continues
   if p_params ? 'cursor' then
@@ -4077,9 +4122,35 @@ begin
      or exists (select 1 from jsonb_each(g->'variance'->'better') e where e.value not in ('"higher"', '"lower"'))) then
     raise exception 'variance better is {account code: "higher" or "lower"}'; end if;
   colk := array_to_string(cols, ' | ');
+  -- decision 134: months fold into a quarter, a year or the grid's range by each account's time balance. A grid shows
+  -- quarter or year columns with "period_grain"; a grid without Period folds its whole range
+  select p.ends into v_date from ul.period p where p.tenant_id = b.tenant_id and p.label = v_to and p.grain = 'period';
+  v_grain := coalesce(p_params->>'period_grain', g->>'period_grain');
+  if v_grain is not null and v_grain not in ('quarter', 'half', 'year') then raise exception 'period_grain is quarter, half or year'; end if;
+  if v_grain is not null and g ? 'writable' then raise exception 'a form shows the periods it writes: period_grain is for reading grids'; end if;
+  select jsonb_object_agg(z.label, z.n), array_agg(z.days order by z.n), jsonb_object_agg(z.label, z.bk)
+    into v_ppos, v_pdays, v_pbk
+  from (select p.label, row_number() over (order by p.starts)::int n, (p.ends - p.starts + 1) days,
+               case when v_grain is not null then (select q.label from ul.period q where q.tenant_id = b.tenant_id and q.calendar_id = p.calendar_id
+                                                     and q.grain = v_grain and p.starts between q.starts and q.ends)
+                    when rw ? 'Period' or 'Period' = any (cols) then p.label else '*' end bk
+        from ul.period p where p.tenant_id = b.tenant_id and p.grain = 'period'
+          and p.starts between (select starts from ul.period where tenant_id = b.tenant_id and label = v_from and grain = 'period')
+                           and (select starts from ul.period where tenant_id = b.tenant_id and label = v_to and grain = 'period')) z;
+  if v_grain is not null then
+    if exists (select 1 from jsonb_each(v_pbk) e where e.value = 'null'::jsonb) then
+      raise exception 'no % holds every period from % to %', v_grain, v_from, v_to; end if;
+    v_plab := v_pbk;
+  end if;
+  select jsonb_object_agg(z.bk, jsonb_build_array(z.a, z.b)) into v_bnds
+  from (select e.value #>> '{}' bk, min((v_ppos->>e.key)::int) a, max((v_ppos->>e.key)::int) b from jsonb_each(v_pbk) e group by 1) z;
+  select coalesce(jsonb_object_agg(m.code, jsonb_build_object('tb', ac.time_balance, 'skip', ac.time_skip)), '{}') into v_tbal
+  from ul.account_class ac join ul.member m on m.tenant_id = ac.tenant_id and m.member_id = ac.account_id
+  join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id and d.application_id = b.application_id and d.role = 'account'
+  where ac.tenant_id = b.tenant_id and ac.tx_to is null and ac.valid @> v_date and ac.time_balance <> 'flow';
+  v_tfold := v_tbal <> '{}' and exists (select 1 from jsonb_each(v_bnds) e where (e.value->>0)::int < (e.value->>1)::int);
   -- decision 133: the accounts that do not simply add up. A recalculated account is worked from the accounts its rule
   -- reads, so those are read too when the grid names its accounts; they are left out of what the grid shows (v_shown)
-  select p.ends into v_date from ul.period p where p.tenant_id = b.tenant_id and p.label = v_to and p.grain = 'period';
   select coalesce(jsonb_object_agg(r.code, jsonb_build_object('op', case when r.op = 'recalc' or r.by_dim @? '$.* ? (@ == "recalc")' then 'recalc'
                                                                         else r.op end, 'expr', r.expr, 'over', r.by_dim)), '{}')
     into v_ro from ul.rollup_ops(b.application_id, g->>'model', v_date) r;
@@ -4121,16 +4192,19 @@ begin
     if v_filters ? 'Account' then v_fa := array(select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
         and d.application_id = b.application_id and d.role = 'account' where m.tenant_id = b.tenant_id and v_filters->'Account' ? m.code); end if;
     -- decision 133: totals add up; an account that folds another way is read from its claims instead (below)
-    if v_ro <> '{}' then
-      v_nsc := array(select k from jsonb_object_keys(v_ro) k where not v_filters ? 'Account' or v_filters->'Account' ? k);
+    -- decision 134: so does a balance or an average whose months fold, because a total over many cells has no months
+    -- of its own to take the last of: each ledger cell takes its own last month, then the cells add
+    if v_ro <> '{}' or v_tfold then
+      v_nsc := array(select k from (select jsonb_object_keys(v_ro) k union select jsonb_object_keys(v_tbal) where v_tfold) z
+                     where not v_filters ? 'Account' or v_filters->'Account' ? k);
       v_ns := array(select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
-        and d.application_id = b.application_id and d.role = 'account' where m.tenant_id = b.tenant_id and v_ro ? m.code);
+        and d.application_id = b.application_id and d.role = 'account' where m.tenant_id = b.tenant_id and m.code = any (v_nsc));
     end if;
   end if;
   sz := coalesce(p_page_size, (g->>'page_size')::int, 50);
   if sz not between 1 and 1000 or coalesce(p_page, 0) < 1 then raise exception 'a page is 1 to 1000 rows, pages count from 1'; end if;
-  create temp table if not exists _pv (rk jsonb, ck text, amt numeric, hid bool, acct text, lk jsonb, un text) on commit drop;
-  if v_ro <> '{}' then
+  create temp table if not exists _pv (rk jsonb, ck text, amt numeric, hid bool, acct text, lk jsonb, un text, per text) on commit drop;
+  if v_ro <> '{}' or v_tfold then
     v_slots := array(select (select dm.code from ul.dim dm where dm.tenant_id = b.tenant_id and dm.application_id = b.application_id
                              and dm.role = 'custom' and dm.slot = i) from generate_series(1, 10) i);
   end if;
@@ -4166,13 +4240,13 @@ begin
       -- while it has live claims (n > 0), so claims that net to zero read as 0 and only a total with none is missing
       -- (decision 92; it was dropped whenever its amount was zero, which made a real zero read as missing)
       insert into _pv
-      select jsonb_build_object('Entity', t.ent, 'Account', t.acc, 'Period', t.per, 'Counterparty', t.cp, 'Scenario', sc, 'Unit', t.un)
+      select jsonb_build_object('Entity', t.ent, 'Account', t.acc, 'Period', coalesce(v_plab->>t.per, t.per), 'Counterparty', t.cp, 'Scenario', sc, 'Unit', t.un)
                - v_drop - case when v_ucol then array['Unit'] else array[]::text[] end,
-             concat_ws(' | ', case cols[1] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end,
-                              case cols[2] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end,
-                              case cols[3] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end,
-                              case cols[4] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then t.per when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end),
-             t.amt, t.hid, t.acc, null::jsonb, t.un
+             concat_ws(' | ', case cols[1] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then coalesce(v_plab->>t.per, t.per) when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end,
+                              case cols[2] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then coalesce(v_plab->>t.per, t.per) when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end,
+                              case cols[3] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then coalesce(v_plab->>t.per, t.per) when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end,
+                              case cols[4] when 'Entity' then t.ent when 'Account' then t.acc when 'Period' then coalesce(v_plab->>t.per, t.per) when 'Counterparty' then coalesce(t.cp, '') when 'Scenario' then sc when 'Unit' then t.un end),
+             t.amt, t.hid, t.acc, jsonb_build_object('Entity', t.ent, 'Counterparty', t.cp), t.un, t.per
       from (select p.label per, me.code ent, ma.code acc, mc.code cp, un.code un, a.amt, a.hid
             from (select x.period_id, x.entity_id, x.account_id, case when v_cp then x.counterparty_id else 0 end cp_id, x.unit_id,
                          sum(x.amount)::numeric amt, bool_or(ul.sensitivity_rank(x.sensitivity) > ul.sensitivity_rank(v_caller)) hid
@@ -4224,14 +4298,14 @@ begin
            or exists (select 1 from ul.tb_write_log x where x.tenant_id = b.tenant_id and x.scenario_id = v_sc
               and x.account_id = any (v_ns) and x.period_id = any (v_pids))) then
         insert into _pv
-        select coalesce((select jsonb_object_agg(d, case d when 'Entity' then x.entity when 'Account' then x.account when 'Period' then x.period
+        select coalesce((select jsonb_object_agg(d, case d when 'Entity' then x.entity when 'Account' then x.account when 'Period' then coalesce(v_plab->>x.period, x.period)
                                                    when 'Counterparty' then x.counterparty when 'Scenario' then sc when 'Unit' then x.unit else x.dims->>d end)
                          from jsonb_array_elements_text(rw) d), '{}') || case when v_ucol then '{}'::jsonb else jsonb_build_object('Unit', x.unit) end,
-               (select string_agg(coalesce(case c when 'Scenario' then sc when 'Period' then x.period when 'Entity' then x.entity
+               (select string_agg(coalesce(case c when 'Scenario' then sc when 'Period' then coalesce(v_plab->>x.period, x.period) when 'Entity' then x.entity
                                          when 'Account' then x.account when 'Counterparty' then x.counterparty when 'Unit' then x.unit else x.dims->>c end, ''), ' | ' order by o)
                   from unnest(cols) with ordinality u(c, o)),
                x.amount, x.hidden_detail, x.account,
-               jsonb_build_object('Entity', x.entity, 'Counterparty', x.counterparty, 'Scenario', sc) || coalesce(x.dims, '{}'), x.unit
+               jsonb_build_object('Entity', x.entity, 'Counterparty', x.counterparty, 'Scenario', sc) || coalesce(x.dims, '{}'), x.unit, x.period
         from ledger.grid(sc, v_from, v_to, (v_filters - 'Scenario' - 'Unit') || jsonb_build_object('Account', to_jsonb(v_nsc)), v_cut) x
         where not v_filters ? 'Unit' or (v_filters->'Unit') ? x.unit or not coalesce(v_shown ? x.account, true);
       end if;
@@ -4242,15 +4316,15 @@ begin
                   and application_id = b.application_id and code = sc), v_cut));
       end if;
       insert into _pv
-      select coalesce((select jsonb_object_agg(d, case d when 'Entity' then x.entity when 'Account' then x.account when 'Period' then x.period
+      select coalesce((select jsonb_object_agg(d, case d when 'Entity' then x.entity when 'Account' then x.account when 'Period' then coalesce(v_plab->>x.period, x.period)
                                                  when 'Counterparty' then x.counterparty when 'Scenario' then sc when 'Unit' then x.unit else x.dims->>d end)
                        from jsonb_array_elements_text(rw) d), '{}') || case when v_ucol then '{}'::jsonb else jsonb_build_object('Unit', x.unit) end,
-             (select string_agg(coalesce(case c when 'Scenario' then sc when 'Period' then x.period when 'Entity' then x.entity
+             (select string_agg(coalesce(case c when 'Scenario' then sc when 'Period' then coalesce(v_plab->>x.period, x.period) when 'Entity' then x.entity
                                        when 'Account' then x.account when 'Counterparty' then x.counterparty when 'Unit' then x.unit else x.dims->>c end, ''), ' | ' order by o)
                 from unnest(cols) with ordinality u(c, o)),
              x.amount, x.hidden_detail, x.account,
-             case when v_ro <> '{}' then jsonb_build_object('Entity', x.entity, 'Counterparty', x.counterparty, 'Scenario', sc) || coalesce(x.dims, '{}') end,
-             x.unit
+             case when v_ro <> '{}' or v_tfold then jsonb_build_object('Entity', x.entity, 'Counterparty', x.counterparty, 'Scenario', sc) || coalesce(x.dims, '{}') end,
+             x.unit, x.period
       from ledger.grid(sc, v_from, v_to, v_filters - 'Scenario' - 'Unit', v_cut) x
       where not v_filters ? 'Unit' or (v_filters->'Unit') ? x.unit or not coalesce(v_shown ? x.account, true);
     else
@@ -4288,7 +4362,7 @@ begin
       as_of_tx := greatest(as_of_tx, v_tx);
       insert into _pv
       select coalesce((select jsonb_object_agg(d, case d when 'Entity' then ul.member_code(c.entity_id) when 'Account' then ul.member_code(c.account_id)
-                                                 when 'Period' then p.label when 'Counterparty' then ul.member_code(c.counterparty_id)
+                                                 when 'Period' then coalesce(v_plab->>p.label, p.label) when 'Counterparty' then ul.member_code(c.counterparty_id)
                                                  when 'Unit' then (select code from ul.unit where tenant_id = c.tenant_id and unit_id = c.unit_id)
                                                  else case when ul.sensitivity_rank(c.sensitivity) > ul.sensitivity_rank(v_caller) then null
                                                       else (select ul.member_code(case dm.slot when 1 then c.d1 when 2 then c.d2 when 3 then c.d3 when 4 then c.d4
@@ -4296,7 +4370,7 @@ begin
                                                             from ul.dim dm where dm.tenant_id = c.tenant_id and dm.application_id = b.application_id and dm.code = d) end end)
               from jsonb_array_elements_text(rw) d), '{}')
              || case when v_ucol then '{}'::jsonb else jsonb_build_object('Unit', (select code from ul.unit where tenant_id = c.tenant_id and unit_id = c.unit_id)) end,
-             (select string_agg(coalesce(case cc when 'Scenario' then sc when 'Period' then p.label when 'Entity' then ul.member_code(c.entity_id)
+             (select string_agg(coalesce(case cc when 'Scenario' then sc when 'Period' then coalesce(v_plab->>p.label, p.label) when 'Entity' then ul.member_code(c.entity_id)
                                        when 'Account' then ul.member_code(c.account_id) when 'Counterparty' then ul.member_code(c.counterparty_id)
                                        when 'Unit' then (select code from ul.unit where tenant_id = c.tenant_id and unit_id = c.unit_id)
                                        else case when ul.sensitivity_rank(c.sensitivity) > ul.sensitivity_rank(v_caller) then null
@@ -4307,10 +4381,10 @@ begin
              c.amount::numeric, ul.sensitivity_rank(c.sensitivity) > ul.sensitivity_rank(v_caller),
              ul.member_code(c.account_id),
              -- decision 133: the cell of the ledger this row is, without its period (time is not folded here)
-             case when v_ro <> '{}' then jsonb_build_object('Entity', c.entity_id, 'Counterparty', c.counterparty_id, 'Scenario', sc)
+             case when v_ro <> '{}' or v_tfold then jsonb_build_object('Entity', c.entity_id, 'Counterparty', c.counterparty_id, 'Scenario', sc)
                   || coalesce((select jsonb_object_agg(v_slots[i], (array[c.d1, c.d2, c.d3, c.d4, c.d5, c.d6, c.d7, c.d8, c.d9, c.d10])[i])
                                from generate_series(1, 10) i where v_slots[i] is not null), '{}') end,
-             (select code from ul.unit where tenant_id = c.tenant_id and unit_id = c.unit_id)
+             (select code from ul.unit where tenant_id = c.tenant_id and unit_id = c.unit_id), p.label
       from ul_cache.calc_cache c join ul.period p on p.tenant_id = c.tenant_id and p.period_id = c.period_id
       join ul.scenario s on s.tenant_id = c.tenant_id and s.scenario_id = c.scenario_id and s.code = sc
       where c.tenant_id = b.tenant_id and c.model_id = v_model and c.as_of_tx = v_tx and c.rule_set_hash = v_hash and c.workspace_id is null
@@ -4332,14 +4406,14 @@ begin
       v_hideops := v_hideops || v_inops;
       if cardinality(v_inops) > 0 then
         insert into _pv
-        select coalesce((select jsonb_object_agg(d, case d when 'Entity' then x.entity when 'Account' then x.account when 'Period' then x.period
+        select coalesce((select jsonb_object_agg(d, case d when 'Entity' then x.entity when 'Account' then x.account when 'Period' then coalesce(v_plab->>x.period, x.period)
                                                    when 'Counterparty' then x.counterparty when 'Scenario' then sc when 'Unit' then x.unit else x.dims->>d end)
                          from jsonb_array_elements_text(rw) d), '{}') || case when v_ucol then '{}'::jsonb else jsonb_build_object('Unit', x.unit) end,
-               (select string_agg(coalesce(case c when 'Scenario' then sc when 'Period' then x.period when 'Entity' then x.entity
+               (select string_agg(coalesce(case c when 'Scenario' then sc when 'Period' then coalesce(v_plab->>x.period, x.period) when 'Entity' then x.entity
                                          when 'Account' then x.account when 'Counterparty' then x.counterparty when 'Unit' then x.unit else x.dims->>c end, ''), ' | ' order by o)
                   from unnest(cols) with ordinality u(c, o)),
                x.amount, x.hidden_detail, x.account,
-               jsonb_build_object('Entity', x.entity, 'Counterparty', x.counterparty, 'Scenario', sc) || coalesce(x.dims, '{}'), x.unit
+               jsonb_build_object('Entity', x.entity, 'Counterparty', x.counterparty, 'Scenario', sc) || coalesce(x.dims, '{}'), x.unit, x.period
         from ledger.grid(sc, v_from, v_to, (v_filters - 'Scenario' - 'Unit') || jsonb_build_object('Account', to_jsonb(v_inops)), v_tx) x
         where ul.scope_covers(v_scope, (select m.member_id from ul.member m join ul.dim dm on dm.tenant_id = m.tenant_id and dm.dim_id = m.dim_id
                                          and dm.application_id = b.application_id and dm.role = 'entity' where m.tenant_id = b.tenant_id and m.code = x.entity));
@@ -4366,10 +4440,24 @@ begin
   create temp table if not exists _lv (rk jsonb, ck text, acct text, un text, lk jsonb, v numeric, h bool, n int) on commit drop;
   create temp table if not exists _pa (rk jsonb, ck text, acct text, un text, s numeric, h bool, n int, pk jsonb) on commit drop;
   truncate _lv; truncate _pa;
-  if v_ro = '{}' then
-    insert into _pa select rk, ck, acct, max(un), sum(amt), bool_or(hid), 1, null from _pv group by rk, ck, acct;
+  -- decision 134: first the months under each ledger cell, by the account's time balance (a balance takes its last
+  -- month, an average averages); flows add, as every account did before
+  if v_tfold then
+    insert into _lv
+    select q.rk, q.ck, q.acct, max(q.un), q.lk,
+           case when v_tbal ? q.acct then ul.time_fold(v_tbal->q.acct->>'tb', v_tbal->q.acct->>'skip', array_agg(q.v order by q.pos),
+                                                       array_agg(q.pos order by q.pos), (v_bnds->min(q.bk)->>0)::int, (v_bnds->min(q.bk)->>1)::int, v_pdays)
+                else sum(q.v) end,
+           bool_or(q.h), 1
+    from (select rk, ck, acct, max(un) un, lk, (v_ppos->>per)::int pos, coalesce(v_pbk->>per, '*') bk, sum(amt) v, bool_or(hid) h
+          from _pv group by rk, ck, acct, lk, per) q
+    group by q.rk, q.ck, q.acct, q.lk;
   else
     insert into _lv select rk, ck, acct, max(un), lk, sum(amt), bool_or(hid), 1 from _pv group by rk, ck, acct, lk;
+  end if;
+  if v_ro = '{}' then
+    insert into _pa select rk, ck, acct, max(un), sum(v), bool_or(h), sum(n), null from _lv group by rk, ck, acct;
+  else
     for o in select e.key acct, d.key dim, d.value #>> '{}' op from jsonb_each(v_ro) e cross join lateral jsonb_each(e.value->'over') d
              where e.value->>'op' <> 'recalc' order by 1, 2 loop
       with x as (delete from _lv where acct = o.acct returning *)
