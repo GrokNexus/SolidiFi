@@ -23,9 +23,12 @@ REPO = os.path.dirname(H)
 DB = os.path.join(REPO, 'db')
 RESULTS = os.path.join(H, 'results')
 TESTS = {os.path.basename(p)[:3]: os.path.basename(p)[:-3] for p in sorted(glob.glob(os.path.join(H, 'tests', 't[0-9][0-9]_*.py')))}
-LANES = [['t01', 't02', 't03', 't04', 't06', 't09', 't07', 't10'],
+LANES = [['t01', 't02', 't03', 't04', 't06', 't09', 't10'],
          ['t11', 't12', 't14', 't15', 't16'],
-         ['t13', 't17', 't18', 't19', 't20', 't21', 't22', 't23']]
+         ['t13', 't17', 't19', 't20', 't22', 't23']]
+# Tests that seal history wait for every transaction in the cluster that was open at the seal mark, other databases'
+# too, so beside t12 and t13 they could time out (t07 did on GitHub, 2026-12-26). They run one at a time after the lanes.
+SOLO = ['t07', 't18', 't21']
 SCALE = [['t05'], ['t08', 'S', 'M'], ['t08', 'L'], ['t17', 'scale']]
 
 
@@ -115,7 +118,9 @@ def main():
             th.start()
         for th in lanes:
             th.join()
-        missing = sorted(set(TESTS) - {t for lane in LANES for t in lane} - {j[0] for j in SCALE})
+        for t in SOLO:
+            run_job([t], logs, a.timeout, out, lock)
+        missing = sorted(set(TESTS) - {t for lane in LANES for t in lane} - set(SOLO) - {j[0] for j in SCALE})
         for t in missing:                       # a new test file nobody added to a lane still runs
             run_job([t], logs, a.timeout, out, lock)
         if not a.functional:

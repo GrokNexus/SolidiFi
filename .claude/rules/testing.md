@@ -13,4 +13,5 @@ paths:
 - Never weaken a check, widen a tolerance, skip or delete a test to make it pass. If a test is wrong, say why in the
   commit and in platform-v3.md.
 - Deterministic: fixed dates, seeded randomness, no network.
-- A new test file joins a lane in `run_all.py` (a file in no lane still runs, but alone and last).
+- A new test file joins a lane in `run_all.py` (a file in no lane still runs, but alone and last). A test that seals
+  history (`ul.seal_mark`, `ul.seal_advance`) goes in `SOLO`: the sealer waits for every open transaction in the cluster.
