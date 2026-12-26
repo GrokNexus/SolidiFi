@@ -2422,4 +2422,45 @@ functions (review section 8): that is the schema thread's, listed in section 19.
 | Inbox | 9 items; checkboxes; bulk approve only for items whose checks all pass (failing ones are named and left out); j/k move, x selects | ledger.work_items and ledger.act, with due_at on work_item |
 | Top-bar context and search | One compact control | ledger.context and ledger.search |
 
-Still not drawn: allocations, forecast roll, security graph, promotion diff, wiring to the real gateway. The compile check and test run in Studio are mock logic in the page, not the real rule compiler.
+Still not drawn on 2026-12-20: allocations, forecast roll, security graph, promotion diff (all four drawn 2026-12-24, see 19.17), wiring to the real gateway. The compile check and test run in Studio are mock logic in the page, not the real rule compiler.
+
+### 19.17 The whole platform: two modes, one action catalogue, every menu (Pentatope, 2026-12-26 11:38: "Push and write both")
+
+Designed 2026-12-24 for Pentatope's ask to design the whole platform (every menu, item and action, and what each click
+changes); the full spec, with all 150 actions, 14 click-by-click flows, screen states, keyboard and phone, is
+`solidifi/reports/SolidiFi platform UI and UX design.md` in the project folder. Drawn on the canvas from the one
+generator (`web/canvas/gen.py`, `src/`). This section is the part that binds the build; it changes 19.2 in place
+for navigation and adds to 19.7 and 19.13.
+
+Rules:
+1. **Two modes in one shell.** Use mode (Work: Home, Inbox · Plan: Planning per model, Allocations, Forecast roll ·
+   Close: Close tasks, Loads, Journals, Intercompany, FX rates, Consolidation · Report: Reports, Boards, Publish ·
+   Intelligence: AI). Build mode (Application: Overview, Models, Structure, Rules, Screens, Releases ·
+   Administration: Access, Admin). One top bar in both: application and environment switcher, search and actions
+   (Ctrl K), the context control of 19.1 (now with Line and, under Advanced, Structure date), Use | Build (only for
+   people with a build action), New, Ask, notifications, account. Monthly loads are close work and sit under Close;
+   connections and mapping rules stay in Build › Admin. Studio is split: Rules (rules, checks, access rules, member
+   sets) and Screens (grids, forms, reports, navigation).
+2. **The server decides every button.** Menus, buttons, right-click items, Ctrl K results and shortcuts render from
+   one action catalogue: for an object and a context the server returns each action as allowed, switched off with a
+   reason code and text, or hidden. The screen never decides permissions; this is how 19.7 and 19.13 hold on every
+   screen. Not built: it needs `ledger.actions(object_kind, object_id, context)` over the same guards the writes use
+   (separation of duties, scope, clearance, fence, locks, agent capability). It becomes a decision when built.
+3. **Every noun has one object page** (account, member, entity, person, definition, journal, load batch): Overview,
+   Numbers, Links, History, Used by, Access, opened from any row header, search result or Explain chip.
+4. **Environments are visible.** Test and Development show a coloured band on every screen; Production never does.
+5. **States are one set** on every screen: empty, loading, calculating, partial, stale, read-only, locked, no access,
+   refused, conflict, network, environment, view as; refusal codes UL403, UL409, UL413, UL422, UL423 and check
+   violations each map to one behaviour (spec section 7).
+
+New canvas screens: Menus and actions (page "Menus and flows"), Models, Rules (Studio revised in place), Screens grid
+designer, Boards, Allocations, Forecast roll, Access, Releases; every screen has the new top bar.
+
+What the foundation serves (checked at branch head 094e0fe, after decisions 131 to 133): of the 150 actions, 28 have a
+`ledger.*` function the gateway may call; the gateway's routes serve 12 end to end and 2 in part. 57 need a gateway
+route over a `ul.*` function that exists, 19 wait on the gaps plan (G0 to G3), 39 need one of 14 new pieces, led by
+the action catalogue, gateway wrappers, `due_at` on work items, notifications, a navigation definition kind,
+delegation, view as and the board definition kind (spec section 11.3). Decisions 121 to 123 are drawn: the hidden
+row reads "Detail you're not cleared for · as approved". Decision 126 is drawn: lookups in rules use `via link_type`.
+
+Open: the canvas still says "Universal Ledger" in the rail; Pentatope has not chosen whether it says SolidiFi.

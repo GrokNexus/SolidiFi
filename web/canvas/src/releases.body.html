@@ -1,0 +1,39 @@
+<header class="hd">
+<div style="min-width:0">
+<p class="lab crumb">Build · Releases · Meridian EPM</p>
+<h1 class="h1">Release R-14 · Test to Production</h1>
+<p class="lede">A release is a bundle of definitions and structure changes that move together. Compare it with Production line by line, run the go-live checks, then someone other than the author promotes it.</p>
+</div>
+<div class="steps" aria-label="Environments"><span class="st done"><span class="lab">Dev</span>Built</span><span class="st done"><span class="lab">Test</span>Tested 23 Dec</span><span class="st now" aria-current="step"><span class="lab">Prod</span>Waiting</span></div>
+</header>
+
+<div class="wrap cols" style="grid-template-columns:minmax(0,.85fr) minmax(0,1.4fr);padding:20px 32px 0">
+<section aria-label="Contents" style="min-width:0">
+<table class="t"><thead><tr><th scope="col">Item</th><th scope="col">Change</th><th scope="col">Checks</th></tr></thead><tbody>
+<tr class="sel"><th scope="row"><span class="mono" style="font-size:13px">opex_benefits</span><br><span style="font-size:12px;color:var(--mute);font-weight:400">rule v3 → v4</span></th><td><span class="tag wip">Changed</span></td><td><span class="tag ok">Passed</span></td></tr>
+<tr><th scope="row"><span class="mono" style="font-size:13px">opex_by_cc</span><br><span style="font-size:12px;color:var(--mute);font-weight:400">grid v7 → v8</span></th><td><span class="tag wip">Changed</span></td><td><span class="tag ok">Passed</span></td></tr>
+<tr><th scope="row"><span class="mono" style="font-size:13px">frozen_cc</span><br><span style="font-size:12px;color:var(--mute);font-weight:400">access rule, new</span></th><td><span class="tag ok">New</span></td><td><span class="tag ok">Passed</span></td></tr>
+<tr><th scope="row"><span class="mono" style="font-size:13px">CS-112</span><br><span style="font-size:12px;color:var(--mute);font-weight:400">move CC-410 to US01</span></th><td><span class="tag wip">Structure</span></td><td><span class="tag bad">1 warning</span></td></tr>
+<tr><th scope="row"><span class="mono" style="font-size:13px">eng_ccs</span><br><span style="font-size:12px;color:var(--mute);font-weight:400">member set, retired</span></th><td><span class="tag bad">Removed</span></td><td><span class="tag ok">Passed</span></td></tr>
+</tbody></table>
+<div class="card" style="padding:12px 14px;margin-top:14px"><p class="lab" style="margin:0 0 6px">Go-live checks in Test</p>
+<dl class="kv"><dt>Golden tests</dt><dd>18 of 18</dd><dt>Plan totals vs Prod</dt><dd>2 differ, explained</dd><dt>Access changes</dt><dd>4 people gain, 0 lose</dd><dt>Audit chain</dt><dd>Intact</dd></dl></div>
+</section>
+<section aria-label="Compare with Production" class="sheet" style="min-width:0;padding:16px 18px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><p class="lab" style="margin:0">opex_benefits · Production v3 against this release v4</p><div role="group" aria-label="Compare view" style="display:flex"><button class="chip" aria-pressed="true">Source</button><button class="chip" aria-pressed="false">Numbers</button><button class="chip" aria-pressed="false">Who is affected</button></div></div>
+<pre class="code" style="white-space:pre-wrap"><span>  rule opex_benefits</span>
+<span>    model Opex</span>
+<span>    Benefits = Salaries * 22%</span>
+<span class="diffa">+   from FY2027 P07 Benefits = Salaries * 23%</span>
+<span>  end</span></pre>
+<table class="t"><thead><tr><th scope="col">Effect on numbers, Forecast 3+9</th><th class="num" scope="col">Prod</th><th class="num" scope="col">Release</th><th class="num" scope="col">Change</th></tr></thead><tbody>
+<tr><th scope="row">Benefits, Jul–Dec, group</th><td class="num">1,441,440</td><td class="num">1,506,960</td><td class="num" style="color:var(--red)">+65,520</td></tr>
+<tr><th scope="row">Benefits paid, Jul–Dec (cash flow)</th><td class="num">1,441,440</td><td class="num">1,506,960</td><td class="num" style="color:var(--red)">+65,520</td></tr>
+</tbody></table>
+<div class="note" style="font-size:13px">CS-112 warning: two journals posted to CC-410 in Production after this release was tested. Preview the change set again in Production before promoting.</div>
+<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--ink);padding-top:12px">
+<button class="btn" data-write disabled>Promote to Production</button><button class="btn2">Preview CS-112 again</button><span style="font-size:13px;color:var(--ink2)">Promote switches on once the warning is cleared. You built this release, so the Admin lead promotes it.</span>
+</div>
+</section>
+</div>
+<div class="foot" style="height:56px"></div>

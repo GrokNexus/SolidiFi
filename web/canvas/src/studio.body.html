@@ -1,44 +1,66 @@
 <header class="hd">
 <div style="min-width:0">
-<!--MCTX-->
-<p class="lab crumb">09 Studio · Definitions · Meridian EPM</p>
-<h1 class="h1">Studio<span class="dot">.</span></h1>
-<p class="lede">Every screen, form, rule and check is a versioned definition. A draft changes nothing until a person activates it, and the impact shows before that.</p>
+<p class="lab crumb">Build · Rules · Meridian EPM</p>
+<h1 class="h1">Rules<span class="dot">.</span></h1>
+<p class="lede">The formula editor for rules, checks, access rules and member sets. The compiler checks types, units and dimensions as you type; a test runs the draft in a workspace on real data; nothing reaches planners until someone else activates it.</p>
 </div>
 <div role="group" aria-label="Filter by kind" style="display:flex;flex-wrap:wrap">
-<sc-for list="{{kinds}}" as="k" hint-placeholder-count="6"><button class="chip" onClick="{{k.pick}}" aria-pressed="{{k.on}}">{{k.label}}</button></sc-for>
+<sc-for list="{{kinds}}" as="k" hint-placeholder-count="5"><button class="chip" onClick="{{k.pick}}" aria-pressed="{{k.on}}">{{k.label}}</button></sc-for>
 </div>
 </header>
 
-<div class="wrap cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);padding:30px 48px 0">
+<div class="wrap cols" style="grid-template-columns:minmax(0,.8fr) minmax(0,1.5fr) minmax(0,.75fr);padding:24px 32px 0">
 <section aria-label="Definitions" style="min-width:0;border-bottom:1px solid var(--rule)">
-<sc-for list="{{defs}}" as="d" hint-placeholder-count="7">
-<button class="rl" onClick="{{d.pick}}" aria-current="{{d.cur}}" style="grid-template-columns:86px 1fr auto">
+<sc-for list="{{defs}}" as="d" hint-placeholder-count="5">
+<button class="rl" onClick="{{d.pick}}" aria-current="{{d.cur}}" style="grid-template-columns:62px 1fr auto">
 <span class="lab" style="font-size:10px">{{d.kind}}</span>
-<span style="display:flex;flex-direction:column;gap:3px;min-width:0"><span class="tt mono" style="font-size:14px">{{d.code}}</span><span style="font-size:13px;color:var(--mute)">{{d.what}}</span></span>
+<span style="display:flex;flex-direction:column;gap:3px;min-width:0"><span class="tt mono" style="font-size:13px">{{d.code}}</span><span style="font-size:12.5px;color:var(--mute)">{{d.what}}</span></span>
 <span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><span class="{{d.tagCls}}">{{d.status}}</span><span class="mono" style="font-size:11px;color:var(--mute)">v{{d.v}}</span></span>
 </button>
 </sc-for>
+<button class="txt" data-write>New rule</button>
 </section>
 
-<section aria-label="Selected definition" class="sheet" style="min-width:0;padding:22px 24px;display:flex;flex-direction:column;gap:16px">
-<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><span class="tag ink">{{sel.kind}}</span><span class="mono" style="font-size:11.5px;color:var(--ink2)">{{sel.code}} · v{{sel.v}}</span></div>
-<h2 style="margin:0;font-size:26px;line-height:1.1;letter-spacing:-.03em;font-weight:600">{{sel.what}}</h2>
-<sc-if value="{{sel.editable}}" hint-placeholder-val="{{true}}"><label class="lab" for="src" style="color:var(--mute)">Source · draft v{{sel.v}} · {{sel.author}}</label><textarea id="src" class="code" spellcheck="false" value="{{sel.src}}" onChange="{{edit}}" aria-describedby="comp"></textarea></sc-if>
+<section aria-label="Editor" class="sheet" style="min-width:0;padding:18px 20px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><span class="tag ink">{{sel.kind}}</span><span class="mono" style="font-size:11.5px;color:var(--ink2)">{{sel.code}} · v{{sel.v}}</span>
+<span style="margin-left:auto;display:flex;gap:4px"><button class="chip" title="Format the source (Shift+Alt+F)">Prettify</button><button class="chip" title="Ask AI to explain this rule">Explain</button><button class="chip" title="Find every use (Shift+F12)">References</button></span></div>
+<h2 style="margin:0;font-size:22px;line-height:1.15;letter-spacing:-.02em;font-weight:600">{{sel.what}}</h2>
+<sc-if value="{{sel.editable}}" hint-placeholder-val="{{true}}"><label class="lab" for="src" style="color:var(--mute)">Source · draft v{{sel.v}} · {{sel.author}}</label><textarea id="src" class="code" spellcheck="false" value="{{sel.src}}" onChange="{{edit}}" aria-describedby="comp" style="min-height:150px"></textarea></sc-if>
 <sc-if value="{{sel.readonly}}" hint-placeholder-val="{{false}}"><pre class="code" style="min-height:0">{{sel.src}}</pre></sc-if>
 <div id="comp" class="{{sel.compCls}}" role="status"><span class="mono" style="font-size:12.5px">{{sel.comp}}</span></div>
+<div class="menu" aria-label="Completion list, drawn as it appears after Ctrl+Space" style="max-width:420px">
+<span class="mh">Ctrl+Space after "Salaries * " · Opex accounts and functions</span>
+<span class="mi"><b class="mono" style="font-size:12.5px">Benefit_Rate</b><span style="font-size:12px;color:var(--mute)">ratio · input · Entity × Period</span></span>
+<span class="mi"><b class="mono" style="font-size:12.5px">ifmissing(x, y)</b><span style="font-size:12px;color:var(--mute)">x, or y where x is missing</span></span>
+<span class="mi"><b class="mono" style="font-size:12.5px">prior(n)</b><span style="font-size:12px;color:var(--mute)">period qualifier</span></span>
+</div>
 <div role="tablist" aria-label="Draft tools" style="display:flex;flex-wrap:wrap"><sc-for list="{{tools}}" as="t" hint-placeholder-count="3"><button class="chip" role="tab" aria-selected="{{t.on}}" aria-pressed="{{t.on}}" onClick="{{t.pick}}">{{t.label}}</button></sc-for></div>
-<sc-if value="{{view.diff}}" hint-placeholder-val="{{true}}"><pre class="diff" aria-label="Changes against the active version"><sc-for list="{{diff}}" as="dl" hint-placeholder-count="5"><span class="{{dl.cls}}">{{dl.text}}</span>
+<sc-if value="{{view.shape}}" hint-placeholder-val="{{true}}"><dl class="kv"><sc-for list="{{shape}}" as="l" hint-placeholder-count="4"><dt>{{l.k}}</dt><dd>{{l.v}}</dd></sc-for></dl></sc-if>
+<sc-if value="{{view.diff}}" hint-placeholder-val="{{false}}"><pre class="diff" aria-label="Changes against the active version"><sc-for list="{{diff}}" as="dl" hint-placeholder-count="5"><span class="{{dl.cls}}">{{dl.text}}</span>
 </sc-for></pre></sc-if>
 <sc-if value="{{view.test}}" hint-placeholder-val="{{false}}"><div><p style="margin:0 0 6px;font-size:13.5px;color:var(--ink2)">{{testNote}}</p><dl class="kv"><sc-for list="{{test}}" as="l" hint-placeholder-count="3"><dt>{{l.k}}</dt><dd>{{l.v}}</dd></sc-for></dl></div></sc-if>
-<div>
-<p class="lab" style="margin:0 0 6px;color:var(--mute)">Impact: what uses this definition</p>
-<dl class="kv"><sc-for list="{{sel.impact}}" as="l" hint-placeholder-count="3"><dt>{{l.k}}</dt><dd>{{l.v}}</dd></sc-for></dl>
-</div>
-<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--ink);padding-top:16px">
+<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--ink);padding-top:14px">
 <sc-if value="{{sel.isDraft}}" hint-placeholder-val="{{true}}"><button class="btn" data-write onClick="{{activate}}" disabled="{{sel.noActivate}}">Activate v{{sel.v}}</button></sc-if>
 <span style="font-size:13.5px;color:var(--ink2)">{{sel.note}}</span>
 </div>
 </section>
+
+<aside aria-label="Impact and functions" style="min-width:0;display:flex;flex-direction:column;gap:16px">
+<div class="card" style="padding:14px 16px">
+<p class="lab" style="margin:0 0 6px">Impact before you activate</p>
+<dl class="kv"><sc-for list="{{sel.impact}}" as="l" hint-placeholder-count="3"><dt>{{l.k}}</dt><dd>{{l.v}}</dd></sc-for></dl>
+</div>
+<div class="card" style="padding:14px 16px">
+<p class="lab" style="margin:0 0 6px">Functions · finance set</p>
+<ul style="margin:0;padding:0;list-style:none;font-size:13px;line-height:1.9">
+<li><span class="mono">if · switch · ifmissing · divide</span></li>
+<li><span class="mono">prior · next · ytd · qtd · ttm · opening</span></li>
+<li><span class="mono">sum · avg · wavg · last over Dim</span></li>
+<li><span class="mono">via link_type · parent · level(n)</span></li>
+<li><span class="mono">allocate · npv · irr · pmt</span></li>
+</ul>
+<p style="margin:6px 0 0;font-size:12px;color:var(--mute)">About 50, each type-checked. Missing is never treated as zero; a sum of a balance over time is refused.</p>
+</div>
+</aside>
 </div>
 <div class="foot" style="height:56px"></div>

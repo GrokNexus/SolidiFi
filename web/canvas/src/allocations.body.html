@@ -1,0 +1,39 @@
+<header class="hd">
+<div style="min-width:0">
+<p class="lab crumb">Plan · Allocations · Forecast 3+9</p>
+<h1 class="h1">Allocate IT shared costs</h1>
+<p class="lede">Four steps: the pool, the targets, the driver, then a preview where every part adds back to the pool to the cent. Nothing is written until you submit; the allocation is one request you can explain and reverse.</p>
+</div>
+<div class="steps" aria-label="Steps"><button class="st done"><span class="lab">1</span>Pool</button><button class="st done"><span class="lab">2</span>Targets</button><button class="st done"><span class="lab">3</span>Driver</button><button class="st now" aria-current="step"><span class="lab">4</span>Preview</button></div>
+</header>
+
+<div class="wrap cols" style="grid-template-columns:minmax(0,.9fr) minmax(0,1.4fr);padding:20px 32px 0">
+<section aria-label="Settings" class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px">
+<div class="pv" style="grid-template-columns:110px 1fr">
+<label for="al-src">Pool</label><select id="al-src"><option>CC-900 IT shared services · Software · Apr–Dec</option></select>
+<label for="al-amt">Amount</label><span id="al-amt" class="mono">1,260,000.00 USD</span>
+<label for="al-tgt">Targets</label><select id="al-tgt"><option>children(Operations) · 7 cost centres</option></select>
+<label for="al-drv">Driver</label><select id="al-drv"><option>Headcount, same month (Workforce)</option><option>Equal parts</option><option>Opex, prior month</option><option>A spread profile</option></select>
+<label for="al-acct">Book to</label><select id="al-acct"><option>Allocated IT costs (Opex)</option></select>
+<label for="al-hold">Hold</label><select id="al-hold"><option>None</option><option>Keep CC-305 as it is</option></select>
+</div>
+<div class="note" style="font-size:13px">CC-670 Canteen has no headcount in the plan, so its driver is missing. It gets no share and is listed as not allocated; a missing driver is never read as zero.</div>
+<p style="margin:0;font-size:12.5px;color:var(--mute)">Pickers offer only cost centres the links allow in this entity. Rounding: largest remainder, so the parts always add up to the pool.</p>
+</section>
+<section aria-label="Preview" style="min-width:0">
+<div class="tscroll"><table class="t"><thead><tr><th scope="col">Target</th><th class="num" scope="col">Driver</th><th class="num" scope="col">Share</th><th class="num" scope="col">Apr–Dec</th><th class="num" scope="col">Today</th></tr></thead><tbody>
+<tr><th scope="row">CC-610 Plant North</th><td class="num">142</td><td class="num">31.4%</td><td class="num">395,840.71</td><td class="num"></td></tr>
+<tr><th scope="row">CC-620 Plant South</th><td class="num">118</td><td class="num">26.1%</td><td class="num">328,938.05</td><td class="num"></td></tr>
+<tr><th scope="row">CC-630 Logistics</th><td class="num">74</td><td class="num">16.4%</td><td class="num">206,283.19</td><td class="num"></td></tr>
+<tr><th scope="row">CC-640 Warehouse</th><td class="num">51</td><td class="num">11.3%</td><td class="num">142,168.14</td><td class="num"></td></tr>
+<tr><th scope="row">CC-650 Quality</th><td class="num">39</td><td class="num">8.6%</td><td class="num">108,716.81</td><td class="num"></td></tr>
+<tr><th scope="row">CC-660 Maintenance</th><td class="num">28</td><td class="num">6.2%</td><td class="num">78,053.10</td><td class="num"></td></tr>
+<tr><th scope="row" style="font-weight:400;color:var(--ink2)">CC-670 Canteen · no driver, not allocated</th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+</tbody><tfoot><tr><th scope="row">Total</th><td class="num">452</td><td class="num">100%</td><td class="num">1,260,000.00</td><td class="num"></td></tr></tfoot></table></div>
+<p style="font-size:12.5px;color:var(--mute)">Driver is headcount held flat April to December in this plan. "Today" is blank because nothing has been allocated before.</p>
+<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--ink);padding-top:14px;margin-top:8px">
+<button class="btn" data-write>Submit allocation</button><button class="btn2">Save as a rule</button><span style="font-size:13px;color:var(--ink2)">Submit writes 54 cells (6 cost centres × 9 months) in one request. Save as a rule makes it repeat every month as <span class="mono">allocate(…)</span>, through the formula editor and its approval.</span>
+</div>
+</section>
+</div>
+<div class="foot" style="height:56px"></div>

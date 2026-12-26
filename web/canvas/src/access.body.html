@@ -1,0 +1,50 @@
+<header class="hd">
+<div style="min-width:0">
+<p class="lab crumb">Build · Administration · Access</p>
+<h1 class="h1">Ana Ruiz · access</h1>
+<p class="lede">Access is links, not a separate table: a person is responsible for cost centres and entities, holds roles, and has a clearance. This page shows what follows from those links, and lets you see the platform exactly as Ana does, read only.</p>
+</div>
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+<label class="sbox" style="min-width:240px" for="ppl">Find a person<input id="ppl" class="srin" style="min-height:28px;border:0;padding:0 4px" value="Ana Ruiz"></label>
+<button class="btn2">View as Ana</button>
+<button class="btn" data-write>Change access</button>
+</div>
+</header>
+
+<div class="wrap cols" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);padding:20px 32px 0">
+<section aria-label="Access graph" class="card" style="padding:16px 18px">
+<p class="lab" style="margin:0 0 10px">How her access is made</p>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 22px;align-items:center">
+<div class="gnode me">Ana Ruiz<br><span style="font-size:11.5px;opacity:.8">Planner · Internal</span></div>
+<div class="gnode">responsible for<br><b>CCG Platform Engineering</b></div>
+<div class="gnode">→ 12 cost centres<br><span style="font-size:11.5px;color:var(--mute)">read and write</span></div>
+<div></div>
+<div class="gnode">role<br><b>Planner, Opex</b></div>
+<div class="gnode">→ Opex input form<br><span style="font-size:11.5px;color:var(--mute)">submit, send for review</span></div>
+<div></div>
+<div class="gnode">clearance<br><b>Internal</b></div>
+<div class="gnode hide">→ salaries by person<br><span style="font-size:11.5px">hidden, added into one row</span></div>
+<div></div>
+<div class="gnode">delegated by<br><b>Lee Park, until 3 Jan</b></div>
+<div class="gnode">→ approve Opex for CCG Data<br><span style="font-size:11.5px;color:var(--mute)">not her own submissions</span></div>
+</div>
+<p style="margin:12px 0 0;font-size:12.5px;color:var(--mute)">Each box is a link with a start date and, where set, an end date. Click one to open it; changing it goes through a change set with a preview of who gains or loses access.</p>
+</section>
+<section aria-label="Effective access" style="min-width:0;display:flex;flex-direction:column;gap:14px">
+<table class="t"><thead><tr><th scope="col">Area</th><th scope="col">Ana can</th><th scope="col">Why</th></tr></thead><tbody>
+<tr><th scope="row">Opex plan, CCG Platform Engineering</th><td>Read, type, submit</td><td style="font-size:12.5px">responsible for, role Planner</td></tr>
+<tr><th scope="row">Opex plan, other cost centres</th><td>Nothing; added into one hidden row</td><td style="font-size:12.5px">no link</td></tr>
+<tr><th scope="row">Approve her own submission</th><td>No</td><td style="font-size:12.5px">separation of duties</td></tr>
+<tr><th scope="row">Approve CCG Data until 3 Jan</th><td>Yes</td><td style="font-size:12.5px">delegation from Lee Park</td></tr>
+<tr><th scope="row">Rules, screens, structure</th><td>Read</td><td style="font-size:12.5px">no builder role</td></tr>
+<tr><th scope="row">Salaries by person</th><td>Totals only</td><td style="font-size:12.5px">clearance Internal &lt; Restricted</td></tr>
+</tbody></table>
+<div class="card" style="padding:14px 16px">
+<p class="lab" style="margin:0 0 6px">Last 30 days</p>
+<dl class="kv"><dt>Signed in</dt><dd>19 days</dd><dt>Screens opened</dt><dd>212</dd><dt>Refused actions</dt><dd>3 · all scope</dd><dt>Exports</dt><dd>2</dd></dl>
+<a class="txt" href="Admin.dc.html">Open the access log</a>
+</div>
+<p style="margin:0;font-size:12.5px;color:var(--mute)">View as is read only and logged under your name. It shows Ana's menus, hidden rows and switched-off buttons, so you can check a complaint without asking for her password.</p>
+</section>
+</div>
+<div class="foot" style="height:56px"></div>
