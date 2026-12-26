@@ -45,7 +45,11 @@ language with a compiler, the database's own check, a cell trace and dependency 
 same calculation, booked only as an approved proposal; the rolling forecast as a process; staging with recorded
 transformations so lineage runs from a claim to its file row; promotion from dev to test to prod with a diff, an
 approval and a reconcile check; certified publication as one flow; percentage variance, close status and the
-checks before go-live; and grids with a pivoted, sorted, filtered and paged query and form write-back. This file,
+checks before go-live; and grids with a pivoted, sorted, filtered and paged query and form write-back. Later (2026-12-26)
+the data foundation every customer model stands on was agreed and recorded (decisions 135 to 146, section 2 "The fact and
+its basis"): a fact has five essentials (measure, value, unit, time, basis), the platform stamps it, everything else is an
+open qualifier that a profile may require, and basis is one tree with two fixed roots, Observed and Projected; a map of what
+v3 already does sits beside it, and the changes are planned (section 12 items 83 to 85), not yet built. This file,
 schema-v3.sql and the code in this folder are the one design; every later change goes into them, never
 into a new version.
 Everything here is text. There are no pictures.
@@ -326,6 +330,104 @@ entity, an employee and a position, an entity and its owner, a rule and the rule
 row in one link table, typed by one of 10 semantics. Every engine reads that table. So master data,
 consolidation, planning and security cannot drift apart: they read the same rows.
 
+### The fact and its basis: the foundation every customer model stands on (decisions 135 to 146)
+
+Agreed with Pentatope on 2026-12-26 between 10:52 and 11:38 (conversation.md has both sides). Why: SolidiFi is a
+platform, "a framework or canvas and tools for organization to work on their financial analytic data modeling", on
+which an Anthropic or a Google builds its own planning, reporting and consolidation without new platform code. It is
+its own product, independent of PHYSIKA and NumeriQ. So the platform fixes as little as possible about a number, and
+fixes it in one place: "not over engineer ... simplifi the basics and make it adaptive and flexible".
+
+```
+  LAYER 2  CUSTOMER        their measures and qualifiers, as many as they need
+           (Anthropic:     model, cluster, GPU type, API customer, token tier; Google: product, ad format, region)
+                                     │ declares, never edits below
+  LAYER 1  PROFILES        finance, workforce, reference data, operations ...
+           (pack data)     which qualifiers a measure's facts must carry, which bases they may take
+                                     │ uses
+  LAYER 0  THE FACT        five essentials + the stamp; the same for every organisation, never changes
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ measure   what is counted        Revenue, Headcount, GPU hours, Oil price (an account is a     │
+  │                                  measure with a finance type)                                  │
+  │ value     how much               an exact integer in the unit's minor units                    │
+  │ unit      in what                USD, bbl, hours, count, ratio; currency is one kind of unit;  │
+  │                                  defaults from the measure                                     │
+  │ time      when it is true        a period, or a from-date open to the future for a constant    │
+  │ basis     observed or projected, and which version (one attribute, decision 138)               │
+  ├────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ stamp     added by the platform, never typed: who, from where (load row, journal, proposal),   │
+  │           recorded at (commit). Gives audit and "as known on date X".                          │
+  ├────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ qualifiers  0 to many, open: entity (owner), account type, counterparty, product, cost centre, │
+  │             cluster ... Owner is a qualifier: an FX rate, a commodity price, a tax rate or a   │
+  │             benchmark has no internal owner, and forcing one invents a fake entity.            │
+  └────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Basis** (decisions 138 to 146; Pentatope's "Copy" at 11:13 and "All as suggested" at 11:38). One tree per
+application. Its two roots are fixed by the platform and tell the platform what kind of number it is; everything
+beneath is named and nested by the customer. Observed numbers come from a source of record or an approved journal and
+change only by a new correcting claim. Projected numbers come from people, rules and models, and are versioned and
+approved.
+
+```
+  Basis
+  ├── Observed  (platform root)
+  │     └── Actual                              a restatement is a new observed claim, never "Actual v2";
+  │                                             actuals as known on a date come from the stamp
+  └── Projected (platform root)
+        ├── Budget ── 2027 ── v1, v2, v3          each leaf is a version: a full copy when created (decision 140)
+        ├── Forecast ── Q2 6+6                     frozen once approved (decision 141)
+        ├── What-if ── High growth
+        └── Assumption
+
+  Stored on every fact: the leaf's id, one small integer. The tree is for naming and navigation only.
+  Read on demand, never stored: blends such as "actual to the closed month, forecast after" (decision 142).
+```
+
+How a variance between any two bases is read (decisions 143, 145, 146):
+
+```
+  read Budget 2027 v3 against v2 (or Actual against Budget, Forecast against Budget, several as grid columns)
+    1. partitions: model, basis, period          only the two leaves' partitions are read
+    2. one columnar scan                         both sides summed in the same pass, grouped at the shared grain
+    3. compare minus base                        favourable or unfavourable from the measure type (decision 60)
+    approved leaf: its totals were computed once, at approval; working leaf: cached, only changed cells recomputed
+```
+
+**Not decided yet** (the next discussion, so recorded as open in section 12 item 85, not as decisions): replacing the
+ten fixed dimension slots d1 to d10 with an open qualifier set (for example a sorted list of member ids), model
+definitions (dimensions, modules, rules, contracts) as versioned ledger records, and how a customer adds a qualifier
+and keeps dozens of them fast.
+
+#### What v3 already does, partly does, or needs to change
+
+Checked against `db/parts/` and `engine/ulp` on 2026-12-26 (branch head 31faf79). Of 18 rows, 3 are in v3 as agreed,
+9 partly, and 6 need a change. No code was changed with these decisions: every gap touches the claim table's shape or
+the scenario model, and both change again with the qualifier decision, so they are planned together (section 12 items
+83 and 84) instead of built in pieces.
+
+| Part of the foundation | v3 today | State | Change needed |
+|---|---|---|---|
+| measure (135) | `claim.account_id`; non-money accounts with units already work (headcount, bbl, emissions) | Partly | call it a measure; an account is a measure with a finance profile |
+| value (135) | `claim.amount` bigint at `unit.scale`, half-even (decision 58) | In v3 | none |
+| unit (135) | `claim.unit_id`; `unit.kind` currency, volume, energy, mass, time, count, ratio, price | Partly | a default unit on the measure, used when a fact gives none |
+| time (135) | `claim.period_id`; constants live outside claims (`rate`, `unit_conversion`, `ownership` carry `valid` dates) | Partly | a fact may carry a from-date open to the future instead of a period |
+| stamp (136) | `commit_log` (actor from the database login, kind, at), `claim.tx`, `load_batch_id` + `source_row`, `journal_id`, `proposal_id`, staging lineage, `ul.claims_at(tx)` | In v3 | none (source is spread over four columns; one source reference would be tidier, not needed) |
+| qualifiers open, owner a qualifier (135) | `entity_id`, `flow_id`, `origin_id` required on every claim; `counterparty_id`; slots d1 to d10 | Change | entity, flow and origin required only by the profiles that need them; the open set itself waits on the qualifier decision |
+| profiles (137) | requirements are claim columns, the same for every measure; `account_class` holds the finance type | Change | a profile per measure: required qualifiers, allowed bases |
+| basis tree, two roots (138) | `scenario` with four fixed classes actual, plan, forecast, whatif; flat; the class is the partition key | Partly | a parent per basis member and the two roots; kind read from the root |
+| estimate on observed (139) | claim kind has no estimate marker | Change | an estimate qualifier on observed facts |
+| new version is a full copy (140) | no copy; decision 77 seeds the month entering a rolling forecast from the month before; workspaces overlay changes on a base commit | Change | `ledger.copy_basis(source, target, as_of, rule)` writing a stamped copy |
+| copy from any basis, optional rule (140) | none | Change | the same call; rule written in the rule language (decision 76), e.g. actual +5% |
+| approved version frozen (141) | approval freezes a snapshot (decisions 1, 81); the scenario still takes claims; a rolling forecast rolls in place and publishes many labels on one scenario (77) | Partly | refuse a claim into an approved leaf; a roll becomes a copy to the next cycle's leaf; decisions 121 to 123 read "newest approved snapshot" of the leaf |
+| blends on read (142) | `scenario_setting.inherits_from_scenario_id` and `actuals_through_period_id`: a scenario reads actuals before its start, on read (decision 77) | Partly | a named blend definition over any bases |
+| profile restricts bases (137) | decision 61 limits how actuals arrive (loads and approved journals only), not which measures may be projected | Partly | the profile's allowed-basis list checked on every write |
+| grain may differ, variance at shared grain (143) | `scenario_setting.leaf_grain`, `annual_after_period_id`; plan grain (decision 44); rollups (decision 133) | Partly | a variance read that finds the shared grain of the two bases itself |
+| archive untouched working versions, approved never deleted (144) | claim partitions by fiscal year can be detached without deleting a row | Change | a per-application setting (default 12 months) and an archive job that skips approved leaves |
+| variance = compare minus base, direction from the measure (145) | `ledger.variance`, `ledger.account_variance` (decision 60) | In v3 | none |
+| speed: basis as one integer, partitions, approved totals once, working cached (146) | `claim.scenario_id` int on every claim; partitions by class and fiscal year; DuckDB read path (85); snapshot aggregates (81); recalc only what reads a change (129); cache cleared by operator diff (5) | Partly | partition by model, basis and period; a two-basis variance read as one call; benchmark at Google-like volume (only about 47M claims tested) |
+
 ### One consolidation engine (decision 19)
 
 ```
@@ -533,6 +635,18 @@ Status words: **Done** (built and tested), **Partial** (built, part not tested o
 | 131 | The gateway (milestone M1.4; Pentatope's "Approve the tools" and "Gateway first", 2026-12-25; ADR 0008). FastAPI over the ledger API only: read a grid page (`ledger.pivot`), the valid members of a cell, submit a form (`ledger.submit_form`, the client's request id, so a retry gets the same commit), explain a cell, and the change feed. Every request is one transaction as the gateway's own login: it signs a token for the person signed in that names the transaction (decision 110), calls `ledger.assume` once (86), runs one call and commits; it never reads `ul.*` and computes no number. A refusal keeps the database's message, its code and the line or cell it names (409 for a conflict); no float leaves it (a numeric becomes an integer or its exact text). A development sign-in picks one of the pack's people and is off unless configured; secrets come from the environment only. The contract is `api/openapi.json` | `api/solidifi_api/app.py`, `api/openapi.json`, `api/dev_server.py` | t23 gateway: no session refused, sign-in, grid page in the planner's scope, valid members, submit and its retry (same commit), a stale submit refused naming cell 2, a non-writable account refused naming cell 1, invalid input refused, explain, the change feed, the saved value read back, no float, a forged session and a wrong gateway secret refused, sign-in off by default, the OpenAPI file equal to the app's | Done 2026-12-25 (SolidiFi repo; pushed to claude/project-thread-s5v101 on Pentatope's yes) |
 | 132 | The Opex form on the gateway in the browser (milestone M1.5, first part; ADR 0007 and 0008). `web/app/` (React, Vite, TypeScript) reads the form through the generated client, shows missing as blank and 0 as 0, lets a person type only in cells the page marks editable, keeps a dirty buffer and sends "Submit N changes" with the commit it read at; each line carries the difference from what was read, since a form line is an input claim that adds to the cell. A refusal keeps the edits, marks the cell the database names and shows its message as written, then re-reads. Typed text becomes minor units exactly (no float; more places than the unit has is refused, not rounded). Open: the page does not carry each unit's scale yet (the app uses ISO 4217 minor units), keyboard parity with Excel, received rows (M1.6), budgets (M1.7) | `web/app/src/App.tsx`, `web/app/src/grid.ts`, `web/app/scripts/gen_client.mjs`, `web/app/tests/` | t23 (the gateway calls the screen makes); `web/app/tests/grid_unit.ts` (11 checks: blank, 0, places, exact parse, the difference sent); `web/app/tests/grid.spec.ts` in CI (Playwright: edit, submit, reload, persisted), a warning until its first green run because this workspace cannot download a browser | Done 2026-12-25 (SolidiFi repo; pushed to claude/project-thread-s5v101 on Pentatope's yes) |
 | 133 | Rollups by account (phase G0.6; Pentatope's "Roll up first and then finish the grid", 2026-12-26 09:52). A grid cell that stands for many ledger cells folds them account by account: the parts of one ledger cell (flows, origins, books, periods) add; then each dimension the account folds differently (`agg_override`, a pack's `agg_by`), one at a time in dimension order; then the rest by the account's own way: `sum`; `avg`, `min`, `max` of the cells that have a value (an average rounded half-even to the unit; a missing cell is left out, never read as 0); `none`: the value when one cell is under it, otherwise missing; `recalculate`: the account's rule worked again from the folded values of what it reads in the same grid cell, so a margin percent is total margin over total revenue at cost centre, cost centre group, entity and group level, never a sum of percents. A rule's `rollup` clause (`rollup recalculate`, `avg`, `min`, `max`, `none`, `sum`) wins over the member's `agg_op`; the compiler refuses `recalculate` on a rule that reads another cell or period or uses a time, lookup, aggregation or finance function, because the database works it (`ul.rollup_evaluable` says the same as `_not_recalculable`). Every route of `ledger.pivot`: trial-balance totals keep summing and an account that folds another way is read from its claims; a calculated grid reads the model's inputs a recalculated account needs from the ledger at the calculation's commit and shows none of them; accounts a grid's filter does not name are read only to work the rule. A ratio over amounts in more than one currency under one cell is missing until it is read translated; a fold other than sum over detail the caller may not see is missing and marked hidden; a cell whose fold is missing reads as missing, not 0 (decision 101 unchanged). Not yet: `first` and `last` (refused by the compiler and the loader until hierarchy rows give members an order, G1); time is not folded here (`account_class.time_balance` is still not honoured by the grid); a recalculated account with no cell of its own under a grid cell is not shown there; the cell state does not yet name the rollup used | `ul.rollup_ops`, `ul.rollup_num`, `ul.rollup_cond`, `ul.rollup_evaluable`, `ul.rollup_refs`, `ul.unit_value`, `ul.unit_amount`, `ledger.pivot` (`db/parts/25-v3.sql`, migration 0007); `ulp/rules.py` (`rollup` clause, `ROLLUPS`, `_not_recalculable`); `ulp/pack.py` (`agg`, `agg_by`) | t24 (20 checks: avg, min, max, none and an agg_override fold on the totals and the claims route alike, equal to values worked in the test; cost centre cells equal their inputs; a two-entity total; margin, a capped margin and the gap between them recalculated at cost centre, cost centre group and entity level and equal to the engine at the cost centre; two currencies make no ratio; Account in columns; compiler and loader refusals) | Done 2026-12-26 (SolidiFi repo, local commit; push waits on Pentatope's yes) |
+| 135 | A fact has five essentials and nothing else is required by the platform (the data foundation, Pentatope 2026-12-26 10:52 to 11:05: SolidiFi is a canvas on which any organisation builds its own planning, reporting and consolidation, so keep the basics simple, "adaptive and flexible"). Measure (what is counted; an account is a measure with a finance type), value (an exact integer in the unit's minor units), unit (currency is one kind; defaults from the measure), time (a period, or a from-date open to the future for a constant) and basis (decision 138). Everything else is a qualifier, any number of them: entity, account type, counterparty, product, cluster. Owner is a qualifier, not essential: reference data, assumptions and benchmarks have no internal owner | section 2 "The fact and its basis"; today `claim.account_id`, `amount`, `unit_id`, `period_id`, `scenario_id`; `entity_id`, `flow_id`, `origin_id` required columns | none yet | Partial: value, unit, period and basis are on every claim; entity, flow and origin are required for every claim, so a fact with no owner cannot be stored; no default unit; constants are not claims. Gap table in section 2; planned work section 12 item 83 |
+| 136 | The platform stamps every fact: who, from where, recorded at. Never typed. The recorded time gives "as known on date X" (Pentatope, 2026-12-26 11:05) | `commit_log` (actor from the database login, kind, at), `claim.tx`, `load_batch_id` and `source_row`, `journal_id`, `proposal_id`, staging lineage (decision 79), `ul.claims_at(tx)` | t14 (decision 59: a claim gone after its retraction and back as at the commit before), t19 grid_contract (decision 95: a read as at a commit) | Done (already in v3 through decisions 53, 55, 59, 79 and 95) |
+| 137 | Profiles declare what a measure's facts need (Pentatope, 2026-12-26 11:05 and 11:38, basis decision 6). A profile (finance, workforce, reference data, operations) names the qualifiers its measures require and the bases they may take: finance requires entity (and counterparty on intercompany accounts); reference data requires nothing beyond the five essentials; workforce requires position; a market price or HR headcount may be Observed only. Profiles are pack data, extended, never edited | section 2 "The fact and its basis"; today the claim's columns and `account_class`; decision 61 limits how actuals arrive | none yet | Not yet: requirements are the claim table's columns, the same for every measure; no allowed-basis list per measure. Section 12 item 83 |
+| 138 | Basis is one attribute, a member of one tree with two platform-fixed roots, Observed and Projected (Pentatope's "All as suggested", 2026-12-26 11:38, basis decision 1). Customers name and nest everything beneath (Projected, Budget, 2027, v1 to v3); the platform knows the kind from the root. There is no "Actual v2": a restatement is a new observed claim, and actuals as known on a date come from the stamp (decision 136) | section 2 "The fact and its basis"; today `scenario` (classes actual, plan, forecast, whatif; flat; the class is the claim partition key) | none yet | Partial: one basis per claim and restatement by a new claim already hold; four flat classes instead of a tree with two roots. Section 12 item 83 |
+| 139 | Accruals, reserves and other booked estimates are Observed with an estimate qualifier; there is no third root (basis decision 2, "All as suggested", 2026-12-26 11:38) | section 2 "The fact and its basis" | none yet | Not yet: claim kinds have no estimate marker; added with the qualifiers. Section 12 item 83 |
+| 140 | A new version starts as a full copy of its source (Pentatope's "Copy", 2026-12-26 11:13), and the source may be any basis, actuals included, with an optional rule such as actual +5% (basis decision 4, 11:38). The copy is stamped with its source basis and commit, so every copied number traces back | section 2 "The fact and its basis"; planned `ledger.copy_basis(source, target, as_of, rule)` | none yet | Not yet: v3 has no copy; decision 77 seeds only the month entering a rolling forecast; workspaces stay the draft and proposal layer over a base commit. Section 12 item 84 |
+| 141 | An approved version is frozen; any change means copying it to a new version (basis decision 3, 2026-12-26 11:38) | snapshot and publication (decisions 1, 81); planned: a claim into an approved leaf refused | t18 certified_publication (the approved snapshot reproduces byte for byte) | Partial: the approved numbers are frozen as a snapshot, but the scenario still takes claims, and a rolling forecast rolls in place under many labels (decision 77). Section 12 item 84 says what changes in 77 and 121 to 123 |
+| 142 | Blends (actual to the closed month and forecast after, a latest estimate) are customer definitions, stored as definitions only and calculated on read, never stored as facts (basis decision 5, 2026-12-26 11:38) | today `scenario_setting.inherits_from_scenario_id` and `actuals_through_period_id` (a scenario reads actuals before its start) | t18 D (decision 77: the closed month equals the actual movements cell by cell) | Partial: one built-in blend is calculated on read; a named blend of any bases is not built. Section 12 item 84 |
+| 143 | Versions may differ in grain; a variance compares them at the grain they share (basis decision 7, 2026-12-26 11:38) | today `scenario_setting.leaf_grain` and `annual_after_period_id`, plan grain (decision 44), rollups (decision 133) | t13 plan_grain (decision 44) | Partial: grain may differ per scenario; a variance read that finds the shared grain of two bases itself is not built. Section 12 item 84 |
+| 144 | Working versions untouched for a set time (12 months by default, a per-customer setting) are archived; approved versions are never deleted (basis decision 8, 2026-12-26 11:38) | claim partitions by fiscal year detach without deleting a row (v2 draft) | none yet | Not yet: no setting and no archive job. Section 12 item 84 |
+| 145 | A variance is compare minus base, and favourable or unfavourable comes from the measure type, between any two bases (basis decision 9, 2026-12-26 11:38) | `ledger.variance`, `ledger.account_variance` (decision 60) | t14 (decision 60: revenue up 10 favourable 10, salaries up 10 favourable -10, cash refused without a direction) | Done (already in v3 through decision 60); reading the two bases in one scan is decision 146 |
+| 146 | Variance and totals stay fast because the tree is only for naming (Pentatope, 2026-12-26 11:11). Every fact stores its basis as one small integer, the leaf id; a variance between any two bases is one columnar scan with both sides summed in the same pass; facts are partitioned by model, basis and period, so comparing two versions reads only their partitions; an approved version's totals are computed once, at approval; a working version is cached and only changed cells are recomputed | today `claim.scenario_id`, partitions by scenario class and fiscal year, DuckDB read path (decision 85), snapshots (decision 81), recalculation of only what reads a change (decision 129), cache cleared by operator diff (decision 5) | t07 operator_diff (decision 5), t22 (decision 129) | Partial: the integer basis, the columnar read, approved snapshots and partial recalculation exist; partitions are by class and year, not model and basis; a two-basis variance is not one call; tested only near 47M claims. Section 12 item 83 |
 
 ---
 
@@ -1388,6 +1502,37 @@ the Python path; the SQL product above reads 18M claims in 0.14 s but does not s
     grid's freshness check (decision 112) still refuse when a hidden claim changed, which says when (not how much); the
     change feed (decision 89) says that already. Row security still treats an unset clearance as internal (decision 102);
     only the approved-only rule asks whether a read is a person's (ul.as_person).
+83. **Planned: the claim takes the foundation's shape** (decisions 135 to 139, 146; agreed 2026-12-26, not built). One
+    change to the claim table, made once, together with the qualifier decision (item 85), because each part moves the
+    same columns and partition keys. (a) Entity, flow and origin become qualifiers that the finance profile requires,
+    so a fact with no owner (an FX rate, a commodity price, a tax rate, a benchmark) is a claim like any other.
+    (b) Profiles as pack data: per measure, the required qualifiers and the allowed bases, checked on every write
+    beside decision 61's check. (c) Basis as a tree: a parent for every basis member and the two fixed roots Observed
+    and Projected; the four classes actual, plan, forecast and whatif become members under them (Actual under
+    Observed; the rest under Projected), and everything that branches on the class today (the API's actuals rule, the
+    loader, the default model) reads the root instead. (d) Partitions by model, basis and period instead of class and
+    fiscal year, with the empty-default guard of decision 103 kept. (e) A default unit on each measure; a from-date
+    open to the future for a constant; an estimate qualifier on observed facts. Size: large. It edits the v2 draft's
+    claim table (a reference part so far), needs a migration from day one (decision 115) and touches every reader of
+    `claim`. Benchmark the two-basis variance read at Google-like volume before calling it done (about 47M claims is
+    the most tested).
+84. **Planned: the version lifecycle** (decisions 140 to 144; agreed 2026-12-26, not built). (a)
+    `ledger.copy_basis(source, target, as_of, rule)`: a full copy of a basis as at a commit into a new leaf, from any
+    basis including actuals, with an optional rule in the rule language (actual +5%), each copied claim stamped with
+    its source basis and commit. (b) An approved leaf refuses new claims; a change is a copy. This changes decision 77:
+    a rolling forecast's roll becomes a copy of the approved cycle into the next cycle's leaf, instead of rolling one
+    scenario in place under many publication labels; and decisions 121 to 123 then read hidden detail as at the
+    leaf's approved snapshot. Workspaces (changes only, over a base commit) stay what they are: the draft and
+    proposal layer, not versions. (c) Blends as named definitions over any bases, calculated on read, generalising
+    `inherits_from_scenario_id`. (d) A variance read that finds the grain two bases share. (e) A per-application
+    archive setting (12 months untouched by default) and a job that detaches a working leaf's partitions, never an
+    approved leaf's. Size: medium, after item 83.
+85. **Open: qualifiers and model definitions** (discussed 2026-12-26 10:55 to 11:13, not decided). To settle with
+    Pentatope next: whether the ten fixed slots d1 to d10 (decision 69) become an open qualifier set (for example a
+    sorted list of member ids on each claim, with the TB totals and the consolidation operator reading it); whether
+    model definitions (dimensions, modules, rules, contracts) become versioned ledger records with change sets,
+    pinned in snapshots; and how a customer adds a qualifier and keeps dozens of them fast. Items 83 and 84 wait on
+    this so the claim table changes once.
 
 ---
 
