@@ -1059,6 +1059,79 @@ an upgrade.
 
 What stays out: a separate master data application, a graph database, a vector store, dev/test/prod for everyday
 changes (153), a generic attribute store for numbers. Build order and open points: section 12 item 91.
+### Dimensions and hierarchies: structure dates, trees and change requests (decisions 175 to 186)
+
+Pentatope's "Build the save fix and then dimensions next" (2026-12-27 10:55) and "Go with all twelve" (11:02). Research
+(Oracle EDM, Essbase and Planning, SAP BPC, Anaplan, Pigment, OneStream, Workday Adaptive), the gap list, ratings and
+the screen sketch are in `solidifi/reports/SolidiFi dimensions and hierarchies.md` in the project folder. This
+subsection is the part that binds the build.
+
+What the code showed (branch head 257f7ce, read, not run): the link core is the strongest part of the platform (ten
+fixed semantics, dated and bitemporal links, one parent per tree per date by an exclusion constraint, cycles and
+shares checked per statement, change sets with a preview gated by link effects, four eyes, member lifecycle). Above
+it: `ledger.grid_view` and `ledger.pivot` read every period of a grid through the tree on one date, the end of the
+grid's last period, while `Engine.group` (consolidation) reads each period at its own end, so a cost centre that moves
+on 1 April shows its Q1 under the new parent on a grid and under the old one in consolidation. `Engine.by_derived_range`
+already has as-was and as-is with lineage, but only there. When a dimension has several trees and none is named, three
+places pick the one with the most links. `ul.closure` is a recursive query on every read; `ul_cache.hierarchy_closure`
+is unused. Members, attributes and states change outside change sets; `attr_definition.required` is not enforced; a
+fact can be booked on a parent; members have codes and no names; there is no import or export besides the Essbase
+builder (16.3) and no Structure screen. Rated 4.5/10 as a block (link core 8.5, dated reads 3.5, screens 0.5);
+designed 8.
+
+```
+ STRUCTURE IS A LENS ON THE READ, NEVER A COPY (175)
+   read(..., structure = as_was | as_of <date> | as_is)
+     as_was   each period's leaves roll up through the tree in force at that period's end
+     as_of D  every period through the tree on D; leaves retired by D hand history to successors by lineage shares
+     as_is    as_of today
+   leaves never move; only the parent a leaf's number lands in does
+
+   default           observed basis: as_was · projected leaf: as_of its structure date · variance: both sides as_of
+                     the projected side's date · consolidation and statutory: as_was · security: as_is · workflow
+                     units: fixed when a cycle opens (186)
+
+ EPOCHS (176)        a tree is constant between the dates its links start or end
+   tree  ├── epoch 1 ──┤├──── epoch 2 ─────┤├── epoch 3 ──►
+         1 Jan         1 Apr (CC-4100 moves) 1 Oct
+   ul_cache.structure_epoch (type, valid, tx, edge-set hash) ──► ul_cache.hierarchy_closure (type, hash, ...)
+   a 12-month as_was grid reads 2 or 3 closures; equal edge sets share one; a link commit drops that type's
+   epochs from its earliest changed date
+
+ TREES (177 to 180)
+   model_dimension.link_type_id names the tree (required once a dimension has 2+ hierarchy types)
+   link_type.coverage  complete: a member that reaches no root lands under "Unassigned (tree)" + a finding
+                       partial:  presentation trees; data outside reads as one "outside this tree" line
+   one parent per tree, no shared members: a second placement is a second tree
+   facts only on leaves of the primary tree; a parent number is a spread
+
+ ONE CHANGE REQUEST FOR MASTER DATA (181)
+   change_set ── change_item (one per member touched): add_member · label · attribute · state · link_add ·
+                 link_end · move · reorder; live validation per item
+   member_attr gains change_set_id (staged like links); members insert as proposed with the request
+   policy per dimension: requesters (responsibility link, capability request_structure), approvers (role or owner of
+   the touched subtree), four eyes always, an agent drafts and never approves, 'free' before go-live
+   preview adds "totals as booked vs as restated" for the last closed year on any hierarchy change
+
+ DERIVED TREES (182)   tree on Entity = country → region → world, from list attributes or mapping paths, read on
+                       the structure date, nothing stored
+ WHAT-IF ORG (183)     a projected leaf pins an unapplied change set and reads through it (ul.links_at overlay);
+                       the leaf can't be approved until the set is applied or unpinned
+ LABELS (184)          code never changes; label sets: name, short, language, source system; dated, unique per set
+ IMPORT, EXPORT (185)  parent-child or level columns → diff as of the file's date → a change request; export any
+                       tree as of any date and tx
+```
+
+**Build order** (section 12 item 92): after the save fix (163, 164) and the working grid (item 83), because 175 changes
+the read the grid uses. DH0 named trees, coverage, leaf-only booking, required attributes (177 to 180; 2 to 3 days);
+DH1 the structure argument and the epoch cache with the speed test (175, 176, 186; about a week); DH2 change requests
+and labels (181, 184; 1.5 to 2 weeks); DH3 import and export (185); DH4 derived trees and the what-if org (182, 183);
+DH5 the Structure screens of section 19.17 (dimension list, tree with an as-of slider and compare, member page,
+request inbox). Two gates: the epoch cache passes only if an as_was read at 50k cost centres, 3 trees, 24 months and 4
+reorgs takes at most 1.3x today's single-date read, else grids default to as_of their last period (declared and
+labelled) and as_was stays for consolidation and reports; and before a million-member dimension is promised, a load
+of 1M customers with 2 trees and 3 attributes is timed (load, closure, grid), else such a dimension keeps no stored
+tree, only attributes and derived trees (182).
 
 ### One consolidation engine (decision 19)
 
@@ -1308,6 +1381,18 @@ Status words: **Done** (built and tested), **Partial** (built, part not tested o
 | 172 | Comments are anchored, threaded work items (uses `work_item` kind comment as designed). A comment sits on one cell at `anchor_tx` with `anchor_value`, threaded by `parent_id`, open or resolved, never deleted, attachments through `attachment`, read under the cell's sensitivity. `ledger.comment(cell, text, parent, request)` writes one; `ledger.comments(grid, view)` gives a page its markers, stale where the value has moved since the anchor ("written about 1,000; now 1,500"). Text, date and list accounts (decision 91) stay data, never a comment. Mentions and email come with notifications | planned: `ledger.comment`, `ledger.comments`, `ledger.resolve_comment`; grid Comments drawer | planned: t25 a comment marks stale when its cell changes; a reader not cleared for the cell sees no comment; a resolved comment stays readable | Not yet. Section 12 item 89 (WP6) |
 | 173 | Unsaved edits can later live on the server as a workspace (decided as later, after the units). A grid's buffer becomes a workspace (base_tx and draft claims; the table exists): it survives a refresh and a second device, and the resident calculation (decision 158) previews calculated cells as an overlay. Merging is the workspace's cells as values with `read_at` = base_tx through the one door, so it needs nothing new in the write path | planned: workspace per grid session, merge through `ledger.submit_grid` | planned: a draft survives a reload; its merge after another person's change is a conflict | Not yet, after WP5. Section 12 item 89 (WP7) |
 | 174 | Periods close and reopen through the ledger API. `ledger.close(scenario, period, entity or all, level, reason)` and `ledger.reopen(lock, reason)` write and end `data_lock` rows under the fence (decision 62), by a principal whose responsibility link carries the close capability; reopening a period that has a published close pack needs a second person (a work item another controller approves), because it changes reported numbers. Each is a config commit with its reason | planned: `ledger.close`, `ledger.reopen`, gateway routes, Close screen | planned: t15 close and reopen through the API with the fence unchanged; a reopen of a published close waits for a second person | Not yet. Section 12 item 89 (WP5) |
+| 175 | Every read takes one structure argument: as_was, as_of a date, or as_is (Pentatope's "Dimensions next" and "Go with all twelve", 2026-12-27 11:02; section 2 "Dimensions and hierarchies"). `ledger.pivot`, `ledger.grid_view`, reports, derived reads and consolidation roll leaves up through the tree in force at each period's end (as_was), on one date (as_of), or today (as_is); as_of and as_is hand a retired leaf's history to its successors by lineage shares, as `Engine.by_derived_range` already does. Defaults: observed basis as_was; a projected leaf as_of its structure date (set when the leaf is made, its first period's start, editable until approval); a variance reads both sides as_of the projected side's date; consolidation and statutory statements as_was. The context bar's Structure date (19.1) shows it in words ("as booked", "as of 1 Jan 2027"). Closes the grid's one-date read | planned: `structure` in the grid view and pivot parameters, `ul.grid_tree`, `ul.rollup_ops`; `Engine.group`; context bar | planned: t25 a cost centre moved on 1 April reads its Q1 under the old parent as_was on a grid and in consolidation alike, and under the new one as_is; a split hands history by its shares | Not yet. Section 12 item 92 (DH1) |
+| 176 | Closures are built per structure epoch and cached by edge set. A tree is constant between the dates its links start or end; `ul_cache.structure_epoch` (link type, valid, tx, edge-set hash) points at `ul_cache.hierarchy_closure` rows built once per hash, so an as_was read over 12 months reads 2 or 3 closures and equal trees share one. A link commit on a type drops that type's epochs from its earliest changed date. `ul.closure` stays the one function and falls back to the recursive query on a miss. Gate: as_was at 50k cost centres, 3 trees, 24 months and 4 reorgs at most 1.3x today's single-date read; if not, grids default to as_of their last period, declared and labelled | planned: `ul_cache.structure_epoch`, `ul.closure` reading the cache | planned: t24 the cached closure equals the recursive one on every epoch; a link commit refreshes only later epochs; the speed test in `benchmarks/` | Not yet. Section 12 item 92 (DH1) |
+| 177 | A model dimension names its tree. `model_dimension.link_type_id` is required once a dimension has two or more hierarchy types, and a grid may name another; the "most links" pick in `ul.grid_tree`, `ledger.grid_view` and the third place goes, and a read with two trees and none named is refused (UL422 naming the trees) | planned: `model_dimension`, `ul.grid_tree`, `ledger.grid_view` | planned: t25 two trees and no name is refused; naming either reads it | Not yet. Section 12 item 92 (DH0) |
+| 178 | No shared members inside one tree. One parent per tree per date stays (the hierarchy semantic's exclusion constraint); a member shown in a second place belongs to a second tree over the same dimension, so nothing is counted twice and no "shared" flag is needed | `link` exclusion (exists) | t04 two parents in one tree at one date are refused (exists) | Done as designed (decision recorded 2026-12-27; no code change) |
+| 179 | Each tree declares its coverage. `link_type.coverage` complete: every active bookable member reaches a root on every date; one that doesn't is read under a generated "Unassigned (tree)" node and returned as a finding. Partial (presentation trees): data outside the tree reads as one "outside this tree" line. Default complete for a model's named tree, partial for the rest. Totals never drop data silently | planned: `link_type.coverage`, `ul.closure` and the reads | planned: t25 a leaf left out of a complete tree totals under Unassigned with a finding; a partial tree shows the outside line | Not yet. Section 12 item 92 (DH0) |
+| 180 | Facts are booked only on leaves of the dimension's primary tree (the model's named tree) at the fact's date; a dimension with no tree has only leaves. A parent number is a spread (165). A change that gives a booked member its first child must add a "direct" child and move the member's history to it by lineage, and its preview says so. `attr_definition.required` is enforced when a member becomes ready | planned: `ul.claim_member_check`, `ul.set_state`, change set checks | planned: t20 a fact on a parent is refused with UL422; a member missing a required attribute cannot become ready | Not yet. Section 12 item 92 (DH0) |
+| 181 | One change request for all master data (extends the change set). A change set holds change items, one per member touched (add member, label, attribute, state, link add, link end, move, reorder), each validated as it is staged; members insert as proposed with the request and attribute and label values stage in `member_attr` with a `change_set_id`, as links do. A policy definition per dimension or link type names who may request (a responsibility link with the capability request_structure), who approves (a role, or the owner of the touched subtree) and keeps four eyes and agent-drafts-only; a dimension may stay 'free' until the application goes live. Any hierarchy change adds a preview part: totals as booked and as restated for the last closed year | planned: `change_item`, `member_attr.change_set_id`, policy definition, `ul.cs_*` | planned: t03 a reorg with a new member, a rename and a move is one request; its author and an agent cannot approve it; the subtree owner can | Not yet. Section 12 item 92 (DH2) |
+| 182 | Derived trees are declared and computed on read. A tree over a dimension can be a path of list attributes or mapping links (Entity: country, region, world); it rolls up through the values in force on the structure date, stores no links and so never drifts from the attributes | planned: link type kind derived, the reads | planned: t25 changing an entity's country moves it in the Geography tree from that date and not before | Not yet. Section 12 item 92 (DH4) |
+| 183 | A plan can be built on a proposed reorg. A projected leaf may pin an unapplied change set and reads through it (`ul.links_at` with the set, as the preview does); the leaf cannot be approved until the set is applied or the pin removed and the leaf read again | planned: basis leaf setting, the reads, decision 170's approval | planned: t26 a budget pinned to a draft reorg reads the new parents; its approval is refused until the set applies | Not yet. Section 12 item 92 (DH4) |
+| 184 | Members have labels. A code never changes; label sets (name, short name, one per language, one per source system) are dated attributes with the role label, unique within a set and dimension on any date; screens show the reader's set and search every set; a source-system label is the 1:1 crosswalk a load uses (many-to-one mapping stays with data loads) | planned: `attr_definition` role label, uniqueness check, `ledger.members` | planned: t25 a renamed member reads its old name before the date and the new one after; two members cannot share a name in one set | Not yet. Section 12 item 92 (DH2) |
+| 185 | Any tree imports and exports through a diff. A file (parent-child or one column per level, CSV or XLSX) is matched through the label sets and diffed against the structure as of its date into a change request with one item per changed member; any tree, derived ones included, exports as of any date and tx in the same layouts | planned: `ledger.structure_import`, `ledger.structure_export`, Structure screen | planned: t03 a 5,000-member file with three changes yields a request of three items; export as of a past date equals the tree then | Not yet. Section 12 item 92 (DH3) |
+| 186 | Security and workflow read a fixed structure. Access through hierarchies reads as_is (whoever owns a cost centre now sees its history); planning units (166) are fixed when a cycle opens, and a reorg moves them only when its change request says so, shown in the workflow preview part | planned: `Engine.access`, unit derivation (166) | planned: t04 after a move the new owner reads the moved member's history and the old one does not; t26 an applied reorg leaves an open cycle's units unchanged unless the request says so | Not yet. Section 12 item 92 (DH1) |
 | 187 | A qualifier always points to a member of one dimension (Pentatope's "All as suggested", 2026-12-27 21:37, qualifier decision 1; section 2 "Qualifiers"). A fact carries no free text or number in a qualifier; a yes/no flag is a dimension with two members. Free values on facts would break totals and the member check | section 2 "Qualifiers"; `ul.dim`, `ul.member`, `ul.claim_member_check` (decision 109) | t20 (decision 109: a claim naming a member of another dimension refused UL422); planned: an application whose only qualifiers are member-valued books, totals and refuses a non-member | Partial: every claim column already holds a member id checked against its dimension; nothing else to stop, since a claim has no free-value column. Section 12 item 90 |
 | 188 | Per measure, each qualifier is required, optional or not allowed; a qualifier a measure does not list is not allowed (qualifier decision 2). The profile (decision 137, pack data) sets the floor and a customer can only tighten it: an optional qualifier may become required or not allowed; a required or not-allowed one set by the profile stays. Checked on every write, once per statement over the distinct combinations, refused UL422 naming the measure, the qualifier and the member | section 2 "Qualifiers"; planned: `measure_qualifier` (measure, qualifier, requirement, input level, from the profile or the customer) written by the model definition's apply (decision 151's shape), the profile check beside `ul.claim_member_check` and in `ledger.submit`, `ledger.submit_grid` and the loader | planned: GPU hours without cluster refused UL422 naming cluster; Opex with position refused; a customer tightening region on Revenue to required is accepted, loosening finance's entity on Revenue refused; a 100,000-row load with 300 combinations checked 300 times | Not yet. Section 12 item 90 |
 | 189 | Missing is missing (qualifier decision 3): an optional qualifier left off is stored empty (null) and reads as a "(none)" row in totals, so a total always adds up and nothing hides in a member. The platform never invents an "Unallocated" or "Unassigned" member for it (changes section 2 "Changing a model that holds data", which named one) | section 2 "Qualifiers"; claim columns null; planned: a "(none)" row in `ledger.grid_view` and `ledger.pivot` | planned: GPU hours by region with two facts lacking region shows "(none)" with their sum, and the total equals the claims | Not yet: empty is stored as null today; the "(none)" row is not built. Section 12 item 90 |
@@ -2314,6 +2399,22 @@ the Python path; the SQL product above reads 18M claims in 0.14 s but does not s
     compile is a later, measured choice; (d) decision numbers 195 to 206 were taken from branch head 235ab87 with 175
     to 186 still reserved for the dimensions work, whose bundle may also number a section 12 item; renumber at merge
     if they clash.
+92. **Planned: dimensions and hierarchies** (decisions 175 to 186, Pentatope's "Go with all twelve", 2026-12-27 11:02,
+    not built). Order, chosen with the twelve, after the save fix (163, 164) and the working grid (item 83): DH0 named
+    trees, coverage, leaf-only booking, required attributes (177 to 180; 2 to 3 days); DH1 the structure argument, the
+    epoch cache and fixed structures for security and units (175, 176, 186; about a week); DH2 change requests and
+    labels (181, 184; 1.5 to 2 weeks); DH3 import and export (185; about a week); DH4 derived trees and the what-if org
+    (182, 183; about a week); DH5 the Structure screens of section 19.17 (large). Gates: (a) the epoch cache passes
+    only if an as_was read at 50k cost centres, 3 trees, 24 months and 4 reorgs takes at most 1.3x today's
+    single-date read; otherwise grids default to as_of their last period, declared and labelled, and as_was stays for
+    consolidation and reports; (b) before a million-member dimension (customers, SKUs) is promised, load 1M members with
+    2 trees and 3 attributes and time the load, the closure and a grid; if the link table's exclusion constraints and
+    triggers cannot take it, such a dimension keeps no stored tree, only attributes and derived trees (182). Open: (c)
+    the grid's one-date read was found by reading `ledger.grid_view` and `ledger.pivot` at 257f7ce, not by running;
+    DH1's first test proves it; (d) the as_was default for actuals changes what an existing multi-month grid shows
+    after a reorg, which is the point, but screens must show the structure line before it ships; (e) OneStream's
+    pages refused automated reading, so its rows in the report are from product knowledge; (f) decision numbers 175
+    to 186 were taken from branch head 257f7ce; another thread's unpushed decisions above 174 would need renumbering.
 
 ---
 
