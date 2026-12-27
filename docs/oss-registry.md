@@ -17,6 +17,13 @@ agent; adopting anything needs the owner's yes and an ADR.
 | 2026-12-20 | agent memory over notes | garrytan/gbrain | MIT | n/a | skip for now | ADR 0005 |
 | 2026-12-20 | memory library for agents | mem0ai/mem0 | Apache-2.0 | n/a | skip | ADR 0005 |
 | 2026-12-20 | notes as agent memory | basicmachines-co/basic-memory | AGPL-3.0 | n/a | skip; never bundle | ADR 0005 |
+| 2026-12-26 | grid component | AG Grid (Community MIT, Enterprise commercial) | MIT / commercial | n/a | skip: pivot, tree, clipboard, server rows are paid; pivot runs in the browser | ADR 0007 |
+| 2026-12-26 | grid component | Handsontable | commercial (MIT ended at 6.2.2) | n/a | skip: licence | ADR 0007 |
+| 2026-12-26 | grid component | RevoGrid | MIT core, paid Pro | n/a | skip: tree and pivot paid | ADR 0007 |
+| 2026-12-26 | grid component | Glide Data Grid | MIT | n/a | skip: canvas, accessibility, no tree | ADR 0007 |
+| 2026-12-26 | pivot viewer | Perspective | Apache-2.0 | n/a | skip: pivots in the browser | ADR 0007 |
+| 2026-12-26 | table model | TanStack Table | MIT | n/a | approved, not used: the server builds headers and totals | ADR 0007 |
+| 2026-12-27 | code editor for the rule language | CodeMirror 6 | MIT | n/a | approved by Pentatope ("Go with all seven", 2026-12-27 01:50) for Build › Rules; not installed until the editor build starts (R5), when it gets its ADR and a pinned version | platform-v3 decision 160 |
 
 ## In use (pinned in engine/pyproject.toml)
 
@@ -29,6 +36,7 @@ agent; adopting anything needs the owner's yes and an ADR.
 | uvicorn (BSD-3), httpx (BSD-3) | runs the gateway; FastAPI's test client | 2026-12-25 |
 | React (MIT), Vite (MIT), @vitejs/plugin-react (MIT), TypeScript (Apache-2.0) | the screens, web/app/ (ADR 0008), pinned in package-lock.json | 2026-12-25 |
 | Playwright (Apache-2.0) | browser tests in CI (ADR 0008) | 2026-12-25 |
+| TanStack Virtual (MIT), TanStack Query (MIT) | the grid's virtual rows and columns and its server data, web/app/ (ADR 0007, 0008) | 2026-12-26 |
 
 ## Watchlist
 

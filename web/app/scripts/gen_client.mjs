@@ -14,7 +14,7 @@ const ts = (s) => {
     case 'integer': case 'number': return 'number';
     case 'boolean': return 'boolean';
     case 'null': return 'null';
-    case 'array': return `${ts(s.items)}[]`;
+    case 'array': { const t = ts(s.items); return (t.includes(" | ") ? `(${t})` : t) + "[]"; }
     case 'object':
       if (s.properties) {
         const req = new Set(s.required || []);

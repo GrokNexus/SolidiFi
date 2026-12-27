@@ -1,0 +1,29 @@
+/* One look for the grid: paper, Geist where installed, one vermilion accent (section 19 and the canvas design). */
+:root { --ink: #1d1d1b; --paper: #fbfaf7; --line: #e4e1da; --muted: #f1efe9; --accent: #e3432b; font-family: Geist, system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+main { padding: 12px 16px; }
+.top, .toolbar, .actions, .meta { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.toolbar h2 { font-size: 16px; margin: 0 8px 0 0; }
+.meta { font-size: 12px; color: #6b6860; }
+.scroller { border: 1px solid var(--line); background: #fff; font-variant-numeric: tabular-nums; font-size: 13px; outline: none; }
+.scroller:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.head { background: var(--muted); border-bottom: 1px solid var(--line); }
+.corner, .col { height: 30px; line-height: 30px; padding: 0 6px; box-sizing: border-box; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--muted); }
+.col { text-align: right; border-left: 1px solid var(--line); }
+.row { box-sizing: border-box; }
+.row.total .label, .row.total .cell { font-weight: 600; }
+.label { height: 28px; border-bottom: 1px solid var(--line); line-height: 28px; padding: 0 6px; box-sizing: border-box; background: #fff; border-right: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.label .part + .part::before { content: ' · '; color: #aaa; }
+.label .unit { color: #8a877f; font-size: 11px; }
+.twisty { border: 0; background: none; cursor: pointer; padding: 0 3px; font-size: 11px; }
+.cell { line-height: 27px; border-bottom: 1px solid var(--line); padding: 0 6px; box-sizing: border-box; text-align: right; border-left: 1px solid var(--line); white-space: nowrap; overflow: hidden; }
+.cell.closed { background: repeating-linear-gradient(135deg, #faf9f6, #faf9f6 4px, #f4f2ed 4px, #f4f2ed 5px); color: #4a4843; }
+.cell.dirty { font-style: italic; }
+.cell.preview { font-style: italic; color: #6b6860; }
+.cell.sel { background: #fdebe7; }
+.cell.on { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cell.bad { outline: 2px dashed var(--accent); outline-offset: -3px; }
+.cell .mark { float: left; color: var(--accent); font-size: 9px; }
+.cell input { width: 100%; box-sizing: border-box; text-align: right; font: inherit; border: 0; outline: none; background: #fff; }
+.layout summary { cursor: pointer; }
+.layout { font-size: 12px; }
+[role=alert] { color: var(--accent); }

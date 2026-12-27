@@ -176,14 +176,15 @@
     ]
    ]
   },
-  "css_file": "work"
+  "css_file": "work",
+  "mode": "build"
  },
  "Studio.dc.html": {
   "src": "studio",
-  "title": "Studio",
-  "menu": "Studio",
-  "mtitle": "Studio",
-  "back": "Home.dc.html",
+  "title": "Rules",
+  "menu": "Rules",
+  "mtitle": "Rules",
+  "back": "Apps.dc.html",
   "h": 1400,
   "ctx": {
    "what": [
@@ -219,12 +220,16 @@
     ]
    ]
   },
-  "css_file": "work"
+  "css_file": [
+   "work",
+   "build"
+  ],
+  "mode": "build"
  },
  "DataIn.dc.html": {
   "src": "datain",
   "title": "Data in",
-  "menu": "Data in",
+  "menu": "Close",
   "mtitle": "Data in",
   "back": "Home.dc.html",
   "h": 1460,
@@ -236,7 +241,9 @@
     "Mar 2027"
    ],
    "hide": true
-  }
+  },
+  "sub": "Loads",
+  "tab": "Close"
  },
  "Admin.dc.html": {
   "src": "admin",
@@ -276,7 +283,8 @@
      ]
     ]
    ]
-  }
+  },
+  "mode": "build"
  },
  "Main.dc.html": {
   "src": "ds",
@@ -301,8 +309,8 @@
  },
  "Apps.dc.html": {
   "src": "apps",
-  "title": "Applications",
-  "menu": "Applications",
+  "title": "Overview",
+  "menu": "Overview",
   "mtitle": "Meridian EPM",
   "back": "Home.dc.html",
   "h": 2250,
@@ -315,7 +323,8 @@
     "FY2027"
    ],
    "hide": true
-  }
+  },
+  "mode": "build"
  },
  "Reports.dc.html": {
   "src": "reports",
@@ -526,5 +535,184 @@
    "hide": true
   },
   "css_file": "work"
+ },
+ "Menus.dc.html": {
+  "src": "menus",
+  "title": "Menus and actions",
+  "menu": "",
+  "mtitle": "Menus",
+  "back": "Home.dc.html",
+  "h": 3000,
+  "css_file": [
+   "work",
+   "build"
+  ],
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "All models",
+    "Forecast 3+9",
+    "Jan–Dec 2027"
+   ],
+   "hide": true
+  }
+ },
+ "Models.dc.html": {
+  "src": "models",
+  "title": "Models",
+  "menu": "Models",
+  "mtitle": "Opex model",
+  "back": "Apps.dc.html",
+  "h": 1350,
+  "css_file": [
+   "work",
+   "build"
+  ],
+  "mode": "build",
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Opex",
+    "Forecast 3+9",
+    "FY2027"
+   ],
+   "hide": true
+  }
+ },
+ "Designer.dc.html": {
+  "src": "designer",
+  "title": "Screens",
+  "menu": "Screens",
+  "mtitle": "Opex plan grid",
+  "back": "Apps.dc.html",
+  "h": 1500,
+  "css_file": [
+   "work",
+   "build"
+  ],
+  "mode": "build",
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Opex",
+    "Forecast 3+9",
+    "Jan–Dec 2027"
+   ],
+   "hide": true,
+   "entity": "US Parent Inc"
+  }
+ },
+ "Boards.dc.html": {
+  "src": "boards",
+  "title": "Boards",
+  "menu": "Boards",
+  "mtitle": "Cost per head",
+  "back": "Home.dc.html",
+  "h": 1250,
+  "css_file": [
+   "work",
+   "build"
+  ],
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Opex",
+    "Forecast 3+9",
+    "FY2027"
+   ],
+   "hide": true
+  }
+ },
+ "Allocations.dc.html": {
+  "src": "allocations",
+  "title": "Allocations",
+  "menu": "Planning",
+  "sub": "Allocations",
+  "mtitle": "Allocations",
+  "back": "Grid.dc.html",
+  "tab": "Plan",
+  "h": 1150,
+  "css_file": [
+   "work",
+   "build"
+  ],
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Opex",
+    "Forecast 3+9",
+    "Apr–Dec 2027"
+   ],
+   "hide": true,
+   "entity": "US Parent Inc"
+  }
+ },
+ "Roll.dc.html": {
+  "src": "roll",
+  "title": "Forecast roll",
+  "menu": "Planning",
+  "sub": "Forecast roll",
+  "mtitle": "Forecast roll",
+  "back": "Close.dc.html",
+  "tab": "Plan",
+  "h": 1150,
+  "css_file": [
+   "work",
+   "build"
+  ],
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "All models",
+    "Forecast 3+9",
+    "FY2027"
+   ],
+   "hide": true
+  }
+ },
+ "Access.dc.html": {
+  "src": "access",
+  "title": "Access",
+  "menu": "Access",
+  "mtitle": "Access",
+  "back": "Admin.dc.html",
+  "h": 1150,
+  "css_file": [
+   "work",
+   "build"
+  ],
+  "mode": "build",
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "All models",
+    "Actual",
+    "FY2027"
+   ],
+   "hide": true,
+   "nopov": true
+  }
+ },
+ "Releases.dc.html": {
+  "src": "releases",
+  "title": "Releases",
+  "menu": "Releases",
+  "mtitle": "Release R-14",
+  "back": "Apps.dc.html",
+  "h": 1250,
+  "css_file": [
+   "work",
+   "build"
+  ],
+  "mode": "build",
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "All models",
+    "Forecast 3+9",
+    "FY2027"
+   ],
+   "hide": true
+  }
  }
 }

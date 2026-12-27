@@ -1,0 +1,76 @@
+<header class="hd">
+<div style="min-width:0">
+<p class="lab crumb">Map · Every menu, item and action</p>
+<h1 class="h1">Menus and actions</h1>
+<p class="lede">One shell, two modes. Use is for planners, approvers and close teams; Build is for model builders and admins. Every item below is an action the server offers or refuses for you: an item you may not use is not shown, and one that is switched off for this moment (read-only as-of, locked period) shows why.</p>
+</div>
+</header>
+
+<section class="sec" aria-label="Shell">
+<div class="sec-h"><h2>The shell, left to right</h2></div>
+<div class="card" style="padding:12px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px">
+<span class="pill on">Rail: groups of the mode · hover opens · pin keeps open</span><span class="pill on">Meridian EPM · Prod ▾</span><span class="pill on">Search or run an action · Ctrl K</span><span class="pill on">Scenario · Period · Entity · Live, tx 48,217 · 4 new ▾</span><span class="pill on">Use | Build</span><span class="pill on">+ New ▾</span><span class="pill on">Ask AI</span><span class="pill on">Bell ▾</span><span class="pill on">PT ▾</span>
+</div>
+<p style="font-size:13px;color:var(--ink2);margin:8px 0 0">Under the top bar, only when needed: the environment band (Test, Development), then the read-only band (any as-of that is not live), then the page title row with its own actions and a More menu.</p>
+</section>
+
+<section class="sec" aria-label="Rail in each mode">
+<div class="sec-h"><h2>The rail in each mode</h2></div>
+<div class="atlas" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+<div class="menu"><span class="mh">USE MODE</span>
+<span class="mh">Work</span><span class="mi">Home · what needs you today</span><span class="mi">Inbox · approvals, breaks, findings, comments<span class="kbd">G I</span></span>
+<span class="mh">Plan</span><span class="mi">Planning · one item per model: Workforce, Revenue, Operating expenses, Capital spending, Cash flow</span><span class="mi">Allocations · pool, targets, driver, preview</span><span class="mi">Forecast roll · after a close</span><span class="mi off">Workspaces and plan status: in Planning's More menu</span>
+<span class="mh">Close</span><span class="mi">Close tasks · Loads · Journals · Intercompany · FX rates · Consolidation</span><span class="mi off">Ownership and events, period locks: in Close's More menu</span>
+<span class="mh">Report</span><span class="mi">Reports · Boards · Publish</span>
+<span class="mh">Intelligence</span><span class="mi">AI · proposals, agents, accuracy</span>
+<span class="ms"></span><span class="mi">Switch to build mode (builders and admins only)</span></div>
+<div class="menu"><span class="mh">BUILD MODE</span>
+<span class="mh">Application</span><span class="mi">Overview · models, contracts, scenarios, workspaces, import</span><span class="mi">Models · accounts, roles, dimensions, contracts</span><span class="mi">Structure · dimensions, members, hierarchies, link types, change sets</span><span class="mi">Rules · formula editor for rules, checks, access rules, member sets</span><span class="mi">Screens · grid, form and report designer; boards open in Report</span><span class="mi">Releases · bundle, compare, promote Dev → Test → Prod</span>
+<span class="mh">Administration</span><span class="mi">Access · people, roles, clearance, delegation, view as</span><span class="mi">Admin · environments, calendars, units, connections, jobs, audit, health</span>
+<span class="ms"></span><span class="mi">Switch to use mode</span>
+<span class="mh">The phone shows Build screens read only: review and approve, no designing on a phone.</span></div>
+</div>
+</section>
+
+<section class="sec" aria-label="Top bar menus">
+<div class="sec-h"><h2>Top bar menus, opened</h2></div>
+<div class="atlas" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+<div class="menu"><span class="mh">Application ▾</span><span class="mi">Meridian EPM<span class="tag ok" style="margin-left:auto">Production</span></span><span class="mi">Meridian EPM<span class="tag" style="margin-left:auto">Test</span></span><span class="mi">Meridian EPM<span class="tag" style="margin-left:auto">Development</span></span><span class="ms"></span><span class="mi">All applications</span><span class="mh">Switching keeps the screen and the context.</span></div>
+<div class="menu"><span class="mh">Ctrl K · type "trav"</span><span class="mh">Go to</span><span class="mi">Travel and entertainment · account<span class="kbd">↵</span></span><span class="mi">Opex plan, filtered to Travel · grid</span><span class="mh">Do</span><span class="mi">Spread Travel Q2 total…</span><span class="mi">New journal to Travel…</span><span class="mi">Explain Travel, April<span class="kbd">X</span></span><span class="mh">Type &gt; for actions only, @ for people, # for definitions.</span></div>
+<div class="menu"><span class="mh">Context ▾</span><span class="mi">Scenario<span class="kbd">Forecast 3+9 ▾</span></span><span class="mi">Compare with<span class="kbd">Budget FY27 ▾</span></span><span class="mi">Period<span class="kbd">Jan–Jun 2027 ▾</span></span><span class="mi">Entity<span class="kbd">US Parent Inc ▾</span></span><span class="mi">Currency and scale<span class="kbd">USD, thousands ▾</span></span><span class="mi">Line<span class="kbd">Main line ▾</span></span><span class="ms"></span><span class="mh">As of</span><span class="mi">Live · commit 48,217</span><span class="mi">Publication Q1 v2 · read only</span><span class="mi">Commit or date… · read only</span><span class="mi off">Structure date (advanced)<span class="kbd">31 Mar ▾</span></span></div>
+<div class="menu"><span class="mh">+ New · use mode</span><span class="mi">Journal<span class="kbd">N J</span></span><span class="mi">What-if workspace<span class="kbd">N W</span></span><span class="mi">Allocation<span class="kbd">N A</span></span><span class="mi">Upload a file<span class="kbd">N U</span></span><span class="mi">Comment on this screen<span class="kbd">N C</span></span><span class="ms"></span><span class="mh">+ New · build mode</span><span class="mi">Grid or form · Board · Rule · Account or model · Change set · Release</span></div>
+<div class="menu"><span class="mh">Notifications ▾</span><span class="mi">Ana Ruiz sent Opex, Platform Engineering for review</span><span class="mi">Load LB-0335 finished, 2 lines held</span><span class="mi">Rule opex_benefits v4 waits for you</span><span class="ms"></span><span class="mi">Mark all read</span><span class="mi">Notification settings: per kind, in app or email, digest</span></div>
+<div class="menu"><span class="mh">PT ▾ Pentatope</span><span class="mi">Profile and clearance</span><span class="mi">Preferences: number scale, decimals, negatives, dates, density, start page</span><span class="mi">Delegate my approvals: to whom, until when</span><span class="mi">Keyboard shortcuts<span class="kbd">?</span></span><span class="mi">Help and what is new</span><span class="mi">Sign out</span></div>
+</div>
+</section>
+
+<section class="sec" aria-label="Screen menus">
+<div class="sec-h"><h2>Menus on a screen</h2></div>
+<div class="atlas" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+<div class="menu"><span class="mh">More ⋯ on every page</span><span class="mi">Copy link to this view</span><span class="mi">Export: Excel, CSV, PDF</span><span class="mi">Print</span><span class="mi">Watch: tell me when it changes</span><span class="mi">History of this screen's numbers</span><span class="mi">Open its definition (builders)</span><span class="mi">Report a problem</span></div>
+<div class="menu"><span class="mh">Grid · View ▾</span><span class="mi">Rows: compact 28 px / roomy 34 px</span><span class="mi">Scale: units, thousands, millions</span><span class="mi">Decimals 0 to 2</span><span class="mi">Show variance columns</span><span class="mi">Show suppressed rows</span><span class="mi">Expand all / to level n</span><span class="mi">Save as my view</span></div>
+<div class="menu"><span class="mh">Grid · Data ▾</span><span class="mi">Refresh to live<span class="kbd">F5</span></span><span class="mi">Show changes since my last visit</span><span class="mi">Spread total…<span class="kbd">S</span></span><span class="mi">Adjust by amount or %…</span><span class="mi">Allocate…</span><span class="mi">Paste special…</span><span class="mi">Undo all unsubmitted</span></div>
+<div class="menu"><span class="mh">Right-click a cell</span><span class="mi">Explain this number<span class="kbd">X</span></span><span class="mi">Comment<span class="kbd">Shift F2</span></span><span class="mi">History</span><span class="mi">Spread from here (parent)</span><span class="mi">Hold during spread<span class="kbd">H</span></span><span class="mi off">Why read only? Locked: March is closed</span><span class="mi">Ask AI about this number</span><span class="mi">Copy · Paste</span></div>
+<div class="menu"><span class="mh">Right-click a row header</span><span class="mi">Expand · Collapse<span class="kbd">+ −</span></span><span class="mi">Show children only</span><span class="mi">Keep only this</span><span class="mi">Hide row</span><span class="mi">Sort by this row</span><span class="mi">Open member page</span></div>
+<div class="menu"><span class="mh">Inbox item ⋯</span><span class="mi">Approve as proposed<span class="kbd">A</span></span><span class="mi">Modify the lines…</span><span class="mi">Reject with reason…<span class="kbd">R</span></span><span class="mi">Reassign…</span><span class="mi">Snooze until…</span><span class="mi">Open in Explain</span></div>
+<div class="menu"><span class="mh">Structure · member ⋯</span><span class="mi">Add child</span><span class="mi">Move under…</span><span class="mi">Rename (keeps history)</span><span class="mi">Retire from a date</span><span class="mi">Edit attributes</span><span class="mi">See what uses it</span><span class="mh">All go into the open change set.</span></div>
+<div class="menu"><span class="mh">Rules · editor</span><span class="mi">Complete<span class="kbd">Ctrl Space</span></span><span class="mi">Prettify<span class="kbd">Shift Alt F</span></span><span class="mi">Go to definition<span class="kbd">F12</span></span><span class="mi">Find uses<span class="kbd">Shift F12</span></span><span class="mi">Test in a workspace<span class="kbd">Ctrl Enter</span></span><span class="mi">Explain with AI</span></div>
+</div>
+</section>
+
+<section class="sec" aria-label="Who sees what">
+<div class="sec-h"><h2>Who sees what</h2></div>
+<div class="tscroll"><table class="t"><thead><tr><th scope="col">Area</th><th scope="col">Planner</th><th scope="col">Approver</th><th scope="col">Close accountant</th><th scope="col">Controller</th><th scope="col">Model builder</th><th scope="col">Admin</th><th scope="col">Auditor</th></tr></thead><tbody>
+<tr><th scope="row">Home, Inbox</th><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Read</td></tr>
+<tr><th scope="row">Planning grids</th><td>Type, submit</td><td>Read, approve</td><td>Read</td><td>Read</td><td>Read, test</td><td>No</td><td>Read, as of</td></tr>
+<tr><th scope="row">Allocations, forecast roll</th><td>Run in scope</td><td>Approve</td><td>No</td><td>Approve roll</td><td>Read</td><td>No</td><td>Read</td></tr>
+<tr><th scope="row">Close: loads, journals, IC, FX</th><td>No</td><td>No</td><td>Prepare</td><td>Approve, lock</td><td>Read</td><td>No</td><td>Read</td></tr>
+<tr><th scope="row">Consolidation, publish</th><td>No</td><td>Read</td><td>Read</td><td>Snapshot, certify</td><td>Read</td><td>No</td><td>Read, recompute</td></tr>
+<tr><th scope="row">Reports, boards</th><td>Read</td><td>Read</td><td>Read</td><td>Read</td><td>Design</td><td>No</td><td>Read</td></tr>
+<tr><th scope="row">Build: models, rules, screens</th><td>No</td><td>No</td><td>No</td><td>Read</td><td>Draft</td><td>Read</td><td>Read</td></tr>
+<tr><th scope="row">Activate or promote</th><td>No</td><td>No</td><td>No</td><td>No</td><td>Not own work</td><td>Promote, not own</td><td>No</td></tr>
+<tr><th scope="row">Access, admin</th><td>Own profile</td><td>Own profile</td><td>Own profile</td><td>Own profile</td><td>Read</td><td>Change</td><td>Read log</td></tr>
+</tbody></table></div>
+<p style="font-size:12.5px;color:var(--mute)">Roles are links, so one person can hold several. AI agents never appear here as users: they propose, and a person decides.</p>
+</section>
+<div class="foot" style="height:56px"></div>

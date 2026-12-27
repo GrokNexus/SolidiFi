@@ -87,6 +87,71 @@ class Commit(BaseModel):
     commit: int
 
 
+class GridView(BaseModel):
+    """Decision 147: what the screen asks of a grid. Every field is optional; the definition gives the rest."""
+    context: dict[str, str] = Field(default_factory=dict, description='dimension code to the member the grid reads at')
+    rows: Optional[list[str]] = Field(None, description="the dimensions on the rows, from the grid's own dimensions")
+    columns: Optional[list[str]] = Field(None, description="the dimensions on the columns, from the grid's own dimensions")
+    expanded: dict[str, list[str]] = Field(default_factory=dict, description='dimension code to the members shown open')
+    from_: Optional[str] = Field(None, alias='from', description='first period of the span')
+    to: Optional[str] = Field(None, description='last period of the span')
+    suppress: Optional[str] = Field(None, description='"empty" hides rows with no value')
+    cut: Optional[int] = Field(None, description='read as at this commit (a page of an earlier read)')
+    page: int = Field(1, ge=1)
+    page_size: Optional[int] = Field(None, ge=1, le=1000)
+
+
+class GridPageV2(BaseModel):
+    """One page of a grid (ledger.grid_view): row and column headers, values as text in minor units (null is
+    missing), a state per cell, and each unit's scale. The screen computes no number of record (decision 156: it previews a
+    total before a save, never sends it)."""
+    grid: str
+    version: int
+    title: Optional[str] = None
+    model: Optional[str] = None
+    source: str
+    writable: bool
+    scenarios: list[str] = Field(default_factory=list, description='the scenarios the grid may read')
+    as_of_tx: Optional[int] = None
+    hidden_as_of: Optional[dict[str, Any]] = None
+    read_from: Optional[str] = None
+    context: list[dict[str, Any]]
+    axes: dict[str, list[str]]
+    page: int
+    page_size: int
+    total_rows: int
+    rows: list[dict[str, Any]]
+    columns: list[dict[str, Any]]
+    values: list[list[Optional[str]]]
+    states: list[list[dict[str, Any]]]
+    units: dict[str, dict[str, Any]]
+    empty_rows: Optional[str] = Field(None, description="decision 155: 'shown' (a form lists the rows a person could fill), "
+                                                         "'capped' (too many combinations to list) or 'not_shown'")
+
+
+class GridCell(BaseModel):
+    row: dict[str, str] = Field(description="the row's key: dimension code to member code")
+    column: dict[str, str] = Field(description="the column's key")
+    value: Optional[str] = Field(description='the new value as text of a whole number in minor units, or null to empty the cell '
+                                             '(decision 154: its input is retracted, so it reads missing again, never 0)')
+
+
+class SubmitCells(BaseModel):
+    """Decision 149: a save by new values; the database works the change from what the cell held at read_at."""
+    request_id: uuid.UUID = Field(description='made once per batch by the client; a retry sends the same id and gets the same commit')
+    read_at: Optional[int] = Field(None, description='the commit the page was read at (as_of_tx); a cell changed since is refused')
+    context: dict[str, str] = Field(default_factory=dict, description="the page's context members")
+    cells: list[GridCell] = Field(min_length=1, max_length=5000)
+
+
+class Spread(BaseModel):
+    request_id: uuid.UUID
+    cell: dict[str, Any] = Field(description='the parent cell as ledger.spread_to_children takes it: scenario, period, entity, '
+                                             'account, dims (the parent member among them) and over, the dimension spread across')
+    total: str = Field(description='the new total as text of a whole number in minor units')
+    profile: Optional[str] = Field(None, description='a spread profile; without one, in proportion to what the children hold')
+
+
 class Rows(BaseModel):
     columns: list[str]
     rows: list[dict[str, Any]]
@@ -233,6 +298,42 @@ def create_app(settings: Settings) -> FastAPI:
     def submit(request: Request, grid: str, body: SubmitForm = Body(...), login: str = Depends(who)):
         _, rows = call(request, login, 'select ledger.submit_form(%s, %s, %s, %s) as commit',
                        (str(body.request_id), grid, json.dumps(body.cells), body.read_at))
+        return Commit(commit=rows[0]['commit'])
+
+    @app.get('/v1/model', tags=['grid'], responses=R)
+    def model(request: Request, login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 148: the application's dimensions, hierarchies, scenarios, periods, units and grids."""
+        _, rows = call(request, login, 'select ledger.grid_model() as m')
+        return rows[0]['m']
+
+    @app.get('/v1/members', tags=['grid'], response_model=Rows, responses=R)
+    def members(request: Request, dimension: str, parent: Optional[str] = None, search: Optional[str] = None,
+                hierarchy: Optional[str] = None, login: str = Depends(who)):
+        """Decision 148: a picker's members: a parent's children, the top of the hierarchy, or a search."""
+        cols, rows = call(request, login, 'select * from ledger.members(%s, %s, %s, %s)', (dimension, parent, search, hierarchy))
+        return Rows(columns=cols, rows=rows)
+
+    @app.post('/v1/grids/{grid}/view', tags=['grid'], response_model=GridPageV2, responses=R)
+    def grid_view(request: Request, grid: str, body: GridView = Body(...), login: str = Depends(who)):
+        """Decision 147: one page of any grid: context, rows and columns of any of its dimensions, open members."""
+        v = body.model_dump(by_alias=True, exclude_none=True)
+        _, rows = call(request, login, 'select ledger.grid_view(%s, %s) as p', (grid, json.dumps(v)))
+        return GridPageV2(**rows[0]['p'])
+
+    @app.post('/v1/grids/{grid}/cells', tags=['grid'], response_model=Commit, responses=R)
+    def submit_cells(request: Request, grid: str, body: SubmitCells = Body(...), login: str = Depends(who)):
+        """Decision 149: save new values; a refusal names the cell of this request."""
+        _, rows = call(request, login, 'select ledger.submit_grid(%s, %s, %s, %s, %s) as commit',
+                       (str(body.request_id), grid, json.dumps([c.model_dump() for c in body.cells]), body.read_at, json.dumps(body.context)))
+        return Commit(commit=rows[0]['commit'])
+
+    @app.post('/v1/grids/{grid}/spread', tags=['grid'], response_model=Commit, responses=R)
+    def spread(request: Request, grid: str, body: Spread = Body(...), login: str = Depends(who)):
+        """Type a total on a parent: the database spreads it to the children (ledger.spread_to_children)."""
+        if not re.fullmatch(r'-?\d+', body.total):
+            raise Refusal(422, 'total is text of a whole number in minor units')
+        _, rows = call(request, login, 'select ledger.spread_to_children(%s, %s, %s, %s) as commit',
+                       (str(body.request_id), json.dumps(body.cell), int(body.total), body.profile))
         return Commit(commit=rows[0]['commit'])
 
     @app.get('/v1/explain', tags=['grid'], response_model=Rows, responses=R)

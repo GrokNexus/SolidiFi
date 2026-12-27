@@ -1,0 +1,39 @@
+<header class="hd">
+<div style="min-width:0">
+<p class="lab crumb">Plan · Forecast roll · after the March close</p>
+<h1 class="h1">Roll Forecast 3+9 to 4+8</h1>
+<p class="lede">March is locked, so its actuals replace the March forecast. Rolling makes a new forecast scenario with April as the first open month; drivers and inputs for April to December carry over, and nothing in the old forecast is changed.</p>
+</div>
+<div class="steps" aria-label="Steps"><button class="st done"><span class="lab">1</span>Check</button><button class="st now" aria-current="step"><span class="lab">2</span>Preview</button><button class="st"><span class="lab">3</span>Approve</button><button class="st"><span class="lab">4</span>Open to planners</button></div>
+</header>
+
+<div class="wrap cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:20px 32px 0">
+<section aria-label="Before you roll" class="card" style="padding:16px 18px">
+<p class="lab" style="margin:0 0 8px">Before you roll</p>
+<table class="t"><tbody>
+<tr><th scope="row">March locked for all 5 entities</th><td><span class="tag ok">Passed</span></td></tr>
+<tr><th scope="row">Contracts have no unplaced amounts</th><td><span class="tag ok">Passed</span></td></tr>
+<tr><th scope="row">Planning units in Forecast 3+9 approved</th><td><span class="tag bad">44 of 50</span></td></tr>
+<tr><th scope="row">Rules pinned for the new scenario</th><td><span class="tag ok">v12 set</span></td></tr>
+</tbody></table>
+<p style="margin:10px 0 0;font-size:13px;color:var(--ink2)">Six cost centres have not had their 3+9 forecast approved. You can roll anyway: their April to December inputs carry over as they stand, and the roll records that you chose to.</p>
+<div class="pv" style="grid-template-columns:150px 1fr;margin-top:12px">
+<label for="r-name">New scenario</label><select id="r-name"><option>Forecast 4+8</option></select>
+<label for="r-first">First open month</label><select id="r-first"><option>April 2027</option></select>
+<label for="r-carry">Carry over</label><select id="r-carry"><option>Inputs and drivers, April to December</option><option>Drivers only</option></select>
+<label for="r-ext">Extend horizon</label><select id="r-ext"><option>No, stay at December 2027</option><option>Rolling 12: to March 2028</option></select>
+</div>
+</section>
+<section aria-label="Preview" style="min-width:0">
+<div class="tscroll"><table class="t"><thead><tr><th scope="col">Total opex, Meridian Group</th><th class="num" scope="col">Jan</th><th class="num" scope="col">Feb</th><th class="num" scope="col">Mar</th><th class="num" scope="col">Apr</th><th class="num" scope="col">FY27</th></tr></thead><tbody>
+<tr><th scope="row">Forecast 3+9 (stays as it is)</th><td class="num hatch">3,412</td><td class="num hatch">3,388</td><td class="num">3,450</td><td class="num">3,520</td><td class="num">41,980</td></tr>
+<tr><th scope="row">Forecast 4+8 (new)</th><td class="num hatch">3,412</td><td class="num hatch">3,388</td><td class="num hatch">3,497</td><td class="num">3,520</td><td class="num">42,027</td></tr>
+<tr><th scope="row">Change</th><td class="num"></td><td class="num"></td><td class="num" style="color:var(--red)">+47</td><td class="num">0</td><td class="num" style="color:var(--red)">+47</td></tr>
+</tbody></table></div>
+<p style="font-size:12.5px;color:var(--mute)">Thousands, USD. Hatched: actual and locked. The only change is March: the actual (3,497) replaces the forecast (3,450).</p>
+<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--ink);padding-top:14px;margin-top:8px">
+<button class="btn" data-write>Submit roll for approval</button><span style="font-size:13px;color:var(--ink2)">The FP&amp;A director approves; you prepared it, so you can't. Planners see Forecast 4+8 once it is approved and opened.</span>
+</div>
+</section>
+</div>
+<div class="foot" style="height:56px"></div>

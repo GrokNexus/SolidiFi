@@ -9,7 +9,10 @@ LOGO = '<svg aria-hidden="true" width="{s}" height="{s}" viewBox="0 0 26 26"><re
 DESC = {'Home': 'What needs you today', 'Inbox': 'Approvals, breaks, findings', 'Applications': 'Models and the contracts between them',
         'Planning': 'Workforce, revenue, opex, capex, cash', 'Close': 'Tasks, intercompany, consolidation', 'Reports': 'Statements against plan',
         'Publish': 'Snapshots, packs, certified exports', 'AI': 'Agents and what they propose', 'Structure': 'Dimensions, hierarchies, change sets',
-        'Studio': 'Grids, forms, rules, checks', 'Data in': 'Loads, mapping, control totals', 'Admin': 'Access, environments, go-live'}
+        'Studio': 'Formula editor: rules, checks, access', 'Data in': 'Loads, mapping, control totals', 'Admin': 'Environments, health, audit',
+        'Overview': 'Models, contracts, scenarios', 'Models': 'Accounts, dimensions, contracts', 'Rules': 'Formula editor: rules, checks, access',
+        'Screens': 'Grid, form, report and board designer', 'Releases': 'Bundle, compare, promote', 'Access': 'People, roles, clearance, view as',
+        'Boards': 'Tiles over grids and charts'}
 _I = {'Home': 'M4 11l8-7 8 7v9h-5v-6h-6v6H4z', 'Inbox': 'M4 13l3-8h10l3 8v6H4z M4 13h5l1 2h4l1-2h5',
       'Applications': 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', 'Planning': 'M3.5 4.5h17v15h-17z M3.5 9.5h17 M9.5 4.5v15 M15 4.5v15',
       'Close': 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M8 12l3 3 5-6', 'Reports': 'M5 20V11 M10 20V6 M15 20v-6 M20 20V9 M3 20.5h18',
@@ -17,23 +20,37 @@ _I = {'Home': 'M4 11l8-7 8 7v9h-5v-6h-6v6H4z', 'Inbox': 'M4 13l3-8h10l3 8v6H4z M
       'Structure': 'M9 3h6v4H9z M3 17h6v4H3z M15 17h6v4h-6z M12 7v5 M6 17v-5h12v5', 'Studio': 'M8 8l-4 4 4 4 M16 8l4 4-4 4 M13.5 6l-3 12',
       'Data in': 'M12 4v10 M8 10l4 4 4-4 M4 16v4h16v-4', 'Admin': 'M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z',
       'More': 'M5 12h.01 M12 12h.01 M19 12h.01', 'Search': 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M20 20l-4-4',
-      'Clock': 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 7.5V12l3 2'}
+      'Clock': 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 7.5V12l3 2',
+      'Overview': 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z', 'Models': 'M4 6l8-3 8 3-8 3z M4 12l8 3 8-3 M4 18l8 3 8-3',
+      'Rules': 'M5 5h14 M5 10h9 M5 15h12 M5 20h6 M17 17l3 3 M14.5 18.5a2.5 2.5 0 1 0 0.01 0', 'Screens': 'M3.5 4.5h17v15h-17z M3.5 9h17 M9 9v10.5',
+      'Releases': 'M6 4v16 M6 8h8l3 3-3 3H6 M18 18h-6', 'Access': 'M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z M9.5 12l2 2 3.5-4',
+      'Boards': 'M4 4h9v7H4z M15 4h5v4h-5z M15 10h5v10h-5z M4 13h9v7H4z', 'Bell': 'M6 17V11a6 6 0 0 1 12 0v6l2 2H4z M10 21h4',
+      'Plus': 'M12 5v14 M5 12h14', 'Ask': 'M4 5h16v11H9l-5 4z M8.5 10.5h.01 M12 10.5h.01 M15.5 10.5h.01'}
 def icon(name, s=18, w=1.6):
     return f'<svg class="ico" aria-hidden="true" width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"><path d="{_I[name]}"/></svg>'
-MENU = [
+# Two modes in one shell (2026-12-24 platform design): Use for planners, approvers and close teams; Build for model
+# builders and admins. Same shell, same top bar, the rail shows the mode's groups. Nothing is a second app.
+USE = [
   ('Work', [('Home', 'Home.dc.html', None, []),
-            ('Inbox', 'Approvals.dc.html', '9', []),
-            ('Applications', 'Apps.dc.html', None, []),
-            ('Planning', 'Grid.dc.html', None, [('Workforce', 'Workforce.dc.html'), ('Revenue', 'Revenue.dc.html'), ('Operating expenses', 'Grid.dc.html'), ('Capital spending', 'Capex.dc.html'), ('Cash flow', 'CashFlow.dc.html')]),
-            ('Close', 'Close.dc.html', None, [('Close tasks', 'Close.dc.html'), ('Journals', 'Journals.dc.html'), ('Intercompany', 'Intercompany.dc.html'), ('FX rates', 'FxRates.dc.html'), ('Consolidation', 'Consolidation.dc.html')]),
-            ('Reports', 'Reports.dc.html', None, []),
-            ('Publish', 'Publish.dc.html', None, [])]),
+            ('Inbox', 'Approvals.dc.html', '9', [])]),
+  ('Plan', [('Planning', 'Grid.dc.html', None, [('Workforce', 'Workforce.dc.html'), ('Revenue', 'Revenue.dc.html'), ('Operating expenses', 'Grid.dc.html'), ('Capital spending', 'Capex.dc.html'), ('Cash flow', 'CashFlow.dc.html'), ('Allocations', 'Allocations.dc.html'), ('Forecast roll', 'Roll.dc.html')])]),
+  ('Close', [('Close', 'Close.dc.html', None, [('Close tasks', 'Close.dc.html'), ('Loads', 'DataIn.dc.html'), ('Journals', 'Journals.dc.html'), ('Intercompany', 'Intercompany.dc.html'), ('FX rates', 'FxRates.dc.html'), ('Consolidation', 'Consolidation.dc.html')])]),
+  ('Report', [('Reports', 'Reports.dc.html', None, []),
+              ('Boards', 'Boards.dc.html', None, []),
+              ('Publish', 'Publish.dc.html', None, [])]),
   ('Intelligence', [('AI', 'AI.dc.html', '2', [])]),
-  ('Build', [('Structure', 'MasterData.dc.html', None, []),
-             ('Studio', 'Studio.dc.html', None, []),
-             ('Data in', 'DataIn.dc.html', None, []),
-             ('Admin', 'Admin.dc.html', None, [])]),
 ]
+BUILD = [
+  ('Application', [('Overview', 'Apps.dc.html', None, []),
+                   ('Models', 'Models.dc.html', None, []),
+                   ('Structure', 'MasterData.dc.html', None, []),
+                   ('Rules', 'Studio.dc.html', None, []),
+                   ('Screens', 'Designer.dc.html', None, []),
+                   ('Releases', 'Releases.dc.html', None, [])]),
+  ('Administration', [('Access', 'Access.dc.html', None, []),
+                      ('Admin', 'Admin.dc.html', None, [])]),
+]
+MENU = USE + BUILD
 TABS = [('Home', 'Home.dc.html'), ('Inbox', 'Approvals.dc.html'), ('Plan', 'Grid.dc.html'), ('Close', 'Close.dc.html')]
 
 CSS = r'''
@@ -162,12 +179,12 @@ button.st:hover{border-color:var(--ink)}
 .nv[aria-current="page"] .ico{color:var(--red)}
 .railw:hover .rail{transition-delay:.35s}
 .railw:hover .rail .x{transition-delay:.45s}
-.tbar{position:sticky;top:0;z-index:8;display:flex;align-items:center;gap:12px;min-height:52px;padding:0 24px 0 32px;background:rgba(246,242,234,.96);border-bottom:1px solid var(--rule)}
+.tbar{position:sticky;top:0;z-index:8;display:flex;align-items:center;gap:10px;min-height:52px;padding:0 20px 0 24px;background:rgba(246,242,234,.96);border-bottom:1px solid var(--rule)}
 .pop{position:relative}
 .pop>summary{list-style:none;cursor:pointer}
 .pop>summary::-webkit-details-marker{display:none}
 .popb{position:absolute;top:calc(100% + 6px);left:0;z-index:30;min-width:340px;background:var(--sheet);border:1px solid var(--ink);box-shadow:6px 6px 0 rgba(22,19,15,.08);padding:14px}
-.sbox{display:flex;align-items:center;gap:10px;min-height:36px;min-width:320px;padding:0 12px;border:1px solid var(--rule2);background:var(--sheet);color:var(--mute);font-size:13.5px}
+.sbox{display:flex;align-items:center;gap:10px;min-height:36px;min-width:250px;padding:0 12px;border:1px solid var(--rule2);background:var(--sheet);color:var(--mute);font-size:13.5px}
 .sbox kbd,.kbd{font-family:"Geist Mono",monospace;font-size:11px;border:1px solid var(--rule2);padding:1px 5px;color:var(--ink2);margin-left:auto}
 .srin{width:100%;box-sizing:border-box;min-height:40px;border:1px solid var(--ink);background:#FFFFFF;padding:0 12px;font:inherit;font-size:15px}
 .sres{margin:10px 0 0;padding:0;list-style:none;font-size:14px}
@@ -190,6 +207,18 @@ button.st:hover{border-color:var(--ink)}
 .live{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
 .pg:has(.past:checked) .povs .asx{background:var(--ink);color:var(--paper)}
 .pg:has(.past:checked) [data-write]{opacity:.42;pointer-events:none;cursor:not-allowed;box-shadow:none !important}
+.appsw>summary{display:flex;align-items:center;gap:4px;min-height:44px;cursor:pointer}
+.appb{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 4px 0 0}
+.tbtn{display:inline-flex;align-items:center;gap:6px;min-height:36px;min-width:36px;justify-content:center;padding:0 8px;border:1px solid transparent;color:var(--ink);font-size:13.5px;text-decoration:none;cursor:pointer;box-sizing:border-box}
+.tbtn:hover{border-color:var(--rule2);color:var(--red)}
+.tbtn.av span{width:30px;height:30px;border-radius:50%;background:var(--ink);color:var(--paper);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600}
+.bdot{position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--red)}
+.pop.rgt .popb{left:auto;right:0}
+.modesw{display:inline-flex;border:1px solid var(--rule2)}
+.modesw a{min-height:34px;padding:0 12px;display:inline-flex;align-items:center;font-size:13px;color:var(--ink);text-decoration:none;border:1px solid transparent}
+.modesw a+a{border-left-color:var(--rule2)}
+.mlist .kbd{margin-left:auto}
+@media (max-width:1320px){.hide-m{display:none !important}.sbox{min-width:200px}.sbox span:not(.kbd){display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none !important}.btn:hover{transform:none}}
 :focus-visible{outline:2px solid var(--red);outline-offset:2px}
 /* instrument register: every work surface (UX review 4.4) */
@@ -253,14 +282,14 @@ button.st:hover{border-color:var(--ink)}
 }
 '''
 
-def rail(active, sub):
+def rail(active, sub, mode='use'):
     """The menu as a left panel: 64 px of icons, opens after a short hover or on focus, and a pin keeps it open so the page narrows."""
     pin_svg = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>'
     out = ['<div class="railw"><nav class="rail" aria-label="Main">',
            '<div class="rtop"><a href="Home.dc.html" aria-label="Universal Ledger, home">' + LOGO.format(s=26) +
            '<span class="x" style="font-weight:600;font-size:16px;letter-spacing:-.02em">Universal Ledger</span></a>'
            f'<label class="pinb x" for="pin-menu" title="Pin the menu open">{pin_svg}</label></div>']
-    for gi, (g, items) in enumerate(MENU):
+    for gi, (g, items) in enumerate(BUILD if mode == 'build' else USE):
         out.append(f'<p class="grp"{" style=\"margin-top:14px\"" if gi else ""}><span class="x">{g}</span></p>')
         for label, href, cnt, subs in items:
             cur = label == active
@@ -270,9 +299,8 @@ def rail(active, sub):
             if cur and subs:
                 for sl, sh in subs:
                     out.append(f'<a class="sb x" href="{sh}"{" aria-current=\"page\"" if sl == sub else ""}>{sl}</a>')
-    out.append('<div style="margin-top:auto;padding:16px 0 0 17px"><div style="display:flex;align-items:center;gap:10px;padding-top:14px;border-top:1px solid var(--rule)">'
-               '<span aria-hidden="true" style="width:30px;height:30px;flex:none;border-radius:50%;background:var(--ink);color:var(--paper);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600">PT</span>'
-               '<span class="x" style="display:flex;flex-direction:column;line-height:1.25"><span style="font-size:13.5px;font-weight:500">Pentatope</span><span style="font-size:11.5px;color:var(--mute)">FP&amp;A lead · Internal clearance</span></span></div></div>')
+    other = ('Use', 'Home.dc.html', 'Back to the numbers') if mode == 'build' else ('Build', 'Apps.dc.html', 'Models, rules, screens, access')
+    out.append(f'<div style="margin-top:auto;padding:16px 0 0"><a class="nv" href="{other[1]}" aria-label="Switch to {other[0]} mode">{icon("Screens" if mode != "build" else "Home")}<span class="x">Switch to {other[0].lower()} mode</span><span></span><span class="d x">{other[2]}</span></a></div>')
     out.append('</nav></div>')
     return '\n'.join(out)
 
@@ -291,7 +319,7 @@ SEARCH_RESULTS = (
 
 def search_box(mobile=False):
     head = ('<summary aria-label="Search" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--ink)">' + icon('Search', 20, 1.7) + '</summary>') if mobile else \
-           ('<summary class="sbox">' + icon('Search', 16) + '<span>Search accounts, grids, people, actions</span><span class="kbd">Ctrl K</span></summary>')
+           ('<summary class="sbox">' + icon('Search', 16) + '<span>Search or run an action</span><span class="kbd">Ctrl K</span></summary>')
     return (f'<details class="pop{" mpop" if mobile else ""}">{head}<div class="popb" style="min-width:{"min(360px,92vw)" if mobile else "420px"}">'
             '<label class="lab" for="q" style="display:block;margin-bottom:6px">Search everything</label>'
             '<input id="q" class="srin" type="search" placeholder="Type a name, code or action" value="travel">'
@@ -303,7 +331,7 @@ def pov(p, mobile=False):
     fields = c.get('pov', [['Scenario', [c['what'][2], 'Budget FY27', 'Actual']], ['Period', [c['what'][3], 'FY2027', 'Q1 2027']],
                            ['Entity', [c.get('entity', 'Meridian Group'), 'US Parent Inc', 'Europe', 'Japan KK']], ['Currency', ['USD, units', 'USD, thousands', 'Local']]])
     summ = ''.join(f'<span><span class="k">{k}</span>{v[0]}</span>' for k, v in fields[:3]) if not mobile else ''
-    asx = '<span class="asx">' + icon('Clock', 14) + '<span class="iflive">Live · tx 48,217</span><span class="ifpast">2 Apr 09:14 · read-only</span></span>'
+    asx = '<span class="asx">' + icon('Clock', 14) + '<span class="iflive">Live · tx 48,217 · 4 new</span><span class="ifpast">2 Apr 09:14 · read-only</span></span>'
     head = (f'<summary class="povs" aria-label="Context and as-of">{summ}{asx}{CARET}</summary>' if not mobile else
             f'<summary aria-label="Context and as-of" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--ink)">{icon("Clock", 20, 1.7)}</summary>')
     sel = ''.join(f'<label for="pv-{k.lower()}{"-m" if mobile else ""}">{k}</label><select id="pv-{k.lower()}{"-m" if mobile else ""}">' + ''.join(f'<option>{o}</option>' for o in v) + '</select>' for k, v in fields)
@@ -314,9 +342,52 @@ def pov(p, mobile=False):
             '<span style="font-size:12px;color:var(--mute)">Publications and sealed points are listed here too. Choices are kept in the link, so a shared link opens the same view.</span></div></div>')
     return f'<details class="pop{" mpop" if mobile else ""}">{head}{body}</details>'
 
+CARET = '<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" style="margin:0 10px 0 2px;color:var(--mute)"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>'
+
+NEW_USE = [('Journal', 'Journals.dc.html', 'J'), ('What-if workspace', 'Apps.dc.html', 'W'), ('Allocation', 'Allocations.dc.html', 'A'), ('Upload a file', 'DataIn.dc.html', 'U'), ('Comment on this screen', '#', 'C')]
+NEW_BUILD = [('Grid or form', 'Designer.dc.html', 'G'), ('Board', 'Boards.dc.html', 'B'), ('Rule, check or access rule', 'Studio.dc.html', 'R'), ('Account or model', 'Models.dc.html', 'M'), ('Change set', 'MasterData.dc.html', 'S'), ('Release', 'Releases.dc.html', 'L')]
+
+def modesw(mode):
+    on = 'style="background:var(--ink);color:var(--paper);border-color:var(--ink)"'
+    return (f'<div class="modesw" role="group" aria-label="Mode"><a href="Home.dc.html" {on if mode != "build" else ""} aria-current="{"true" if mode != "build" else "false"}">Use</a>'
+            f'<a href="Apps.dc.html" {on if mode == "build" else ""} aria-current="{"true" if mode == "build" else "false"}">Build</a></div>')
+
+def newmenu(mode):
+    items = NEW_BUILD if mode == 'build' else NEW_USE
+    rows = ''.join(f'<a href="{h}">{icon("Plus", 16)}{l}<span class="kbd">N {k}</span></a>' for l, h, k in items)
+    return ('<details class="pop rgt"><summary class="tbtn" aria-label="Create">' + icon('Plus', 16, 1.8) + '<span class="hide-m">New</span></summary>'
+            f'<div class="popb mlist" style="min-width:280px"><span class="lab" style="display:block;padding:4px 8px">Create · {"build" if mode == "build" else "use"} mode</span>{rows}'
+            '<span style="display:block;font-size:12px;color:var(--mute);padding:6px 8px 2px">Only what you may create here is listed. The server decides, not the screen.</span></div></details>')
+
+BELL = ('<details class="pop rgt"><summary class="tbtn" aria-label="Notifications, 3 unread" style="position:relative">' + icon('Bell', 18) + '<span class="bdot" aria-hidden="true"></span></summary>'
+        '<div class="popb" style="min-width:360px"><div style="display:flex;justify-content:space-between;align-items:center"><span class="lab">Notifications</span><a class="new" href="#">Mark all read</a></div>'
+        '<ul class="sres"><li class="gh">Today</li>'
+        '<li><a href="Approvals.dc.html"><span><b>Ana Ruiz</b> sent Opex, Platform Engineering for review</span><span class="k">10:42</span></a></li>'
+        '<li><a href="DataIn.dc.html"><span>Load LB-0335 finished, 2 lines held for mapping</span><span class="k">09:58</span></a></li>'
+        '<li><a href="Studio.dc.html"><span>Rule opex_benefits v4 waits for you to activate</span><span class="k">09:10</span></a></li>'
+        '<li class="gh">Earlier</li><li><a href="Close.dc.html"><span>FX rates for March were approved</span><span class="k">Mon</span></a></li></ul>'
+        '<a class="new" href="#">Notification settings</a></div></details>')
+
+def avatar():
+    rows = [('Profile and clearance', 'Access.dc.html'), ('Preferences: numbers, dates, density', '#'), ('Delegate my approvals', 'Access.dc.html'), ('Keyboard shortcuts  ?', '#'), ('Help and what is new', '#'), ('Sign out', '#')]
+    return ('<details class="pop rgt"><summary class="tbtn av" aria-label="Pentatope, account menu"><span>PT</span></summary>'
+            '<div class="popb mlist" style="min-width:300px"><div style="padding:6px 8px 10px;border-bottom:1px solid var(--rule);margin-bottom:6px"><b>Pentatope</b><br><span style="font-size:12.5px;color:var(--mute)">FP&amp;A lead · Internal clearance · Model builder</span></div>'
+            + ''.join(f'<a href="{h}">{l}</a>' for l, h in rows) + '</div></details>')
+
+APPSW = ('<details class="pop appsw"><summary class="appb" aria-label="Application and environment">'
+         '<span style="font-weight:600;font-size:14px;letter-spacing:-.01em">Meridian EPM</span><span class="tag ok" style="font-size:11px">Prod</span>' + CARET + '</summary>'
+         '<div class="popb mlist" style="min-width:320px"><span class="lab" style="display:block;padding:4px 8px">Application</span>'
+         '<a href="Home.dc.html">Meridian EPM<span class="tag ok" style="margin-left:auto">Production</span></a>'
+         '<a href="Home.dc.html">Meridian EPM<span class="tag" style="margin-left:auto">Test</span></a>'
+         '<a href="Home.dc.html">Meridian EPM<span class="tag" style="margin-left:auto">Development</span></a>'
+         '<a href="Home.dc.html">Training copy<span class="tag" style="margin-left:auto">Test</span></a>'
+         '<span style="display:block;font-size:12px;color:var(--mute);padding:6px 8px 2px">Switching environment keeps this screen and its context. Test and Development show a coloured band on every screen, so nobody types a real plan into a copy.</span></div></details>')
+
 def tbar(p):
-    news = '' if p['ctx'].get('nonews') else '<a class="new" href="#">4 new commits · refresh</a>'
-    return f'<div class="tbar">{search_box()}{pov(p) if not p["ctx"].get("nopov") else ""}<span style="margin-left:auto"></span>{news}</div>'
+    mode = p.get('mode', 'use')
+    ask = '<a class="tbtn" href="AI.dc.html" aria-label="Ask AI about this screen" title="Ask AI about this screen">' + icon('Ask', 17) + '</a>'
+    return (f'<div class="tbar">{APPSW}{search_box()}{pov(p) if not p["ctx"].get("nopov") else ""}<span style="margin-left:auto"></span>'
+            f'{modesw(mode)}{newmenu(mode)}{ask}{BELL}{avatar()}</div>')
 
 def mtop(p):
     title, back = p['mtitle'], p.get('back')
@@ -329,7 +400,6 @@ def mtop(p):
     return ('<div class="mtop" style="position:sticky;top:0;z-index:7;min-height:56px;padding:0 4px;align-items:center;gap:2px;background:rgba(246,242,234,.97);border-bottom:1px solid var(--rule)">'
             + left + '<span style="margin-left:auto"></span>' + pov(p, True) + search_box(True) + '</div>')
 
-CARET = '<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" style="margin:0 10px 0 2px;color:var(--mute)"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>'
 
 def tabs(active):
     out = ['<nav class="tabs" aria-label="Main" style="position:fixed;left:0;right:0;bottom:0;z-index:6;background:rgba(246,242,234,.97);border-top:1px solid var(--ink);padding:6px 6px calc(6px + env(safe-area-inset-bottom))">']
@@ -337,7 +407,9 @@ def tabs(active):
         cur = l == active
         badge = '<span style="position:absolute;top:4px;margin-left:22px;font-size:10.5px;color:#FFFFFF;background:var(--red);border-radius:8px;padding:0 5px;line-height:15px">6</span>' if l == 'Inbox' else ''
         out.append(f'<a href="{h}"{" aria-current=\"page\"" if cur else ""} style="flex:1;position:relative;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-decoration:none;color:{"var(--ink)" if cur else "var(--ink2)"};font-size:12px;{"font-weight:600" if cur else ""}">{icon("Planning" if l == "Plan" else l, 20)}{badge}{l}</a>')
-    more = ''.join(f'<a href="{h}">{icon(l)}{l}</a>' for _, items in MENU for l, h, _c, _s in items if l not in ('Home', 'Inbox', 'Planning', 'Close'))
+    more = ''.join(f'<a href="{h}">{icon(l)}{l}</a>' for _, items in USE for l, h, _c, _s in items if l not in ('Home', 'Inbox', 'Planning', 'Close')) + \
+           '<span class="lab" style="display:block;padding:8px 8px 2px">Build (view on phone)</span>' + \
+           ''.join(f'<a href="{h}">{icon(l)}{l}</a>' for _, items in BUILD for l, h, _c, _s in items)
     out.append('<details class="pop" style="flex:1;display:flex"><summary style="flex:1;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;color:var(--ink2)">'
                + icon('More', 20, 2.4) + 'More</summary><div class="popb mlist">' + more + '</div></details>')
     out.append('</nav>')
@@ -355,7 +427,9 @@ for f, p in PAGES.items():
         js = js.replace('/*GRIDDEF*/', 'const GRID = ' + open(os.path.join(SRC, 'grids', p['grid'] + '.json')).read() + ';')
     body = body.replace('<!--MCTX-->', '')
     body = re.sub(r'(class="lab crumb">)\d\d ', r'\1', body)
-    css = CSS + (open(os.path.join(SRC, p['css_file'] + '.css')).read() if p.get('css_file') else '')
+    cf = p.get('css_file') or []
+    cf = [cf] if isinstance(cf, str) else cf
+    css = CSS + ''.join(open(os.path.join(SRC, c + '.css')).read() for c in cf)
     html = f'''<!doctype html>
 <html lang="en">
 <head>
@@ -374,7 +448,7 @@ for f, p in PAGES.items():
 <input class="pin" type="checkbox" id="pin-menu" aria-label="Keep the menu open">
 <input class="live" type="radio" name="asof" id="asof-live" checked aria-label="Read live data">
 <input class="past" type="radio" name="asof" id="past-view" aria-label="Read the ledger as of 2 April 2027, 09:14">
-{rail(p['menu'], p.get('sub'))}
+{rail(p['menu'], p.get('sub'), p.get('mode', 'use'))}
 <div style="flex:1 1 auto;min-width:0">
 {tbar(p)}
 {mtop(p)}

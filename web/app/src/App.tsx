@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import * as api from './api.gen';
-import { Edit, Row, format, lines, parse } from './grid';
+import { Grid } from './Grid';
+import './grid.css';
 
-const GRID = 'opex_form', SCENARIO = 'Plan';
+const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true } } });
 
 export function App() {
   const [me, setMe] = useState<api.Person | null>(null);
@@ -16,76 +18,25 @@ export function App() {
           me.people.map((p) => <button key={p} onClick={() => api.devSignIn({ person: p }).then(setMe)}>{p}</button>)}
       </main>
     );
-  return <Grid person={me.person} onSignOut={() => api.signOut().then(() => api.me().then(setMe))} />;
+  return <QueryClientProvider client={qc}><Shell person={me.person} onSignOut={() => api.signOut().then(() => { qc.clear(); api.me().then(setMe); })} /></QueryClientProvider>;
 }
 
-function Grid({ person, onSignOut }: { person: string; onSignOut: () => void }) {
-  const [rows, setRows] = useState<Row[] | null>(null);
-  const [edits, setEdits] = useState<Record<string, Edit>>({});
-  const [bad, setBad] = useState<Record<string, string>>({});
-  const [status, setStatus] = useState<string>('');
-  const [refused, setRefused] = useState<string>('');
-
-  const read = () => api.readGrid(GRID).then((p) => setRows(p.rows as unknown as Row[])).catch((e) => setRefused(e.message));
-  useEffect(() => { read(); }, []);
-  if (!rows) return <p>{refused || 'Loading…'}</p>;
-  const cols = [...new Set(rows.flatMap((r) => Object.keys(r.cell_states)))].sort();
-  const pending = Object.values(edits);
-
-  const submit = async () => {
-    const list = pending, ls = lines(rows, list, SCENARIO);
-    setStatus('Saving…'); setRefused('');
-    try {
-      const r = await api.submit(GRID, { request_id: crypto.randomUUID(), cells: ls, read_at: rows[0]?.as_of_tx });
-      setEdits({}); setBad({}); setStatus(`Saved at commit ${r.commit}`);
-      await read();
-    } catch (e) {
-      const x = e as api.GatewayError, n = x.problem?.line;
-      setStatus(''); setRefused(x.message);
-      if (n && list[n - 1]) setBad({ [`${list[n - 1].row}|${list[n - 1].col}`]: x.message });
-      await read();                                    // keep the edits, show what is there now
-    }
-  };
-
+// The grids this application has (definitions of kind grid): one screen opens any of them
+function Shell({ person, onSignOut }: { person: string; onSignOut: () => void }) {
+  const m = useQuery({ queryKey: ['model'], queryFn: () => api.model() as Promise<{ grids: { code: string; title: string; form: boolean }[] }> });
+  const grids = m.data?.grids ?? [];
+  const [grid, setGrid] = useState<string | null>(null);
+  const open = grid ?? (new URLSearchParams(location.search).get('grid') || grids.find((g) => g.form)?.code || grids[0]?.code || null);
   return (
     <main>
-      <header>
-        <span>Opex plan · {person}</span> <button onClick={onSignOut}>Sign out</button>
+      <header className="top">
+        <span>SolidiFi · {person}</span>
+        <label>Grid <select aria-label="Grid" value={open ?? ''} onChange={(e) => setGrid(e.target.value)}>
+          {grids.map((g) => <option key={g.code} value={g.code}>{g.title}{g.form ? ' (form)' : ''}</option>)}</select></label>
+        <button onClick={onSignOut}>Sign out</button>
       </header>
-      <table role="grid" aria-label="Opex plan">
-        <thead><tr><th>Cost centre</th><th>Account</th>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              <td>{r.row_key.CostCentre}</td><td>{r.row_key.Account}</td>
-              {cols.map((c) => {
-                const st = r.cell_states[c], key = `${i}|${c}`, e = edits[key];
-                const shown = e ? format(e.typed, r.row_key.Unit) : format(r.cells[c], r.row_key.Unit);
-                if (!st?.editable)
-                  return <td key={c} title={st?.why || st?.via || ''} data-cell={key} aria-readonly="true">{shown}</td>;
-                return (
-                  <td key={c} data-cell={key} aria-invalid={bad[key] ? 'true' : undefined} title={bad[key] || ''}>
-                    <input aria-label={`${r.row_key.CostCentre} ${r.row_key.Account} ${c}`} defaultValue={shown}
-                      key={`${key}:${r.cells[c] ?? ''}:${e ? 'e' : ''}`}
-                      onBlur={(ev) => {
-                        const v = parse(ev.currentTarget.value, r.row_key.Unit);
-                        if (v === null || v === (r.cells[c] ?? null)) {
-                          const { [key]: _, ...rest } = edits; setEdits(rest); return;
-                        }
-                        setEdits({ ...edits, [key]: { row: i, col: c, typed: v } });
-                      }} />
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <footer>
-        <button disabled={!pending.length} onClick={submit}>Submit {pending.length} change{pending.length === 1 ? '' : 's'}</button>
-        <span role="status">{status}</span>
-        {refused && <p role="alert">{refused}</p>}
-      </footer>
+      {m.error && <p role="alert">{(m.error as Error).message}</p>}
+      {open && <Grid key={open} grid={open} />}
     </main>
   );
 }

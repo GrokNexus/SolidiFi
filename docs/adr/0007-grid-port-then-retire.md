@@ -31,7 +31,15 @@ the `why()` messages, which follow section 19.3 and 19.4.
 3. In the same milestone, the canvas grid is deleted, or the canvas pages render the production component. At no
    point does the repo hold two grids that both claim to be the grid.
 4. The framework and test tools (for example React with TypeScript and Vite, and Playwright) are new dependencies:
-   each passes the scout gate and needs the owner's yes before it is added. This ADR does not choose them.
+   each passes the scout gate and needs the owner's yes before it is added. ADR 0008 chose them; on 2026-12-26 the
+   owner approved TanStack Virtual, TanStack Table and TanStack Query for the grid ("1 and 2"). The grid uses Virtual
+   (rows and columns) and Query (server data); Table is not used, because the server builds the headers, totals and
+   order, so a client-side table model would only duplicate them.
+5. The grid component is SolidiFi's own, on the DOM (decisions 147 to 149, section 19.3 item 3.7). Rejected after the
+   2026-12-26 research: AG Grid (pivot, grouping, tree, clipboard, range selection and server-side rows are paid
+   Enterprise features, and its pivot computes in the browser), Handsontable (a commercial licence for any commercial
+   use), RevoGrid (tree, server groups and undo in paid Pro, pivot in a higher tier), Glide Data Grid (canvas, weak
+   accessibility by its own account, no tree) and Perspective (pivots in the browser).
 
 ## Consequences
 

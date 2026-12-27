@@ -1,0 +1,67 @@
+<header class="hd">
+<div style="min-width:0">
+<p class="lab crumb">Build · Models · Meridian EPM</p>
+<h1 class="h1">Opex model</h1>
+<p class="lede">A model is its accounts: what each one is (typed in, calculated by a rule, or received from another model), which dimensions it uses, and how it adds up. There is no separate module object.</p>
+</div>
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+<label class="lab" for="mdl" style="margin:0">Model</label>
+<select id="mdl" class="selx"><option>Opex</option><option>Workforce</option><option>Revenue</option><option>Capital spending</option><option>Cash flow</option><option>Close</option></select>
+<button class="btn2" data-write>New account</button>
+<button class="btn" data-write>Save draft</button>
+</div>
+</header>
+
+<div class="wrap" style="padding:18px 32px 0">
+<div role="tablist" aria-label="Model sections" style="display:flex;flex-wrap:wrap">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="6"><button class="chip" role="tab" aria-selected="{{t.on}}" aria-pressed="{{t.on}}" onClick="{{t.pick}}">{{t.label}} <span class="c">{{t.n}}</span></button></sc-for>
+</div>
+</div>
+
+<div class="wrap cols" style="grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);padding:18px 32px 0">
+<section aria-label="Accounts of the Opex model" style="min-width:0">
+<sc-if value="{{view.accounts}}" hint-placeholder-val="{{true}}">
+<div class="tscroll"><table class="t">
+<thead><tr><th scope="col">Account</th><th scope="col">Role</th><th scope="col">Class and rollup</th><th scope="col">Dimensions</th><th scope="col">Type</th><th scope="col" class="num">Used by</th></tr></thead>
+<tbody>
+<sc-for list="{{accts}}" as="a" hint-placeholder-count="8">
+<tr class="{{a.sel}}"><th scope="row"><button class="rowbtn" onClick="{{a.pick}}"><span class="mono" style="font-size:13px">{{a.code}}</span><br><span style="font-size:12.5px;color:var(--mute);font-weight:400">{{a.name}}</span></button></th>
+<td><span class="{{a.roleCls}}">{{a.role}}</span></td><td style="font-size:13px">{{a.cls}}</td><td style="font-size:12.5px;color:var(--ink2)">{{a.dims}}</td><td style="font-size:13px">{{a.type}}</td><td class="num">{{a.used}}</td></tr>
+</sc-for>
+</tbody></table></div>
+</sc-if>
+<sc-if value="{{view.contracts}}" hint-placeholder-val="{{false}}">
+<table class="t"><thead><tr><th scope="col">Contract</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Grain and timing</th><th scope="col">Status</th></tr></thead>
+<tbody>
+<tr><th scope="row" class="mono" style="font-size:13px">wf_to_opex</th><td>Workforce · Salaries, Benefits</td><td>Opex · same accounts</td><td>Position to cost centre, same month</td><td><span class="tag ok">Active v3</span></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">capex_to_opex</th><td>Capital spending · Additions</td><td>Opex · Depreciation</td><td>Asset to cost centre, 36 months straight line</td><td><span class="tag ok">Active v2</span></td></tr>
+<tr><th scope="row" class="mono" style="font-size:13px">opex_to_cash</th><td>Opex · all expenses</td><td>Cash flow · Payments</td><td>Payroll same month, suppliers one month later</td><td><span class="tag wip">Draft v4</span></td></tr>
+</tbody></table>
+<p style="font-size:13.5px;color:var(--ink2)">Every amount a contract moves is placed, after the window, replaced by actuals, or unplaced. Unplaced amounts are breaks and block approval.</p>
+</sc-if>
+<sc-if value="{{view.other}}" hint-placeholder-val="{{false}}">
+<div class="card" style="padding:16px 18px"><p style="margin:0;font-size:14px">{{otherNote}}</p></div>
+</sc-if>
+</section>
+
+<section aria-label="Selected account" class="sheet" style="min-width:0;padding:18px 20px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span class="mono" style="font-size:13px">{{sel.code}}</span><span class="{{sel.roleCls}}">{{sel.role}}</span></div>
+<h2 style="margin:0;font-size:20px;letter-spacing:-.02em">{{sel.name}}</h2>
+<div class="pv" style="grid-template-columns:120px 1fr">
+<label for="m-role">Role</label><select id="m-role"><option>{{sel.role}}</option><option>Input</option><option>Calculated by a rule</option><option>Received by a contract</option></select>
+<label for="m-cls">Class</label><select id="m-cls"><option>{{sel.cls}}</option></select>
+<label for="m-dims">Dimensions</label><span id="m-dims" style="font-size:13px">{{sel.dims}}</span>
+<label for="m-type">Type and unit</label><select id="m-type"><option>{{sel.type}}</option><option>Quantity, people</option><option>Ratio</option><option>Price</option></select>
+<label for="m-dir">Higher is</label><select id="m-dir"><option>{{sel.dir}}</option><option>Favourable</option><option>Unfavourable</option><option>No direction</option></select>
+</div>
+<p class="lab" style="margin:0">Where it comes from</p>
+<pre class="code" style="white-space:pre-wrap">{{sel.src}}</pre>
+<p class="lab" style="margin:0">Used by</p>
+<dl class="kv"><sc-for list="{{sel.used}}" as="u" hint-placeholder-count="3"><dt>{{u.k}}</dt><dd>{{u.v}}</dd></sc-for></dl>
+<div style="display:flex;gap:10px;flex-wrap:wrap;border-top:1px solid var(--ink);padding-top:14px">
+<a class="btn2" href="Studio.dc.html">Open rule</a><a class="txt" href="MasterData.dc.html">Dimensions</a><a class="txt" href="#">Dependency map</a>
+</div>
+<p style="margin:0;font-size:12.5px;color:var(--mute)">Changes save as a draft of the model definition. Someone other than you activates it, with the impact listed first.</p>
+</section>
+</div>
+<div class="foot" style="height:56px"></div>

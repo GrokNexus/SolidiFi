@@ -1,0 +1,386 @@
+"""Decisions 147 to 149: one grid for any application (Pentatope's "1 and 2", 2026-12-26 16:59: build the configurable
+grid, server first).
+
+ledger.grid_view reads any grid definition: a context (a member the whole grid reads at, a parent meaning its leaves),
+rows and columns of any of the grid's dimensions with member sets and hierarchy rows that open and close, and a pivot at
+run time. Every number still comes from ledger.pivot, the one read. ledger.grid_model and ledger.members give a screen
+what it needs to build a grid for any application; ledger.submit_grid saves the values a person typed (the database
+works the change). Checked on the Meridian-style tenant the gateway test seeds, and on the Anthropic-style company (GPU
+hours by model family and cluster) built from the default plus its pack, with no platform code for it. Every expected
+value is summed here from the claims themselves. Synthetic data only."""
+import sys, os, json, uuid, time
+sys.path.insert(0, os.environ.get('UL_ROOT', '.'))
+from tests.common import *
+from tests.t14_ledger_api import su, login
+from tests.t23_gateway import seed
+from tests.companies import COMPANIES
+from ulp.pack import Loader
+
+RESULTS = 'results'
+
+
+def logins_for(s, names, tag):
+    a0 = su(); C = {}
+    for n_ in names:
+        pid = s.one("select principal_id from ul.principal where tenant_id = ul.t() and display_name = %s", (n_,))
+        # one login per person: the gateway seed bound one already (reached through the gateway); give it a database role
+        ln = a0.execute("select login_name from ul.login_binding where tenant_id = %s and principal_id = %s", (s.tenant, pid)).fetchone()
+        ln = ln[0] if ln else f'gv_{tag}_{n_.lower()}_{str(s.tenant)[:6]}'
+        a0.execute(f'drop role if exists {ln}'); a0.execute(f'create role {ln} login in role ledger_login')
+        a0.execute("insert into ul.login_binding (login_name, tenant_id, principal_id, may_approve) values (%s, %s, %s, %s) on conflict do nothing",
+                   (ln, s.tenant, pid, n_ == 'Approver'))
+        C[n_] = login(ln)
+    return C
+
+
+def view(c, grid, v=None):
+    r = c.execute('select ledger.grid_view(%s, %s)', (grid, json.dumps(v or {}))).fetchone()[0]
+    c.commit()
+    return r
+
+
+def refused(c, sql, args, needle):
+    try:
+        c.execute(sql, args); c.rollback()
+        return dict(ok=False, got='accepted')
+    except Exception as x:
+        c.rollback()
+        return dict(ok=needle in str(x), got=str(x).splitlines()[0][:200])
+
+
+def table(p):
+    """{(row key without Unit as tuple, column key as tuple): value text}"""
+    out = {}
+    for row, vals in zip(p['rows'], p['values']):
+        rk = tuple(row['key'].get(d) for d in p['axes']['rows'])
+        for col, v in zip(p['columns'], vals):
+            out[(rk, tuple(col['key'].get(d) for d in p['axes']['columns']))] = v
+    return out
+
+
+def claims_sum(s, scenario, entities, accounts, periods, dims=None, cut=None, max_sens=None):
+    """The sum of the live claims at those members, worked out here from ul.claim (retractions taken out)."""
+    q = """select sum(c.amount) from ul.claim c join ul.period p on p.tenant_id = c.tenant_id and p.period_id = c.period_id
+           join ul.scenario sc on sc.tenant_id = c.tenant_id and sc.scenario_id = c.scenario_id
+           join ul.member me on me.tenant_id = c.tenant_id and me.member_id = c.entity_id
+           join ul.member ma on ma.tenant_id = c.tenant_id and ma.member_id = c.account_id
+           where c.tenant_id = ul.t() and c.workspace_id is null and sc.code = %s and me.code = any (%s) and ma.code = any (%s) and p.label = any (%s)
+             and (%s::bigint is null or c.tx <= %s)
+             and (%s::text is null or ul.sensitivity_rank(c.sensitivity) <= ul.sensitivity_rank(%s))
+             and not exists (select 1 from ul.claim_retraction r where r.tenant_id = c.tenant_id and r.claim_id = c.claim_id
+                             and (%s::bigint is null or r.tx <= %s))"""
+    args = [scenario, list(entities), list(accounts), list(periods), cut, cut, max_sens, max_sens, cut, cut]
+    for dim, members in (dims or {}).items():
+        slot = s.one("select slot from ul.dim where tenant_id = ul.t() and code = %s", (dim,))
+        q += f" and (select code from ul.member where tenant_id = ul.t() and member_id = c.d{slot}) = any (%s)"
+        args.append(list(members))
+    v = s.one(q, args)
+    return None if v is None else str(int(v))
+
+
+def kids(s, lt, parent):
+    return [r[0] for r in s.q("""select f.code from ul.link l join ul.link_type t on t.tenant_id = l.tenant_id and t.link_type_id = l.link_type_id
+                                  join ul.member f on f.tenant_id = l.tenant_id and f.member_id = l.from_member_id
+                                  join ul.member p on p.tenant_id = l.tenant_id and p.member_id = l.to_member_id
+                                  where l.tenant_id = ul.t() and t.code = %s and p.code = %s and l.tx_to is null order by l.sort, f.code""", (lt, parent))]
+
+
+def leaves(s, lt, node):
+    k = kids(s, lt, node)
+    return [node] if not k else [x for c in k for x in leaves(s, lt, c)]
+
+
+def meridian(R):
+    s, st, ccs = seed('gridview')
+    C = logins_for(s, ('Planner', 'Approver'), 'm')
+    pl, ap = C['Planner'], C['Approver']
+    months = ['FY2026 P01', 'FY2026 P02', 'FY2026 P03']
+    cc_leaves = leaves(s, 'cc_rollup', 'CCG_OpsUS')
+    opex = leaves(s, 'account_rollup', 'Operating_Expense')
+
+    # ---------------------------------------------------------------- 147: hierarchy rows, folded and opened
+    T = R['tree'] = {}
+    p0 = view(ap, 'opex_tree')
+    t0 = table(p0)
+    T['collapsed_shows_the_group_only'] = dict(rows=len(p0['rows']), ok=all(r['key']['CostCentre'] == 'CCG_OpsUS' for r in p0['rows'])
+                                               and p0['rows'][0]['nodes']['CostCentre'] == dict(depth=0, leaf=False, children=True, expanded=False))
+    accs = sorted({r['key']['Account'] for r in p0['rows']} - {'Operating_Expense'})
+    bad = []
+    for a in accs:
+        for m in months:
+            want = claims_sum(s, 'Plan', ['OpsUS'], [a], [m], {'CostCentre': cc_leaves})
+            if t0.get((('CCG_OpsUS', a), (m,))) != want:
+                bad.append((a, m, t0.get((('CCG_OpsUS', a), (m,))), want))
+    T['group_row_is_the_sum_of_its_cost_centres'] = dict(accounts=accs, bad=bad[:5], ok=bool(accs) and not bad)
+    bad = []
+    for m in months:
+        want = claims_sum(s, 'Plan', ['OpsUS'], [a for a in opex if a in accs or True], [m], {'CostCentre': cc_leaves})
+        if t0.get((('CCG_OpsUS', 'Operating_Expense'), (m,))) != want:
+            bad.append((m, t0.get((('CCG_OpsUS', 'Operating_Expense'), (m,))), want))
+    T['parent_account_is_the_sum_of_its_leaf_accounts'] = dict(bad=bad, ok=not bad)
+    p1 = view(ap, 'opex_tree', {'expanded': {'CostCentre': ['CCG_OpsUS']}})
+    t1 = table(p1)
+    order = []
+    for r in p1['rows']:
+        if r['key']['CostCentre'] not in order:
+            order.append(r['key']['CostCentre'])
+    T['opened_group_lists_its_children_in_order'] = dict(order=order, ok=order == ['CCG_OpsUS'] + kids(s, 'cc_rollup', 'CCG_OpsUS'))
+    bad = []
+    for cc in cc_leaves:
+        for a in accs:
+            for m in months:
+                want = claims_sum(s, 'Plan', ['OpsUS'], [a], [m], {'CostCentre': [cc]})
+                if t1.get(((cc, a), (m,))) != want:
+                    bad.append((cc, a, m, t1.get(((cc, a), (m,))), want))
+    T['each_cost_centre_equals_its_claims'] = dict(bad=bad[:5], ok=not bad)
+    T['the_group_is_the_same_open_or_closed'] = all(t1.get((('CCG_OpsUS', a), (m,))) == t0.get((('CCG_OpsUS', a), (m,))) for a in accs for m in months)
+    T['amounts_are_text_and_units_carry_scale'] = dict(units=p1['units'], ok=all(v is None or isinstance(v, str) for row in p1['values'] for v in row)
+                                                       and p1['units'].get('USD', {}).get('scale') == 2)
+    T['pinned_to_one_commit'] = p1['as_of_tx'] == s.one("select max(tx) from ul.commit_log where tenant_id = ul.t()")
+
+    # ---------------------------------------------------------------- 147: pivot at run time and the context
+    V = R['pivot_and_context'] = {}
+    p2 = view(ap, 'opex_tree', {'rows': ['Account'], 'columns': ['CostCentre'], 'expanded': {'CostCentre': ['CCG_OpsUS']},
+                                'from': 'FY2026 P02', 'to': 'FY2026 P02'})
+    t2 = table(p2)
+    bad = [(cc, a) for cc in ['CCG_OpsUS'] + cc_leaves for a in accs
+           if t2.get(((a,), (cc,))) != claims_sum(s, 'Plan', ['OpsUS'], [a], ['FY2026 P02'], {'CostCentre': leaves(s, 'cc_rollup', cc)})]
+    V['cost_centres_on_columns'] = dict(columns=[c['key'] for c in p2['columns']], bad=bad[:5], ok=not bad and len(p2['columns']) == 1 + len(cc_leaves))
+    V['pivot_by_a_dimension_the_grid_does_not_have_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('opex_tree', json.dumps({'rows': ['Product']})),
+                                                                       'may be pivoted only by its own dimensions')
+    V['a_dimension_on_rows_and_columns_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)',
+                                                           ('opex_tree', json.dumps({'rows': ['Account'], 'columns': ['Account']})), 'either a row or a column')
+    p3 = view(ap, 'opex_tree', {'context': {'Entity': 'S_Americas'}})
+    V['a_parent_in_the_context_reads_its_leaves'] = dict(context=p3['context'], ok=table(p3) == t0 and p3['context'][0]['member'] == 'S_Americas')
+    p4 = view(ap, 'opex_tree', {'context': {'Entity': 'OpsUK'}})
+    # OpsUK holds none of these cost centres, and the links do not allow them with it, so no row is offered (decision 155)
+    V['another_entity_reads_its_own_cost_centres'] = dict(rows=len(p4['rows']), ok=len(p4['rows']) == 0)
+    V['a_member_not_in_the_dimension_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('opex_tree', json.dumps({'context': {'Entity': 'Nowhere'}})),
+                                                         'is not a member of Entity')
+    V['a_scenario_not_in_the_grid_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('opex_tree', json.dumps({'context': {'Scenario': 'Actual'}})),
+                                                      'is not in grid')
+    old = view(ap, 'opex_form')
+    V['a_plain_definition_reads_as_before'] = dict(rows=len(old['rows']), ok=len(old['rows']) > 0 and old['axes']['rows'] == ['Entity', 'CostCentre', 'Account'])
+
+    # ---------------------------------------------------------------- cell states
+    S = R['states'] = {}
+    st1 = {}
+    for row, sts in zip(p1['rows'], p1['states']):
+        for col, x in zip(p1['columns'], sts):
+            st1[(row['key']['CostCentre'], row['key']['Account'], col['key']['Period'])] = x
+    S['a_leaf_input_cell_is_editable'] = st1.get((cc_leaves[0], 'Rent', months[0]), {}).get('editable') is True
+    S['a_group_cell_is_a_total_not_typed_into'] = st1.get(('CCG_OpsUS', 'Rent', months[0]), {}) == {**st1.get(('CCG_OpsUS', 'Rent', months[0]), {}),
+                                                                                                    'editable': False, 'why': 'not_at_write_grain', 'via': 'rollup'}
+    S['a_parent_account_is_a_total'] = st1.get((cc_leaves[0], 'Operating_Expense', months[0]), {}).get('why') == 'not_at_write_grain'
+    S['a_not_writable_account_says_why'] = st1.get((cc_leaves[0], 'Salaries', months[0]), {}).get('editable') is False
+
+    # ---------------------------------------------------------------- hidden detail stays hidden in every total
+    H = R['hidden'] = {}
+    pp = view(pl, 'opex_tree', {'expanded': {'CostCentre': ['CCG_OpsUS']}})
+    tp = table(pp)
+    seen_accs = sorted({r['key']['Account'] for r in pp['rows']} - {'Operating_Expense'})
+    bad = [m for m in months for cc in ['CCG_OpsUS'] + cc_leaves
+           if tp.get(((cc, 'Operating_Expense'), (m,))) != claims_sum(s, 'Plan', ['OpsUS'], seen_accs, [m], {'CostCentre': leaves(s, 'cc_rollup', cc)})]
+    H['planner_totals_hold_only_what_the_planner_sees'] = dict(planner_accounts=seen_accs, approver_accounts=accs, bad=bad[:4],
+                                                               ok=not bad and 'Salaries' not in seen_accs and 'Salaries' in accs)
+    H['hidden_as_of_reported'] = dict(v=pp['hidden_as_of'], ok='hidden_as_of' in pp)
+
+    # ---------------------------------------------------------------- 148: model and members
+    M = R['model_members'] = {}
+    md = pl.execute('select ledger.grid_model()').fetchone()[0]; pl.commit()
+    M['model'] = dict(dims=len(md['dimensions']), grids=[g['code'] for g in md['grids']],
+                      ok='opex_tree' in [g['code'] for g in md['grids']] and any(d['code'] == 'CostCentre' and 'cc_rollup' in d['hierarchies'] for d in md['dimensions'])
+                      and md['units']['USD']['scale'] == 2)
+    ch = pl.execute("select code, parent, has_children from ledger.members('CostCentre', 'CCG_OpsUS')").fetchall(); pl.commit()
+    M['children_in_order'] = dict(got=[c[0] for c in ch], ok=[c[0] for c in ch] == kids(s, 'cc_rollup', 'CCG_OpsUS') and all(c[1] == 'CCG_OpsUS' for c in ch))
+    top = pl.execute("select code from ledger.members('CostCentre')").fetchall(); pl.commit()
+    M['top_of_the_hierarchy'] = dict(got=[t[0] for t in top], ok='ALL_CC' in [t[0] for t in top] and 'CCG_OpsUS' not in [t[0] for t in top])
+    se = pl.execute("select code, parent from ledger.members('Account', null, 'rent')").fetchall(); pl.commit()
+    M['search'] = dict(got=se, ok=('Rent', 'Operating_Expense') in [tuple(x) for x in se])
+
+    # ---------------------------------------------------------------- 149: saved by the values typed
+    W = R['submit_by_value'] = {}
+    ctx = {'Entity': 'OpsUS', 'Scenario': 'Plan'}
+    cell = lambda cc, a, m, v: {'row': {'CostCentre': cc, 'Account': a, 'Unit': 'USD'}, 'column': {'Period': m}, 'value': v}
+    at = p1['as_of_tx']
+    before = t1.get(((cc_leaves[0], 'Rent'), (months[0],)))
+    sub = lambda c_, cells, read_at: c_.execute('select ledger.submit_grid(%s, %s, %s, %s, %s)',
+                                                (str(uuid.uuid4()), 'opex_tree', json.dumps(cells), read_at, json.dumps(ctx))).fetchone()[0]
+    tx1 = sub(pl, [cell(cc_leaves[0], 'Rent', months[0], '1234567')], at); pl.commit()
+    after = table(view(pl, 'opex_tree', {'expanded': {'CostCentre': ['CCG_OpsUS']}}))
+    W['the_cell_reads_the_value_typed'] = dict(before=before, after=after.get(((cc_leaves[0], 'Rent'), (months[0],))), commit=tx1,
+                                               ok=after.get(((cc_leaves[0], 'Rent'), (months[0],))) == '1234567'
+                                               and claims_sum(s, 'Plan', ['OpsUS'], ['Rent'], [months[0]], {'CostCentre': [cc_leaves[0]]}) == '1234567')
+    W['the_group_moves_with_it'] = after.get((('CCG_OpsUS', 'Rent'), (months[0],))) == claims_sum(s, 'Plan', ['OpsUS'], ['Rent'], [months[0]], {'CostCentre': cc_leaves})
+    W['nothing_changed_refused'] = refused(pl, 'select ledger.submit_grid(%s, %s, %s, %s, %s)',
+                                           (str(uuid.uuid4()), 'opex_tree', json.dumps([cell(cc_leaves[0], 'Rent', months[0], '1234567')]), tx1, json.dumps(ctx)),
+                                           'nothing changed')
+    # someone else changes the second cost centre; a save read before names the cell of this request (cell 2: cell 1 is unchanged)
+    sub(ap, [cell(cc_leaves[1], 'Rent', months[0], '777')], None); ap.commit()
+    W['stale_cell_named_by_its_place_in_the_request'] = refused(pl, 'select ledger.submit_grid(%s, %s, %s, %s, %s)',
+        (str(uuid.uuid4()), 'opex_tree', json.dumps([cell(cc_leaves[0], 'Rent', months[0], '1234567'), cell(cc_leaves[1], 'Rent', months[0], '5')]), tx1, json.dumps(ctx)),
+        'conflict: cell 2')
+    W['a_total_cannot_be_typed_into'] = refused(pl, 'select ledger.submit_grid(%s, %s, %s, %s, %s)',
+                                                (str(uuid.uuid4()), 'opex_tree', json.dumps([{'row': {'Account': 'Rent'}, 'column': {'Period': months[0]}, 'value': '5'}]),
+                                                 None, json.dumps({'Scenario': 'Plan'})), 'spread a total')
+    W['not_a_whole_number_refused'] = refused(pl, 'select ledger.submit_grid(%s, %s, %s, %s, %s)',
+                                              (str(uuid.uuid4()), 'opex_tree', json.dumps([cell(cc_leaves[0], 'Rent', months[0], '12.5')]), None, json.dumps(ctx)),
+                                              'whole number in minor units')
+    W['an_account_the_form_does_not_write_refused'] = refused(pl, 'select ledger.submit_grid(%s, %s, %s, %s, %s)',
+                                                              (str(uuid.uuid4()), 'opex_tree', json.dumps([cell(cc_leaves[0], 'Travel_Expense', months[0], '5')]), None, json.dumps(ctx)),
+                                                              'not writable')
+    # an earlier commit still reads as it was (decision 95 through the view)
+    W['a_read_at_an_earlier_commit_is_unchanged'] = table(view(ap, 'opex_tree', {'expanded': {'CostCentre': ['CCG_OpsUS']}, 'cut': at})) == t1
+
+    # ---------------------------------------------------------------- 155: a form shows the rows a person could fill
+    E = R['empty_rows'] = {}
+    ex = {'expanded': {'CostCentre': ['CCG_OpsUS']}}
+    pe = view(pl, 'opex_tree', ex)
+    keys_shown = {(r['key']['CostCentre'], r['key']['Account']) for r in pe['rows']}
+    want_keys = {(cc, a) for cc in ['CCG_OpsUS'] + cc_leaves for a in ['Rent', 'Other_Opex', 'Operating_Expense']}
+    E['every_cost_centre_and_writable_account_is_a_row'] = dict(missing=sorted(want_keys - keys_shown)[:5], empty_rows=pe['empty_rows'],
+                                                                ok=want_keys <= keys_shown and pe['empty_rows'] == 'shown')
+    E['every_period_of_the_form_is_a_column'] = dict(columns=[c['key'] for c in pe['columns']], ok=[c['key'].get('Period') for c in pe['columns']] == months)
+    E['empty_rows_carry_the_unit_they_book_in'] = all(r['key'].get('Unit') == 'USD' for r in pe['rows'] if r['key']['Account'] in ('Rent', 'Other_Opex'))
+    E['a_row_nobody_can_fill_is_not_added'] = dict(planner_salary_rows=[r['key'] for r in pe['rows'] if r['key']['Account'] == 'Salaries'][:3],
+                                                   ok=not any(r['key']['Account'] == 'Salaries' and all(v is None for v in vs) for r, vs in zip(pe['rows'], pe['values'])))
+    # the seed fills every cell of the form, and OpsUK's own cost centres are not this grid's (the links refuse them)
+    pk = view(ap, 'opex_tree', dict(ex, context={'Entity': 'OpsUK'}))
+    E['cost_centres_the_links_refuse_are_not_rows'] = dict(rows=len(pk['rows']), ok=len(pk['rows']) == 0 and pk['empty_rows'] == 'shown')
+    E['an_empty_total_says_it_is_a_total'] = all(x.get('why') == 'not_at_write_grain' for r, sts in zip(pe['rows'], pe['states']) for x in sts
+                                                 if r['key']['CostCentre'] == 'CCG_OpsUS' or r['key']['Account'] == 'Operating_Expense')
+    E['a_total_row_has_the_unit_of_its_accounts'] = dict(units=sorted({str(r['key'].get('Unit')) for r in pe['rows']}),
+                                                         ok={r['key'].get('Unit') for r in pe['rows']} == {'USD'})
+    ro = view(pl, 'opex_tree', dict(ex, suppress='empty'))
+    E['suppress_empty_still_hides_them'] = dict(rows=len(ro['rows']), empty_rows=ro['empty_rows'],
+                                                ok=all(any(v is not None for v in vs) for vs in ro['values']) and ro['empty_rows'] == 'not_shown')
+
+    # ---------------------------------------------------------------- 154: a cleared cell is empty again, never 0
+    K = R['clear_to_blank'] = {}
+    rk = next(r['key'] for r in pe['rows'] if r['key']['CostCentre'] == cc_leaves[0] and r['key']['Account'] == 'Rent')
+    ck = {'Period': months[1]}
+    kc = lambda v: {'row': {d: x for d, x in rk.items() if x is not None}, 'column': ck, 'value': v}
+    cellv = lambda p_: table(p_).get(((rk['CostCentre'], rk['Account']), (ck['Period'],)))
+    pk = pe
+    ctx_uk = ctx
+    sub_uk = lambda c_, cells, read_at, rq_=None: c_.execute('select ledger.submit_grid(%s, %s, %s, %s, %s)',
+                                                             (rq_ or str(uuid.uuid4()), 'opex_tree', json.dumps(cells), read_at, json.dumps(ctx_uk))).fetchone()[0]
+    exk = ex
+    # a seeded value cleared: the cell reads missing (the seed is the form's own input), then typed into again
+    rq = str(uuid.uuid4())
+    t_clear = sub_uk(pl, [kc(None)], pk['as_of_tx'], rq); pl.commit()
+    pc = view(pl, 'opex_tree', exk)
+    stc = [x for r, sts in zip(pc['rows'], pc['states']) for c_, x in zip(pc['columns'], sts) if r['key'] == rk and c_['key'] == ck]
+    K['cleared_reads_missing_not_0'] = dict(got=cellv(pc), state=[f"{x.get('state')} editable={x.get('editable')}" for x in stc[:1]],
+                                            ok=cellv(pc) is None and bool(stc) and stc[0].get('state') == 'missing' and stc[0].get('editable') is True)
+    K['no_live_claim_is_left'] = claims_sum(s, 'Plan', ['OpsUS'], [rk['Account']], [ck['Period']], {'CostCentre': [rk['CostCentre']]}) is None
+    n_ret = s.one("select count(*) from ul.claim_retraction r where r.tenant_id = ul.t() and r.tx = %s", (t_clear,))
+    n_new = s.one("select count(*) from ul.claim where tenant_id = ul.t() and tx = %s", (t_clear,))
+    K['the_claim_is_retracted_not_offset'] = dict(retracted=n_ret, new_claims=n_new, ok=n_ret >= 1 and n_new == 0)
+    E['the_cleared_cell_shows_as_an_empty_cell_open_for_input'] = K['cleared_reads_missing_not_0']['ok']
+    again = sub_uk(pl, [kc(None)], pk['as_of_tx'], rq); pl.commit()
+    sub_uk(pl, [kc('4242')], pc['as_of_tx']); pl.commit()
+    pt = view(pl, 'opex_tree', exk)
+    K['typed_into_the_empty_cell'] = dict(got=cellv(pt), ok=cellv(pt) == '4242')
+    sub_uk(pl, [kc(None)], pt['as_of_tx']); pl.commit()
+    pc = view(pl, 'opex_tree', exk)
+    K['a_retry_returns_the_same_commit'] = dict(first=t_clear, retry=again, ok=again == t_clear)
+    K['clearing_an_empty_cell_changes_nothing'] = refused(pl, 'select ledger.submit_grid(%s, %s, %s, %s, %s)',
+                                                          (str(uuid.uuid4()), 'opex_tree', json.dumps([kc(None)]), pc['as_of_tx'], json.dumps(ctx_uk)), 'nothing changed')
+    # the cell changes after the page was read: clearing from that page is a conflict, not a silent retraction
+    sub_uk(pl, [kc('10')], pc['as_of_tx']); pl.commit()
+    pc2 = view(pl, 'opex_tree', exk)
+    sub_uk(ap, [kc('11')], None); ap.commit()
+    K['a_clear_read_before_a_change_is_a_conflict'] = refused(pl, 'select ledger.submit_grid(%s, %s, %s, %s, %s)',
+                                                              (str(uuid.uuid4()), 'opex_tree', json.dumps([kc(None)]), pc2['as_of_tx'], json.dumps(ctx_uk)), 'conflict: cell 1')
+    # one save that types one cell and clears another: both land (two commits in one transaction), the later returned
+    pm = view(pl, 'opex_tree', exk)
+    o2 = {'row': {'CostCentre': cc_leaves[2], 'Account': 'Rent', 'Unit': 'USD'}, 'column': ck, 'value': '77'}
+    tm = sub_uk(pl, [o2, kc(None)], pm['as_of_tx']); pl.commit()
+    pm2 = table(view(pl, 'opex_tree', exk))
+    K['typed_and_cleared_in_one_save'] = dict(commit=tm, typed=pm2.get(((cc_leaves[2], 'Rent'), (ck['Period'],))), cleared=cellv(view(pl, 'opex_tree', exk)),
+                                              ok=pm2.get(((cc_leaves[2], 'Rent'), (ck['Period'],))) == '77' and pm2.get(((rk['CostCentre'], 'Rent'), (ck['Period'],))) is None
+                                              and tm == s.one("select max(tx) from ul.commit_log where tenant_id = ul.t()"))
+    # a cell that also holds numbers nobody typed into this form (a load) cannot be made empty
+    slot = s.one("select slot from ul.dim where tenant_id = ul.t() and code = 'CostCentre'")
+    admin = s.one("select principal_id from ul.principal where tenant_id = ul.t() and display_name = 'Admin'")
+    occ, oac, oper = cc_leaves[1], 'Other_Opex', months[2]
+    ltx = s.begin(admin, 'load', 'a plan load at one cell')
+    s.cur.execute(f"""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id, account_id,
+                                            flow_id, origin_id, counterparty_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, unit_id, amount, kind)
+                      select c.tenant_id, c.scenario_class, c.fiscal_year, %s, c.application_id, c.model_id, c.scenario_id, c.period_id, c.entity_id, c.account_id,
+                             c.flow_id, c.origin_id, c.counterparty_id, c.d1, c.d2, c.d3, c.d4, c.d5, c.d6, c.d7, c.d8, c.d9, c.d10, c.unit_id, 100, 'fact'
+                      from ul.claim c join ul.member me on me.tenant_id = c.tenant_id and me.member_id = c.entity_id and me.code = 'OpsUS'
+                      join ul.member ma on ma.tenant_id = c.tenant_id and ma.member_id = c.account_id and ma.code = %s
+                      join ul.period p on p.tenant_id = c.tenant_id and p.period_id = c.period_id and p.label = %s
+                      join ul.scenario sc on sc.tenant_id = c.tenant_id and sc.scenario_id = c.scenario_id and sc.code = 'Plan'
+                      join ul.member mc on mc.tenant_id = c.tenant_id and mc.member_id = c.d{slot} and mc.code = %s
+                      where c.tenant_id = ul.t() and c.workspace_id is null limit 1""", (ltx, oac, oper, occ))
+    s.commit()
+    K['a_cell_with_other_numbers_cannot_be_made_empty'] = refused(pl, 'select ledger.submit_grid(%s, %s, %s, %s, %s)',
+        (str(uuid.uuid4()), 'opex_tree', json.dumps([{'row': {'CostCentre': occ, 'Account': oac}, 'column': {'Period': oper}, 'value': None}]), None, json.dumps(ctx)),
+        'cannot be made empty')
+
+    # ---------------------------------------------------------------- 156: each member says which totals it adds into
+    U = R['ancestors'] = {}
+    pu = view(pl, 'opex_tree', ex)
+    ups = {r['key']['CostCentre']: r['nodes']['CostCentre'].get('up') for r in pu['rows']}
+    U['a_cost_centre_names_its_group'] = dict(got=ups.get(cc_leaves[0]), ok=ups.get(cc_leaves[0]) == {'CCG_OpsUS': 1} and ups.get('CCG_OpsUS') is None)
+    aups = {r['key']['Account']: r['nodes']['Account'].get('up') for r in pu['rows']}
+    w = s.one("""select w.weight from ul.closure((select link_type_id from ul.link_type where tenant_id = ul.t() and code = 'account_rollup'), current_date) w
+                 join ul.member a on a.tenant_id = ul.t() and a.member_id = w.ancestor_id and a.code = 'Operating_Expense'
+                 join ul.member d on d.tenant_id = ul.t() and d.member_id = w.descendant_id and d.code = 'Rent'""")
+    U['an_account_names_its_parent_with_its_weight'] = dict(got=aups.get('Rent'), closure=str(w),
+                                                           ok=w is not None and aups.get('Rent') == {'Operating_Expense': float(w) if w % 1 else int(w)})
+
+
+def anthropic(R):
+    """The same grid code on another application: GPU hours by model family and cluster (packs/anthropic_like)."""
+    c = COMPANIES['anthropic_like']
+    s, e, g, same, L = build('gv_anthropic', c['outline'], extension=c['ext'], ext_master=c['master'](), hook=c['hook'],
+                             plants=c['plants'], base_rates=c.get('rates'))
+    P = {n: s.one("select principal_id from ul.principal where tenant_id = ul.t() and display_name = %s", (n,)) for n in ('Admin', 'Approver')}
+    s.q("update ul.principal set clearance = 'restricted' where tenant_id = ul.t() and principal_id = %s", (P['Approver'],)); s.commit()
+    La = Loader(s, actor=P['Admin']); La.app = 1
+    La.apply({'links': [{'type': 'entity_controller', 'from': 'TOTAL', 'to': 'Approver'}],
+              'definitions': [dict(kind='grid', code='gpu_hours', title='GPU hours by model and cluster', source='ledger', scenarios=['Actual'],
+                                   **{'from': 'FY2026 P01', 'to': 'FY2026 P06'},
+                                   context=[{'dim': 'Entity', 'select': 'AI_Lab_PBC'}, {'dim': 'Account', 'select': 'GPU_Hours'}, {'dim': 'Scenario', 'select': 'Actual'}],
+                                   rows=[{'dim': 'Model', 'set': 'idescendants(ALL_MODELS)', 'expand': 1}],
+                                   columns=[{'dim': 'Cluster', 'set': ['CL_IOWA', 'CL_OREGON', 'CL_EU']}])]}, 'gpu grid')
+    s.commit()
+    s.q("select ul.derive_security(1, %s)", (e.pend[e.pid['FY2026 P06']],)); s.commit()
+    ap = logins_for(s, ('Approver',), 'a')['Approver']
+    A = R['another_application'] = {}
+    months = [r[0] for r in s.q("select label from ul.period where tenant_id = ul.t() and grain = 'period' and label between 'FY2026 P01' and 'FY2026 P06' order by starts")]
+    p = view(ap, 'gpu_hours')
+    t = table(p)
+    shown = [r['key']['Model'] for r in p['rows']]
+    A['model_family_tree_one_level_open'] = dict(rows=shown, ok=shown[:1] == ['ALL_MODELS'] and 'FRONTIER' in shown and 'MODEL_L' not in shown)
+    bad = []
+    for node in shown:
+        for cl in ['CL_IOWA', 'CL_OREGON', 'CL_EU']:
+            want = claims_sum(s, 'Actual', ['AI_Lab_PBC'], ['GPU_Hours'], months, {'Model': leaves(s, 'model_family', node), 'Cluster': [cl]})
+            if t.get(((node,), (cl,))) != want:
+                bad.append((node, cl, t.get(((node,), (cl,))), want))
+    A['every_cell_equals_its_claims'] = dict(bad=bad[:5], cells=len(t), ok=not bad and any(v is not None for v in t.values()))
+    A['hours_carry_their_own_unit'] = dict(units=p['units'], ok=set(p['units']) == {'HR'})
+    p2 = view(ap, 'gpu_hours', {'expanded': {'Model': ['FRONTIER']}, 'rows': ['Cluster'], 'columns': ['Model']})
+    t2 = table(p2)
+    A['pivoted_and_opened_the_same_numbers'] = all(t2.get(((cl,), (node,))) == t.get(((node,), (cl,))) for node in shown for cl in ['CL_IOWA', 'CL_OREGON', 'CL_EU'])
+    A['no_platform_code_for_it'] = same
+
+
+def main():
+    R = {}
+    meridian(R)
+    anthropic(R)
+    return R
+
+
+if __name__ == '__main__':
+    t0 = time.time()
+    R = main()
+    R['seconds'] = round(time.time() - t0, 1)
+    print(json.dumps(R, default=str)[:4000], flush=True)
+    sys.exit(finish(R, f'{RESULTS}/t25_grid_view.json', info=('seconds',)))

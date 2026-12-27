@@ -1,0 +1,69 @@
+<header class="hd">
+<div style="min-width:0">
+<p class="lab crumb">Build · Screens · Grids and forms</p>
+<h1 class="h1">Opex plan · grid v8 <span class="tag wip" style="vertical-align:middle">Draft</span></h1>
+<p class="lede">Drag dimensions to pages, rows and columns, pick members with functions, set column segments, then preview with live data under your own access. Saving writes a draft definition; nothing changes for planners until someone else activates it.</p>
+</div>
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+<div role="tablist" aria-label="Kind of screen" style="display:flex"><button class="chip" aria-pressed="true">Grid</button><button class="chip" aria-pressed="false">Form</button><button class="chip" aria-pressed="false">Report</button><a class="chip" href="Boards.dc.html">Board</a></div>
+<button class="btn2" data-write>Impact</button>
+<button class="btn" data-write>Save draft</button>
+</div>
+</header>
+
+<div class="wrap cols" style="display:grid;grid-template-columns:220px minmax(0,1fr) 300px;gap:18px;padding:18px 32px 0" id="dz">
+<aside aria-label="Available dimensions" class="card" style="padding:14px;display:flex;flex-direction:column;gap:8px">
+<p class="lab" style="margin:0">Model: Opex</p>
+<p style="margin:0;font-size:12.5px;color:var(--mute)">Dimensions the model's accounts use. Drag one, or select it and press P, R or C.</p>
+<sc-for list="{{avail}}" as="a" hint-placeholder-count="3"><button class="pill" onClick="{{a.pick}}" aria-pressed="{{a.on}}">{{a.label}}</button></sc-for>
+<p class="lab" style="margin:10px 0 0">Saved member sets</p>
+<span class="pill ghost">eng_ccs · 12</span><span class="pill ghost">fy27_months · 12</span>
+</aside>
+
+<section aria-label="Layout" style="min-width:0;display:flex;flex-direction:column;gap:12px">
+<sc-for list="{{zones}}" as="z" hint-placeholder-count="3">
+<div class="dzone"><span class="lab" style="min-width:76px">{{z.label}}</span><div style="display:flex;flex-wrap:wrap;gap:8px;flex:1"><sc-for list="{{z.pills}}" as="p" hint-placeholder-count="2"><button class="pill on" onClick="{{p.pick}}" aria-pressed="{{p.on}}">{{p.label}}<span class="pm">{{p.members}}</span></button></sc-for><span class="dropme">Drop here</span></div></div>
+</sc-for>
+<div class="card" style="padding:12px 14px">
+<p class="lab" style="margin:0 0 8px">Column segments</p>
+<table class="t"><thead><tr><th scope="col">Segment</th><th scope="col">Members</th><th scope="col">Scenario</th><th scope="col">Cells</th></tr></thead><tbody>
+<tr><th scope="row">Actuals</th><td class="mono" style="font-size:12.5px">range(Jan_2027, Mar_2027)</td><td>Actual</td><td><span class="tag">Read only</span></td></tr>
+<tr><th scope="row">Forecast</th><td class="mono" style="font-size:12.5px">range(Apr_2027, Dec_2027)</td><td>Forecast 3+9</td><td><span class="tag ok">Writable</span></td></tr>
+<tr><th scope="row">FY27</th><td class="mono" style="font-size:12.5px">sum(over Period)</td><td>both</td><td><span class="tag">Display only</span></td></tr>
+<tr><th scope="row">vs Budget</th><td class="mono" style="font-size:12.5px">variance(Budget_FY27)</td><td>Budget FY27</td><td><span class="tag">Display only</span></td></tr>
+</tbody></table>
+<button class="txt" data-write>Add segment</button>
+</div>
+
+<div class="card" style="padding:12px 14px">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><p class="lab" style="margin:0">Preview · live data as you · US Parent Inc</p><span class="tag pend">Draft, not active</span></div>
+<div class="tscroll"><table class="t" style="margin-top:8px"><thead><tr><th scope="col">Account / Cost centre</th><th class="num" scope="col">Jan A</th><th class="num" scope="col">Feb A</th><th class="num" scope="col">Mar A</th><th class="num" scope="col">Apr F</th><th class="num" scope="col">May F</th><th class="num" scope="col">FY27</th></tr></thead>
+<tbody>
+<tr><th scope="row">▾ Total operating expenses</th><td class="num">1,204</td><td class="num">1,188</td><td class="num">1,231</td><td class="num">1,260</td><td class="num">1,245</td><td class="num">14,902</td></tr>
+<tr><th scope="row" style="padding-left:26px">▾ Travel and entertainment</th><td class="num">96</td><td class="num">88</td><td class="num">104</td><td class="num">110</td><td class="num">98</td><td class="num">1,220</td></tr>
+<tr><th scope="row" style="padding-left:44px;font-weight:400">CC-410 Platform Engineering</th><td class="num hatch">41</td><td class="num hatch">37</td><td class="num hatch">45</td><td class="num">48</td><td class="num">42</td><td class="num">530</td></tr>
+<tr><th scope="row" style="padding-left:44px;font-weight:400">CC-420 Infrastructure</th><td class="num hatch">43</td><td class="num hatch">39</td><td class="num hatch">47</td><td class="num">50</td><td class="num"></td><td class="num">570</td></tr>
+<tr><th scope="row" style="padding-left:44px;font-weight:400;color:var(--ink2)">Detail you're not cleared for · as approved</th><td class="num">12</td><td class="num">12</td><td class="num">12</td><td class="num">12</td><td class="num">56</td><td class="num">120</td></tr>
+<tr><th scope="row" style="padding-left:26px">▸ Rent and occupancy</th><td class="num">410</td><td class="num">410</td><td class="num">410</td><td class="num">425</td><td class="num">425</td><td class="num">5,010</td></tr>
+</tbody></table></div>
+<p style="margin:6px 0 0;font-size:12.5px;color:var(--mute)">Parents are added up by the server with each account's rollup. Detail you aren't cleared for is counted as at the last approved version, so two reads can't reveal one person's figure. A blank cell is missing, never zero. Thousands, no decimals.</p>
+</div>
+</section>
+
+<aside aria-label="Properties of the selected item" class="sheet" style="padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0">
+<p class="lab" style="margin:0">Selected: {{sel.label}}</p>
+<div class="pv" style="grid-template-columns:96px 1fr">
+<label for="d-mem">Members</label><select id="d-mem"><option>{{sel.members}}</option><option>children(…)</option><option>descendants(…)</option><option>leaves(…)</option><option>level(n)</option><option>attr(code = value)</option><option>set(member set)</option></select>
+<label for="d-hier">Hierarchy</label><select id="d-hier"><option>{{sel.hier}}</option><option>Alternate: by region</option></select>
+<label for="d-show">Show</label><select id="d-show"><option>Parents and leaves</option><option>Leaves only</option><option>Parents only</option></select>
+<label for="d-exp">Open to</label><select id="d-exp"><option>Level 2</option><option>Level 1</option><option>All levels</option></select>
+<label for="d-fol">Follows</label><select id="d-fol"><option>{{sel.follow}}</option><option>Fixed</option></select>
+<label for="d-sup">Suppress</label><select id="d-sup"><option>Missing rows</option><option>Nothing</option><option>Missing and zero rows</option></select>
+</div>
+<p class="lab" style="margin:6px 0 0">Grid settings</p>
+<dl class="kv"><dt>Writable accounts</dt><dd>Rent, Travel, Software</dd><dt>Checks on save</dt><dd>opex_cap_by_cc</dd><dt>Scale</dt><dd>Thousands, 0 dp</dd><dt>Formats</dt><dd>1 rule</dd><dt>Page size</dt><dd>500 rows</dd><dt>Who sees it</dt><dd>Planners, Approvers</dd></dl>
+<div class="note" style="font-size:13px"><span>You edited this draft, so someone else activates it. Submit sends it to the Planning lead's Inbox with the impact list.</span></div>
+<button class="btn" data-write>Submit for activation</button>
+</aside>
+</div>
+<div class="foot" style="height:56px"></div>

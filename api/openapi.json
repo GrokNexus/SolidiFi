@@ -14,6 +14,45 @@
     "title": "Commit",
     "type": "object"
    },
+   "GridCell": {
+    "properties": {
+     "column": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "the column's key",
+      "title": "Column",
+      "type": "object"
+     },
+     "row": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "the row's key: dimension code to member code",
+      "title": "Row",
+      "type": "object"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the new value as text of a whole number in minor units, or null to empty the cell (decision 154: its input is retracted, so it reads missing again, never 0)",
+      "title": "Value"
+     }
+    },
+    "required": [
+     "row",
+     "column",
+     "value"
+    ],
+    "title": "GridCell",
+    "type": "object"
+   },
    "GridPage": {
     "properties": {
      "columns": {
@@ -42,6 +81,326 @@
      "rows"
     ],
     "title": "GridPage",
+    "type": "object"
+   },
+   "GridPageV2": {
+    "description": "One page of a grid (ledger.grid_view): row and column headers, values as text in minor units (null is\nmissing), a state per cell, and each unit's scale. The screen computes no number of record (decision 156: it previews a\ntotal before a save, never sends it).",
+    "properties": {
+     "as_of_tx": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "As Of Tx"
+     },
+     "axes": {
+      "additionalProperties": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "title": "Axes",
+      "type": "object"
+     },
+     "columns": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Columns",
+      "type": "array"
+     },
+     "context": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Context",
+      "type": "array"
+     },
+     "empty_rows": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "decision 155: 'shown' (a form lists the rows a person could fill), 'capped' (too many combinations to list) or 'not_shown'",
+      "title": "Empty Rows"
+     },
+     "grid": {
+      "title": "Grid",
+      "type": "string"
+     },
+     "hidden_as_of": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hidden As Of"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "page": {
+      "title": "Page",
+      "type": "integer"
+     },
+     "page_size": {
+      "title": "Page Size",
+      "type": "integer"
+     },
+     "read_from": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Read From"
+     },
+     "rows": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "scenarios": {
+      "description": "the scenarios the grid may read",
+      "items": {
+       "type": "string"
+      },
+      "title": "Scenarios",
+      "type": "array"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "states": {
+      "items": {
+       "items": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "title": "States",
+      "type": "array"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "total_rows": {
+      "title": "Total Rows",
+      "type": "integer"
+     },
+     "units": {
+      "additionalProperties": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Units",
+      "type": "object"
+     },
+     "values": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Values",
+      "type": "array"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     },
+     "writable": {
+      "title": "Writable",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "grid",
+     "version",
+     "source",
+     "writable",
+     "context",
+     "axes",
+     "page",
+     "page_size",
+     "total_rows",
+     "rows",
+     "columns",
+     "values",
+     "states",
+     "units"
+    ],
+    "title": "GridPageV2",
+    "type": "object"
+   },
+   "GridView": {
+    "description": "Decision 147: what the screen asks of a grid. Every field is optional; the definition gives the rest.",
+    "properties": {
+     "columns": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the dimensions on the columns, from the grid's own dimensions",
+      "title": "Columns"
+     },
+     "context": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "dimension code to the member the grid reads at",
+      "title": "Context",
+      "type": "object"
+     },
+     "cut": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "read as at this commit (a page of an earlier read)",
+      "title": "Cut"
+     },
+     "expanded": {
+      "additionalProperties": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "description": "dimension code to the members shown open",
+      "title": "Expanded",
+      "type": "object"
+     },
+     "from": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "first period of the span",
+      "title": "From"
+     },
+     "page": {
+      "default": 1,
+      "minimum": 1.0,
+      "title": "Page",
+      "type": "integer"
+     },
+     "page_size": {
+      "anyOf": [
+       {
+        "maximum": 1000.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Page Size"
+     },
+     "rows": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the dimensions on the rows, from the grid's own dimensions",
+      "title": "Rows"
+     },
+     "suppress": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "\"empty\" hides rows with no value",
+      "title": "Suppress"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "last period of the span",
+      "title": "To"
+     }
+    },
+    "title": "GridView",
     "type": "object"
    },
    "Person": {
@@ -153,6 +512,91 @@
      "person"
     ],
     "title": "SignIn",
+    "type": "object"
+   },
+   "Spread": {
+    "properties": {
+     "cell": {
+      "additionalProperties": true,
+      "description": "the parent cell as ledger.spread_to_children takes it: scenario, period, entity, account, dims (the parent member among them) and over, the dimension spread across",
+      "title": "Cell",
+      "type": "object"
+     },
+     "profile": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "a spread profile; without one, in proportion to what the children hold",
+      "title": "Profile"
+     },
+     "request_id": {
+      "format": "uuid",
+      "title": "Request Id",
+      "type": "string"
+     },
+     "total": {
+      "description": "the new total as text of a whole number in minor units",
+      "title": "Total",
+      "type": "string"
+     }
+    },
+    "required": [
+     "request_id",
+     "cell",
+     "total"
+    ],
+    "title": "Spread",
+    "type": "object"
+   },
+   "SubmitCells": {
+    "description": "Decision 149: a save by new values; the database works the change from what the cell held at read_at.",
+    "properties": {
+     "cells": {
+      "items": {
+       "$ref": "#/components/schemas/GridCell"
+      },
+      "maxItems": 5000,
+      "minItems": 1,
+      "title": "Cells",
+      "type": "array"
+     },
+     "context": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "the page's context members",
+      "title": "Context",
+      "type": "object"
+     },
+     "read_at": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the commit the page was read at (as_of_tx); a cell changed since is refused",
+      "title": "Read At"
+     },
+     "request_id": {
+      "description": "made once per batch by the client; a retry sends the same id and gets the same commit",
+      "format": "uuid",
+      "title": "Request Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "request_id",
+     "cells"
+    ],
+    "title": "SubmitCells",
     "type": "object"
    },
    "SubmitForm": {
@@ -605,6 +1049,172 @@
     ]
    }
   },
+  "/v1/grids/{grid}/cells": {
+   "post": {
+    "description": "Decision 149: save new values; a refusal names the cell of this request.",
+    "operationId": "submit_cells_v1_grids__grid__cells_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "grid",
+      "required": true,
+      "schema": {
+       "title": "Grid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SubmitCells"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Commit"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Submit Cells",
+    "tags": [
+     "grid"
+    ]
+   }
+  },
+  "/v1/grids/{grid}/spread": {
+   "post": {
+    "description": "Type a total on a parent: the database spreads it to the children (ledger.spread_to_children).",
+    "operationId": "spread_v1_grids__grid__spread_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "grid",
+      "required": true,
+      "schema": {
+       "title": "Grid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Spread"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Commit"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Spread",
+    "tags": [
+     "grid"
+    ]
+   }
+  },
   "/v1/grids/{grid}/submit": {
    "post": {
     "operationId": "submit_v1_grids__grid__submit_post",
@@ -687,6 +1297,89 @@
     ]
    }
   },
+  "/v1/grids/{grid}/view": {
+   "post": {
+    "description": "Decision 147: one page of any grid: context, rows and columns of any of its dimensions, open members.",
+    "operationId": "grid_view_v1_grids__grid__view_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "grid",
+      "required": true,
+      "schema": {
+       "title": "Grid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GridView"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GridPageV2"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Grid View",
+    "tags": [
+     "grid"
+    ]
+   }
+  },
   "/v1/health": {
    "get": {
     "operationId": "health_v1_health_get",
@@ -728,6 +1421,191 @@
     "summary": "Me",
     "tags": [
      "identity"
+    ]
+   }
+  },
+  "/v1/members": {
+   "get": {
+    "description": "Decision 148: a picker's members: a parent's children, the top of the hierarchy, or a search.",
+    "operationId": "members_v1_members_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "dimension",
+      "required": true,
+      "schema": {
+       "title": "Dimension",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "parent",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Parent"
+      }
+     },
+     {
+      "in": "query",
+      "name": "search",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Search"
+      }
+     },
+     {
+      "in": "query",
+      "name": "hierarchy",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Hierarchy"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rows"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Members",
+    "tags": [
+     "grid"
+    ]
+   }
+  },
+  "/v1/model": {
+   "get": {
+    "description": "Decision 148: the application's dimensions, hierarchies, scenarios, periods, units and grids.",
+    "operationId": "model_v1_model_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Model V1 Model Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Model",
+    "tags": [
+     "grid"
     ]
    }
   },

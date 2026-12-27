@@ -42,7 +42,13 @@ fix={'3a':'Break checks on records: basis, price, line edit','3c':'Step acquisit
 '123':'Workforce group pay is approved-only too',
 '124':'The rule language has logic and maths','125':'The rule language reads time the way planners write it',
 '126':'The rule language looks up and totals over a dimension','127':'The rule language allocates and has the planning finance functions',
-'128':'A certified plan version can also be exported as one Parquet file'}
+'128':'A certified plan version can also be exported as one Parquet file',
+'135':'A fact has five essentials: measure, value, unit, time, basis','136':'The platform stamps every fact: who, from where, recorded at',
+'137':'Profiles declare the qualifiers and bases a measure needs','138':'Basis is one tree with fixed roots Observed and Projected',
+'139':'Booked estimates are Observed with an estimate qualifier','140':'A new version is a full copy, from any basis, with an optional rule',
+'141':'An approved version is frozen; a change is a copy','142':'Blends of bases are definitions, calculated on read',
+'143':'Versions may differ in grain; variance at the shared grain','144':'Untouched working versions are archived; approved never deleted',
+'145':'Variance is compare minus base, direction from the measure','146':'Basis stored as one integer; partitions by model, basis, period'}
 def area(n):
     k=int(re.match(r'\d+',n).group())
     if n in('14b','14c'): return 'Security & API'
@@ -71,7 +77,7 @@ def area(n):
     return 'Core ledger & master data'
 def batch(n):
     k=int(re.match(r'\d+',n).group())
-    for lo,hi,b in [(1,22,'Dec 18 foundation'),(23,32,'Dec 18 AI layer'),(33,39,'Dec 18 coverage gaps'),(40,52,'Dec 18 open items'),(53,61,'Dec 19 schema v6 review'),(62,69,'Dec 19 schema v7 review'),(70,73,'Dec 19 AI proposals'),(74,74,'Dec 19 plan combinations'),(75,84,'Dec 19 capability gaps'),(85,85,'Dec 19 faster read'),(86,91,'Dec 19 interface gaps'),(92,94,'Dec 20 UX review defects'),(95,98,'Dec 22 R4 grid review'),(99,106,'Dec 24 Phase 0 safety fixes'),(107,116,'Dec 24 Phase 1 robustness'),(117,120,'Dec 24 v0.13 review'),(121,123,'Dec 25 hidden-detail leaks'),(124,127,'Dec 25 G0 rule language'),(128,128,'Dec 25 Parquet export')]:
+    for lo,hi,b in [(1,22,'Dec 18 foundation'),(23,32,'Dec 18 AI layer'),(33,39,'Dec 18 coverage gaps'),(40,52,'Dec 18 open items'),(53,61,'Dec 19 schema v6 review'),(62,69,'Dec 19 schema v7 review'),(70,73,'Dec 19 AI proposals'),(74,74,'Dec 19 plan combinations'),(75,84,'Dec 19 capability gaps'),(85,85,'Dec 19 faster read'),(86,91,'Dec 19 interface gaps'),(92,94,'Dec 20 UX review defects'),(95,98,'Dec 22 R4 grid review'),(99,106,'Dec 24 Phase 0 safety fixes'),(107,116,'Dec 24 Phase 1 robustness'),(117,120,'Dec 24 v0.13 review'),(121,123,'Dec 25 hidden-detail leaks'),(124,127,'Dec 25 G0 rule language'),(128,128,'Dec 25 Parquet export'),(135,146,'Dec 26 data foundation')]:
         if lo<=k<=hi: return b
 dec=[]
 _d0=L.index('## 3. Decision log'); _d1=[i for i,l in enumerate(L) if l.startswith('## 4.')][0]
@@ -98,7 +104,7 @@ amap={}
 for a,ns in {'Consolidation & close':[1,2,3,6,7,10,12,14,24,25,27,29,30,31,33,34,37],
  'Core ledger & master data':[4,5,9,11,13,15,18,20,21,22,28,32,36,39,40,41,42,64],
  'Security & API':[38,44,68,70,78,79,82],'AI':[17,19,45,46,47],
- 'Planning & contracts':[8,23,26,48,49,50,51,52,53,54,55,56,57,58,80],
+ 'Planning & contracts':[8,23,26,48,49,50,51,52,53,54,55,56,57,58,80,84],
  'Data integration':[35,43,59,81],'Publication & deployment':[60,61],'UI & grids':[62,69,71,72,73,74,75,77],'Testing & quality':[16,63,65,66,67,76]}.items():
     for n in ns: amap[n]=a
 for l in L[s:e]:
@@ -108,7 +114,7 @@ for l in L[s:e]:
     closed=bool(re.match(r'(Resolved|Closed|Fixed|Five engine defects found and fixed|Found and fixed)',head)) or n in(63,65)
     state='Closed' if closed else 'Open'
     if n==10: state='Being fixed'
-    if n in(9,12,73): state='Waits on you'
+    if n in(9,12,73,85): state='Waits on you'   # 85: the qualifiers discussion
     if n==78: state='Closed'          # decisions 121 to 123 (the subtraction leak)
     head=re.sub(r'^(Resolved|Closed|Fixed) 2026-12-[12][0-9]:?\s*','',head).rstrip('.: ')
     if not head: head=re.split(r'(?<=[a-z0-9\)])[.;] ',rest)[0]

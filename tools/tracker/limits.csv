@@ -81,3 +81,6 @@ num,limit,area,state
 80,A declared loop stays at one cell,Planning & contracts,Open
 81,"The mapping proof is the builder's, not yet the database's",Data integration,Open
 82,"Calculated and consolidated figures, as approved",Security & API,Open
+83,Planned: the claim takes the foundation's shape,Core ledger & master data,Open
+84,Planned: the version lifecycle,Planning & contracts,Open
+85,Open: qualifiers and model definitions,Core ledger & master data,Waits on you
