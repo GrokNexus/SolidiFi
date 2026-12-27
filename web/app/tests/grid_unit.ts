@@ -1,13 +1,13 @@
 // The grid's own logic, checked without a browser: node --experimental-strip-types tests/grid_unit.ts
-import { format, parse, move, planPaste, cellsToSend, copyText, fillDown, scaleAt, contextOf, type Page } from '../src/grid.ts';
+import { format, parse, move, planPaste, cellsToSend, copyText, fillDown, scaleAt, contextOf, previewTotals, type Page } from '../src/grid.ts';
 
 // a small page as ledger.grid_view returns it: a group row and two cost centres, two months; cell [0][*] is a total
 const page: Page = {
   grid: 'g', version: 1, source: 'ledger', writable: true, as_of_tx: 9, context: [{ dim: 'Entity', member: 'OpsUS' }, { dim: 'Scenario', member: 'Plan' }],
   axes: { rows: ['CostCentre', 'Account'], columns: ['Period'], movable: [] }, page: 1, page_size: 200, total_rows: 3, scenarios: ['Plan'],
   rows: [{ key: { CostCentre: 'CCG', Account: 'Rent', Unit: 'USD' }, nodes: { CostCentre: { depth: 0, leaf: false, children: true, expanded: true } } },
-         { key: { CostCentre: 'CC1', Account: 'Rent', Unit: 'USD' }, nodes: {} },
-         { key: { CostCentre: 'CC2', Account: 'Rent', Unit: 'JPY' }, nodes: {} }],
+         { key: { CostCentre: 'CC1', Account: 'Rent', Unit: 'USD' }, nodes: { CostCentre: { depth: 1, leaf: true, children: false, expanded: false, up: { CCG: 1 } } } },
+         { key: { CostCentre: 'CC2', Account: 'Rent', Unit: 'JPY' }, nodes: { CostCentre: { depth: 1, leaf: true, children: false, expanded: false, up: { CCG: 1 } } } }],
   columns: [{ key: { Period: 'P01' }, nodes: {} }, { key: { Period: 'P02' }, nodes: {} }],
   values: [['300', '400'], ['100', null], ['200', '400']],
   states: [[{ state: 'value', editable: false, why: 'not_at_write_grain' }, { state: 'value', editable: false }],
@@ -16,6 +16,13 @@ const page: Page = {
   units: { USD: { scale: 2, kind: 'currency' }, JPY: { scale: 0, kind: 'currency' } },
 };
 const id = (r: number, c: number) => JSON.stringify([page.rows[r].key, page.columns[c].key]);
+// a contra account: it takes away from its parent (weight -1 in the hierarchy)
+const contra: Page = { ...page, rows: [
+  { key: { CostCentre: 'CC1', Account: 'Net', Unit: 'USD' }, nodes: { Account: { depth: 0, leaf: false, children: true, expanded: true } } },
+  { key: { CostCentre: 'CC1', Account: 'Refunds', Unit: 'USD' }, nodes: { Account: { depth: 1, leaf: true, children: false, expanded: false, up: { Net: -1 } } } },
+  { key: { CostCentre: 'CC1', Account: 'Frac', Unit: 'USD' }, nodes: { Account: { depth: 1, leaf: true, children: false, expanded: false, up: { Net: 0.5 } } } }],
+  values: [['1000', null], ['100', null], ['10', null]] };
+const cid = (r: number, c: number) => JSON.stringify([contra.rows[r].key, contra.columns[c].key]);
 const pasted = planPaste(page, { r: 0, c: 0 }, '1\t2\n3.5\t4\n5\t6\n');
 const filled = planPaste(page, { r: 1, c: 0 }, '7', { r0: 1, r1: 2, c0: 0, c1: 1 });
 const checks: Record<string, boolean> = {
@@ -44,6 +51,16 @@ const checks: Record<string, boolean> = {
     === JSON.stringify([{ row: { CostCentre: 'CC1', Account: 'Rent', Unit: 'USD' }, column: { Period: 'P01' }, value: '150' },
                         { row: { CostCentre: 'CC1', Account: 'Rent', Unit: 'USD' }, column: { Period: 'P02' }, value: null }]),
   context_members: JSON.stringify(contextOf(page)) === JSON.stringify({ Entity: 'OpsUS', Scenario: 'Plan' }),
+  // decision 156: a total shows what it will be once the edits are saved
+  preview_nothing_without_edits: JSON.stringify(previewTotals(page, {})) === '{}',
+  preview_parent_moves_with_its_child: JSON.stringify(previewTotals(page, { [id(1, 0)]: '150' })) === JSON.stringify({ '0|0': '350' }),
+  preview_an_emptied_cell_comes_out: JSON.stringify(previewTotals(page, { [id(1, 0)]: null })) === JSON.stringify({ '0|0': '200' }),
+  preview_a_missing_total_starts_from_nothing: JSON.stringify(previewTotals({ ...page, values: [[null, null], [null, null], ['200', '400']] }, { [id(1, 1)]: '5' }))
+    === JSON.stringify({ '0|1': '5' }),
+  preview_units_never_add: JSON.stringify(previewTotals(page, { [id(2, 0)]: '999' })) === '{}',
+  preview_a_contra_account_subtracts: JSON.stringify(previewTotals(contra, { [cid(1, 0)]: '300' })) === JSON.stringify({ '0|0': '800' }),
+  preview_a_weight_that_is_not_whole_is_left_to_the_save: JSON.stringify(previewTotals(contra, { [cid(2, 0)]: '30' })) === '{}',
+  preview_exact_beyond_2_53: previewTotals(page, { [id(1, 0)]: '90071992547409930' })['0|0'] === '90071992547410130',
 };
 const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
 console.log(JSON.stringify({ checks, failed }));

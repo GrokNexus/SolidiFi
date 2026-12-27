@@ -103,7 +103,8 @@ class GridView(BaseModel):
 
 class GridPageV2(BaseModel):
     """One page of a grid (ledger.grid_view): row and column headers, values as text in minor units (null is
-    missing), a state per cell, and each unit's scale. The screen computes no number."""
+    missing), a state per cell, and each unit's scale. The screen computes no number of record (decision 156: it previews a
+    total before a save, never sends it)."""
     grid: str
     version: int
     title: Optional[str] = None
@@ -124,12 +125,15 @@ class GridPageV2(BaseModel):
     values: list[list[Optional[str]]]
     states: list[list[dict[str, Any]]]
     units: dict[str, dict[str, Any]]
+    empty_rows: Optional[str] = Field(None, description="decision 155: 'shown' (a form lists the rows a person could fill), "
+                                                         "'capped' (too many combinations to list) or 'not_shown'")
 
 
 class GridCell(BaseModel):
     row: dict[str, str] = Field(description="the row's key: dimension code to member code")
     column: dict[str, str] = Field(description="the column's key")
-    value: Optional[str] = Field(description='the new value as text of a whole number in minor units, or null for empty')
+    value: Optional[str] = Field(description='the new value as text of a whole number in minor units, or null to empty the cell '
+                                             '(decision 154: its input is retracted, so it reads missing again, never 0)')
 
 
 class SubmitCells(BaseModel):

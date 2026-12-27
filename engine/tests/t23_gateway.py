@@ -141,6 +141,14 @@ def main():
     G['save_by_value'] = dict(status=r6.status_code, got=got, ok=r6.status_code == 200 and got == '4444400')
     r7 = pl.post('/v1/grids/opex_tree/cells', json=dict(request_id=str(uuid.uuid4()), read_at=at, context=ctx, cells=[cell(ccs[3], '1'), cell(ccs[2], '5')]))
     G['save_by_value_stale_names_cell'] = dict(status=r7.status_code, problem=r7.json(), ok=r7.status_code == 409 and r7.json()['line'] == 2)
+    # decision 154: a cell sent empty reads missing again, never 0
+    r9 = pl.post('/v1/grids/opex_tree/cells', json=dict(request_id=str(uuid.uuid4()), read_at=v2['as_of_tx'], context=ctx, cells=[cell(ccs[2], None)]))
+    v4 = pl.post('/v1/grids/opex_tree/view', json={'expanded': {'CostCentre': ['CCG_OpsUS']}}).json()
+    got9 = {(r['key']['CostCentre'], r['key']['Account']): vals for r, vals in zip(v4['rows'], v4['values'])}.get((ccs[2], 'Rent'), ['absent'])[0]
+    G['save_empty_reads_missing'] = dict(status=r9.status_code, got=got9, ok=r9.status_code == 200 and got9 is None)
+    # decisions 155 and 156: a form lists the rows it can take; each member names the totals it adds into
+    G['view_lists_empty_rows_and_ancestors'] = dict(empty_rows=v4.get('empty_rows'),
+        ok=v4.get('empty_rows') == 'shown' and any(r['nodes'].get('CostCentre', {}).get('up') == {'CCG_OpsUS': 1} for r in v4['rows']))
     r8 = pl.post('/v1/grids/opex_tree/spread', json=dict(request_id=str(uuid.uuid4()), total='1000000',
                                                          cell=dict(scenario='Plan', period='FY2026 P02', entity='OpsUS', account='Rent',
                                                                    dims={'CostCentre': 'CCG_OpsUS'}, over='CostCentre')))
@@ -149,7 +157,7 @@ def main():
     G['spread_from_the_group'] = dict(status=r8.status_code, got=grp.get(('CCG_OpsUS', 'Rent'), {}).get('FY2026 P02'),
                                       ok=r8.status_code == 200 and grp.get(('CCG_OpsUS', 'Rent'), {}).get('FY2026 P02') == '1000000')
     G['spread_total_must_be_whole'] = pl.post('/v1/grids/opex_tree/spread', json=dict(request_id=str(uuid.uuid4()), total='1.5', cell={})).status_code == 422
-    G['no_float_leaves'] = floats([page, page2, vm, ex, ch, md, mb, v1, v2, v3]) == 0
+    G['no_float_leaves'] = floats([page, page2, vm, ex, ch, md, mb, v1, v2, v3, v4]) == 0
     bad = TestClient(app); bad.cookies.set('solidifi_session', 'eyJsb2dpbiI6ICJ4In0=.00')
     G['forged_session_refused'] = bad.get('/v1/me').json()['person'] is None and bad.get('/v1/changes').status_code == 401
     off = TestClient(create_app(Settings(pg=pg, gateway_login=gw, key_id='k_' + gw, secret=secret, session_secret=os.urandom(32))))

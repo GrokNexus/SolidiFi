@@ -1,10 +1,13 @@
 // The grid's own logic, kept apart from React so it can be read and tested (tests/grid_unit.ts). It computes no number
 // of record (platform-v3.md section 19.0): the gateway returns every amount, total and state. This file only turns
 // typed text into minor units and back for display, moves the cursor, plans a paste, and lists what to send. A save
-// sends the value the person typed; the database works the change (decision 149).
+// sends the value the person typed; the database works the change (decision 149); an empty cell is sent as null and
+// the database empties it (decision 154). The one number worked here is a preview: what a total on the page will be
+// once the edits are saved (decision 156), shown as unsaved and never sent; after the save the page is read again.
 
 // ------------------------------------------------------------------ the page the gateway returns (ledger.grid_view)
-export type Node = { depth: number; leaf: boolean; children: boolean; expanded: boolean };
+// up: the visible ancestors of this member, each with the weight it adds into it (an account's sign; 1 elsewhere)
+export type Node = { depth: number; leaf: boolean; children: boolean; expanded: boolean; up?: Record<string, number> };
 export type Header = { key: Record<string, string | null>; nodes: Record<string, Node> };
 export type CellState = { state: 'value' | 'missing'; editable?: boolean; why?: string; via?: string; hidden?: boolean };
 export type Page = {
@@ -15,6 +18,7 @@ export type Page = {
   page: number; page_size: number; total_rows: number; scenarios: string[];
   rows: Header[]; columns: Header[]; values: (string | null)[][]; states: CellState[][];
   units: Record<string, { scale: number; kind: string }>;
+  empty_rows?: 'shown' | 'capped' | 'not_shown';                     // decision 155: a form's rows a person could fill
 };
 
 // ------------------------------------------------------------------ amounts: text of minor units, exact (BigInt)
@@ -129,6 +133,46 @@ export function fillDown(p: Page, edits: Edits, a: Pos, b: Pos): Edits {
     for (let r = r0 + 1; r <= r1; r++) if (editable(p, r, c)) set[cellId(p, r, c)] = v;
   }
   return set;
+}
+
+// ------------------------------------------------------------------ decision 156: totals before the save
+// For each total on the page that an edit adds into: the total's value plus every edit's change times its weight. An
+// edit adds into a total when, in every dimension, the total names the same member or one of the edited member's
+// ancestors, and both are in the same unit (units never add). A weight that is not whole, a variance column and a total
+// whose accounts do not simply add are left to the save. Keys "row|column"; values text in minor units.
+export function previewTotals(p: Page, edits: Edits): Record<string, string> {
+  const out: Record<string, string> = {};
+  const rowIx = new Map(p.rows.map((h, i) => [JSON.stringify(h.key), i])), colIx = new Map(p.columns.map((h, i) => [JSON.stringify(h.key), i]));
+  const moves: { r: number; c: number; delta: bigint }[] = [];
+  for (const [id, v] of Object.entries(edits)) {
+    const [rk, ck] = JSON.parse(id) as [unknown, unknown];
+    const r = rowIx.get(JSON.stringify(rk)), c = colIx.get(JSON.stringify(ck));
+    if (r === undefined || c === undefined) continue;
+    const delta = BigInt(v ?? '0') - BigInt(p.values[r]?.[c] ?? '0');   // an emptied cell takes its value out
+    if (delta !== 0n) moves.push({ r, c, delta });
+  }
+  if (!moves.length) return out;
+  const isTotal = (r: number, c: number) => Object.values({ ...p.rows[r].nodes, ...p.columns[c].nodes }).some((n) => !n.leaf) || p.states[r]?.[c]?.via === 'rollup';
+  const weight = (m: { r: number; c: number }, r: number, c: number): bigint | null => {
+    const T = { ...p.rows[r].key, ...p.columns[c].key }, L = { ...p.rows[m.r].key, ...p.columns[m.c].key };
+    const N = { ...p.rows[m.r].nodes, ...p.columns[m.c].nodes };
+    if ((T.Unit ?? null) !== (L.Unit ?? null)) return null;
+    let w = 1n;
+    for (const d of new Set([...Object.keys(T), ...Object.keys(L)])) {
+      if (d === 'Unit' || T[d] === L[d]) continue;
+      const up = N[d]?.up, t = T[d];
+      if (!up || t == null || !(t in up) || !Number.isInteger(up[t])) return null;
+      w *= BigInt(up[t]);
+    }
+    return w;
+  };
+  for (let r = 0; r < p.rows.length; r++) for (let c = 0; c < p.columns.length; c++) {
+    if (!isTotal(r, c) || p.columns[c].key.Variance || p.states[r]?.[c]?.why === 'accounts_do_not_add') continue;
+    let sum = 0n, hit = false;
+    for (const m of moves) { if (m.r === r && m.c === c) continue; const w = weight(m, r, c); if (w === null) continue; hit = true; sum += m.delta * w; }
+    if (hit) out[`${r}|${c}`] = (BigInt(p.values[r]?.[c] ?? '0') + sum).toString();
+  }
+  return out;
 }
 
 // The words shown for why a cell is closed (ledger.pivot's and ledger.grid_view's reasons)

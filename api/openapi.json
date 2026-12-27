@@ -41,7 +41,7 @@
         "type": "null"
        }
       ],
-      "description": "the new value as text of a whole number in minor units, or null for empty",
+      "description": "the new value as text of a whole number in minor units, or null to empty the cell (decision 154: its input is retracted, so it reads missing again, never 0)",
       "title": "Value"
      }
     },
@@ -84,7 +84,7 @@
     "type": "object"
    },
    "GridPageV2": {
-    "description": "One page of a grid (ledger.grid_view): row and column headers, values as text in minor units (null is\nmissing), a state per cell, and each unit's scale. The screen computes no number.",
+    "description": "One page of a grid (ledger.grid_view): row and column headers, values as text in minor units (null is\nmissing), a state per cell, and each unit's scale. The screen computes no number of record (decision 156: it previews a\ntotal before a save, never sends it).",
     "properties": {
      "as_of_tx": {
       "anyOf": [
@@ -122,6 +122,18 @@
       },
       "title": "Context",
       "type": "array"
+     },
+     "empty_rows": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "decision 155: 'shown' (a form lists the rows a person could fill), 'capped' (too many combinations to list) or 'not_shown'",
+      "title": "Empty Rows"
      },
      "grid": {
       "title": "Grid",

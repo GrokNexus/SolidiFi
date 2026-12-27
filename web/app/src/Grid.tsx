@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import * as api from './api.gen';
 import {
-  Edits, Page, Pos, WHY, cellId, cellsToSend, contextOf, copyText, editable, fillDown, format, move, parse, planPaste, range, scaleAt,
+  Edits, Page, Pos, WHY, cellId, cellsToSend, contextOf, copyText, editable, fillDown, format, move, parse, planPaste, previewTotals, range, scaleAt,
 } from './grid';
 
 type View = { context: Record<string, string>; rows?: string[]; columns?: string[]; expanded: Record<string, string[]>; page: number; page_size: number };
@@ -33,6 +33,7 @@ export function Grid({ grid }: { grid: string }) {
   const rv = useVirtualizer({ count: nRows, getScrollElement: () => box.current, estimateSize: () => ROW_H, overscan: 12 });
   const cv = useVirtualizer({ horizontal: true, count: nCols, getScrollElement: () => box.current, estimateSize: () => COL_W, overscan: 4 });
   const pending = Object.keys(edits).length;
+  const preview = useMemo(() => (p ? previewTotals(p, edits) : {}), [p, edits]);   // decision 156: totals before the save
   const sel = range(anchor, cur);
 
   const apply = (set: Edits) => { if (Object.keys(set).length) { setUndo((u) => [...u, edits]); setEdits({ ...edits, ...set }); } };
@@ -134,6 +135,7 @@ export function Grid({ grid }: { grid: string }) {
       <div className="meta" aria-live="polite">
         As of commit {p.as_of_tx ?? '—'}{p.hidden_as_of && Object.values(p.hidden_as_of).some((v) => v === null) ? ' · detail you are not cleared for is left out until it is approved' : ''}
         {' · '}rows {(p.page - 1) * p.page_size + 1}–{(p.page - 1) * p.page_size + nRows} of {p.total_rows}
+        {p.empty_rows === 'capped' ? ' · too many combinations to list every empty row: open fewer members' : ''}
         {p.page > 1 && <button onClick={() => setView({ ...view, page: view.page - 1 })}>Previous</button>}
         {p.page * p.page_size < p.total_rows && <button onClick={() => setView({ ...view, page: view.page + 1 })}>Next</button>}
         <span className="why"> · {why}</span>
@@ -168,12 +170,13 @@ export function Grid({ grid }: { grid: string }) {
               </div>
               {cv.getVirtualItems().map((c) => {
                 const st = p.states[r.index]?.[c.index], id = cellId(p, r.index, c.index), dirty = id in edits;
-                const on = cur.r === r.index && cur.c === c.index;
+                const on = cur.r === r.index && cur.c === c.index, pv = preview[`${r.index}|${c.index}`];
                 const inSel = r.index >= sel.r0 && r.index <= sel.r1 && c.index >= sel.c0 && c.index <= sel.c1;
-                const cls = ['cell', st?.editable ? 'open' : 'closed', dirty ? 'dirty' : '', bad[id] ? 'bad' : '', inSel ? 'sel' : '', on ? 'on' : '', st?.hidden ? 'hidden' : ''].join(' ');
+                const cls = ['cell', st?.editable ? 'open' : 'closed', dirty ? 'dirty' : '', pv !== undefined ? 'preview' : '', bad[id] ? 'bad' : '', inSel ? 'sel' : '', on ? 'on' : '', st?.hidden ? 'hidden' : ''].join(' ');
                 return <div role="gridcell" key={c.key} id={`cell-${r.index}-${c.index}`} aria-colindex={c.index + rowDims.length + 1}
                   aria-readonly={st?.editable ? undefined : true} aria-selected={inSel} aria-invalid={bad[id] ? true : undefined}
-                  title={bad[id] || (st?.editable ? '' : WHY[st?.why ?? ''] ?? '')} className={cls} data-cell={`${r.index}|${c.index}`}
+                  title={bad[id] || (pv !== undefined ? 'Includes changes you have not saved' : '') || (st?.editable ? '' : WHY[st?.why ?? ''] ?? '')}
+                  className={cls} data-cell={`${r.index}|${c.index}`} data-preview={pv !== undefined ? '1' : undefined}
                   style={{ position: 'absolute', top: 0, left: labelW + c.start, width: c.size, height: r.size }}
                   onMouseDown={(e) => { const x = { r: r.index, c: c.index }; setCur(x); if (!e.shiftKey) setAnchor(x); box.current?.focus(); }}
                   onDoubleClick={() => { if (st?.editable) setEditing(format(valueAt(r.index, c.index), scaleAt(p, r.index, c.index))); }}>
@@ -184,7 +187,7 @@ export function Grid({ grid }: { grid: string }) {
                           if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); commitEdit(e.currentTarget.value); const nx = move(cur, e.key, nRows, nCols, { shift: e.shiftKey }); setCur(nx); setAnchor(nx); box.current?.focus(); }
                         }}
                         onBlur={(e) => { if (editing !== null) commitEdit(e.currentTarget.value); }} />
-                    : <>{dirty && <span className="mark" aria-label="changed">●</span>}{st?.hidden && <span className="mark" aria-label="includes detail you are not cleared for">◐</span>}{format(valueAt(r.index, c.index), scaleAt(p, r.index, c.index))}</>}
+                    : <>{dirty && <span className="mark" aria-label="changed">●</span>}{pv !== undefined && <span className="mark" aria-label="total before saving">○</span>}{st?.hidden && <span className="mark" aria-label="includes detail you are not cleared for">◐</span>}{format(pv ?? valueAt(r.index, c.index), scaleAt(p, r.index, c.index))}</>}
                 </div>;
               })}
             </div>;
