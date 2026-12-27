@@ -23,6 +23,7 @@ agent; adopting anything needs the owner's yes and an ADR.
 | 2026-12-26 | grid component | Glide Data Grid | MIT | n/a | skip: canvas, accessibility, no tree | ADR 0007 |
 | 2026-12-26 | pivot viewer | Perspective | Apache-2.0 | n/a | skip: pivots in the browser | ADR 0007 |
 | 2026-12-26 | table model | TanStack Table | MIT | n/a | approved, not used: the server builds headers and totals | ADR 0007 |
+| 2026-12-27 | code editor for the rule language | CodeMirror 6 | MIT | n/a | approved by Pentatope ("Go with all seven", 2026-12-27 01:50) for Build › Rules; not installed until the editor build starts (R5), when it gets its ADR and a pinned version | platform-v3 decision 160 |
 
 ## In use (pinned in engine/pyproject.toml)
 
