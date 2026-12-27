@@ -416,10 +416,10 @@ the scenario model, and both change again with the qualifier decision, so they a
 | unit (135) | `claim.unit_id`; `unit.kind` currency, volume, energy, mass, time, count, ratio, price | Partly | a default unit on the measure, used when a fact gives none |
 | time (135) | `claim.period_id`; constants live outside claims (`rate`, `unit_conversion`, `ownership` carry `valid` dates) | Partly | a fact may carry a from-date open to the future instead of a period |
 | stamp (136) | `commit_log` (actor from the database login, kind, at), `claim.tx`, `load_batch_id` + `source_row`, `journal_id`, `proposal_id`, staging lineage, `ul.claims_at(tx)` | In v3 | none (source is spread over four columns; one source reference would be tidier, not needed) |
-| qualifiers open, owner a qualifier (135) | `entity_id`, `flow_id`, `origin_id` required on every claim; `counterparty_id`; slots d1 to d10 | Change | entity, flow and origin required only by the profiles that need them; no fixed cap on qualifiers: slots added on demand, named by qualifier code everywhere above storage (decision 150) |
-| profiles (137) | requirements are claim columns, the same for every measure; `account_class` holds the finance type | Change | a profile per measure: required qualifiers, allowed bases |
+| qualifiers open, owner a qualifier (135) | `entity_id`, `flow_id`, `origin_id` required on every claim; `counterparty_id`; slots d1 to d10 | Change | entity, flow and origin required only by the profiles that need them; no fixed cap on qualifiers: slots added on demand, named by qualifier code everywhere above storage (decision 150); entity, flow, counterparty, origin and book stay physical columns, nullable, named through the catalogue, and platform roles tell the engine what each means (decisions 190, 191) |
+| profiles (137) | requirements are claim columns, the same for every measure; `account_class` holds the finance type | Change | a profile per measure: required qualifiers, allowed bases; per qualifier required, optional or not allowed, with an input level, and a customer may only tighten (decisions 188, 194) |
 | basis tree, two roots (138) | `scenario` with four fixed classes actual, plan, forecast, whatif; flat; the class is the partition key | Partly | a parent per basis member and the two roots; kind read from the root |
-| estimate on observed (139) | claim kind has no estimate marker | Change | an estimate qualifier on observed facts |
+| estimate on observed (139) | claim kind has no estimate marker | Change | a qualifier with the estimate role on observed facts (decision 191) |
 | new version is a full copy (140) | no copy; decision 77 seeds the month entering a rolling forecast from the month before; workspaces overlay changes on a base commit | Change | `ledger.copy_basis(source, target, as_of, rule)` writing a stamped copy |
 | copy from any basis, optional rule (140) | none | Change | the same call; rule written in the rule language (decision 76), e.g. actual +5% |
 | approved version frozen (141) | approval freezes a snapshot (decisions 1, 81); the scenario still takes claims; a rolling forecast rolls in place and publishes many labels on one scenario (77) | Partly | refuse a claim into an approved leaf; a roll becomes a copy to the next cycle's leaf; decisions 121 to 123 read "newest approved snapshot" of the leaf |
@@ -473,7 +473,7 @@ tables it reads now:
 | class, time balance, rate type, sign, cash flow category | `account_class`, valid from the change set's effective date |
 | rollup per qualifier | `agg_override`, dated |
 | role | `model_account` |
-| shape | `model_dimension`, used per measure for the first time |
+| shape | `measure_qualifier`: per qualifier required, optional or not allowed, and its input level (decisions 188, 194); `model_dimension` keeps the model's tree and default member |
 | rule, contract | `rule` and `model_contract` definitions, compiled by `ulp/rules.py` |
 | groups | account hierarchy links |
 | direction, notes, format, entry | `member_attr`, dated, per model |
@@ -496,10 +496,11 @@ facts reshaped or left without a home, by basis; one grid page before and after;
 Row security and clearance apply to the preview's read as to any read. Development, test and production
 environments (decision 80) stay, but an everyday change does not need them.
 
-**Changing a model that holds data** (planned with decision 151, section 12 item 87). Adding a qualifier to a
-measure's shape names how old facts get it (a link type, a driver, or one member such as Unassigned): in working bases
-old facts are retracted and new ones written in the same commit, stamped with the change set; approved bases keep the
-old shape (decision 141). Removing a qualifier sums on read at the shared grain (decision 143). A type or unit change
+**Changing a model that holds data** (planned with decision 151, section 12 item 87). Adding an optional qualifier to a
+measure's shape rewrites nothing: old facts read "(none)" (decision 189). Making one required applies to working
+versions created after the change (decision 192); old facts are mapped only by a copy with a rule into a new version
+(decision 140, by a link type or a driver), stamped with the change set, never by an invented member; approved bases
+keep the old shape (decision 141). Removing a qualifier sums on read at the shared grain (decision 143). A type or unit change
 is refused while facts exist unless a conversion is given. Nothing is erased, and undo is a change set that reverses
 the operations.
 
@@ -546,6 +547,220 @@ noticing. To build: the places that name d1 to d10 by hand (about ten in `db/par
 sensitivity checks on claims, the slot check on `dim`, `Calc`'s hidden dimensions, the loader, TB totals and the
 consolidation read) read the slot list from the catalogue instead, and `ul.add_slot` adds a column under the
 schema owner's role, recorded in the commit log.
+
+### Qualifiers: what a qualifier is and how it behaves (decisions 187 to 194)
+
+Pentatope chose qualifiers as the next discussion on 2026-12-27 (14:58 UTC) and settled the eight decisions below with
+"All as suggested" (21:37 UTC). Storage was already settled (slots added on demand, decision 150); these decide how a
+qualifier behaves. Decision numbers 175 to 186 are left free for the dimensions and hierarchies work (trees, dated
+structure, which members are bookable), which is committed elsewhere and not yet on this branch. Qualifiers sit on top
+of it: a qualifier's members, trees and dated structure come from there.
+
+```
+  QUALIFIER  (code: product, cluster, cost_centre ...)
+   ├ members   always from one dimension (decision 187); its trees and dates from the dimensions work (175 to 186)
+   ├ role      none, or one the platform knows (decision 191):
+   │           owner · counterparty · flow · estimate · engine origin
+   ├ rollup    sum by default, dated override per measure (agg_override, decision 133)
+   └ storage   ul.dim: code → column, through ul.dim_column (never shown, never typed; decision 150)
+
+  MEASURE  (Revenue, GPU hours ...)
+   profile (pack data) sets the floor; the customer may tighten, never loosen (decision 188)
+   per qualifier:  required | optional | not allowed      (a qualifier the measure does not list is not allowed)
+                   + input level, leaf by default          (decision 194)
+
+  WRITE CHECK (every claim, once per statement over the distinct combinations)
+   required qualifiers present? not-allowed ones absent?
+   member in the qualifier's dimension, valid on that date, at the input level?
+   → refused UL422, naming the measure, the qualifier and the member
+```
+
+**The eight decisions in one table** (the rows in section 3 carry where each lives and its test):
+
+| # | Rule | Why |
+|---|---|---|
+| 187 | A qualifier always points to a member of one dimension. No free text or numbers on a fact; a yes/no flag is a two-member dimension | free values on facts break totals and the member check |
+| 188 | Per measure, each qualifier is required, optional or not allowed. The profile sets the floor; a customer can only tighten it | the platform keeps finance safe (an owner on every finance fact) while a customer shapes the rest |
+| 189 | An optional qualifier left off is stored empty (null) and reads as "(none)" in totals; never a fake "Unallocated" member | the total always adds up and nothing hides in a made-up member |
+| 190 | Entity, flow and counterparty stay physical claim columns, made nullable (counterparty already is), and are named through the catalogue like any slot. Origin and book stay physical columns too. Origin keeps its engine-only members (engine origin role, decision 191); it is not provenance and does not move into the stamp | today's trial-balance speed is kept and no reader is rewritten for the move |
+| 191 | Five platform roles: owner (translation and consolidation), counterparty (eliminations), flow (movements), estimate (accruals and other booked estimates, decision 139) and engine origin (members only the engine writes: consolidation entries, decision 2). A customer may give a role to their own qualifier when it is created, such as owner on "fund" for an asset manager | the engine needs to know what a qualifier means without fixed column names |
+| 192 | Making a qualifier required on a measure that already holds facts applies to working versions created after the change. Old facts read "(none)"; approved versions are never touched; a copy with a rule (decision 140) maps old facts if wanted | no silent rewrite of numbers people have already seen |
+| 193 | A slot is never reused inside an application, even after its qualifier is removed | old facts and the audit trail stay readable |
+| 194 | Input level per qualifier per measure, leaf by default. A projected leaf may take a higher level for its own facts (as plan grain does today, decision 44), so a budget is entered at region while actuals arrive at cost centre; comparing them uses the shared grain (decision 143) | planning is coarser than actuals; nobody invents cost-centre budgets to fit |
+
+**Roles and where each qualifier is stored.** One qualifier per role per application (today's unique index on
+`dim.role` already holds this for entity, flow, origin, counterparty and book). A role decides the column: owner in
+`entity_id`, counterparty in `counterparty_id`, flow in `flow_id`, engine origin in `origin_id`; estimate and plain
+qualifiers take slots. That is why a role is given when the qualifier is created: a slot never moves (decision 193).
+
+| Role | What the engine does with it | Column |
+|---|---|---|
+| owner | translation, ownership, consolidation, row security by entity scope | `entity_id` |
+| counterparty | intercompany matching and eliminations | `counterparty_id` |
+| flow | movements, opening and closing, cash flow, CTA | `flow_id` |
+| estimate | marks accruals, reserves and other booked estimates on observed facts (decision 139) | a slot |
+| engine origin | members in `engine_origin` mark consolidation entries; only the engine writes them, and they are stored only in an approved snapshot | `origin_id` |
+| none | plain analysis: GPU cluster, ad format, product, customer | a slot |
+
+#### Worked example: an AI company with 18 qualifiers
+
+```
+ #  QUALIFIER      ROLE           STORED IN
+ 1  entity         owner          entity_id
+ 2  counterparty   counterparty   counterparty_id
+ 3  flow           flow           flow_id
+ 4  cost_centre    -              d1
+ 5  department     -              d2
+ 6  product        -              d3
+ 7  model_family   -              d4
+ 8  cluster        -              d5
+ 9  gpu_type       -              d6
+10  region         -              d7
+11  customer       -              d8
+12  channel        -              d9
+13  project        -              d10
+14  position       -              d11   ← added
+15  vendor         -              d12   ← added
+16  contract       -              d13   ← added
+17  token_tier     -              d14   ← added
+18  estimate_kind  estimate       d15   ← added
+```
+
+Rows 14 to 18 went past today's ten slots, so the platform added d11 to d15 when they were created (decision 150).
+Nobody sees a slot number: rules, grids and the API say "cluster", never "d5".
+
+What each measure needs (R required, o optional, · not allowed):
+
+```
+                Rev  Opex Sal  GPUh FX
+entity           R    R    R    R    ·
+counterparty     o    o    ·    ·    ·
+flow             ·    ·    ·    ·    ·
+cost_centre      ·    R    R    o    ·
+department       ·    o    o    ·    ·
+product          R    ·    ·    o    ·
+model_family     o    ·    ·    R    ·
+cluster          ·    ·    ·    R    ·
+gpu_type         ·    ·    ·    o    ·
+region           o    ·    ·    o    ·
+customer         o    ·    ·    ·    ·
+channel          o    ·    ·    ·    ·
+project          ·    o    o    o    ·
+position         ·    ·    R    ·    ·
+vendor           ·    o    ·    ·    ·
+contract         o    o    ·    ·    ·
+token_tier       o    ·    ·    ·    ·
+estimate_kind    ·    o    ·    ·    ·
+```
+
+The finance profile puts R on entity for Rev, Opex and Sal; the customer added the rest. FX rate needs nothing beyond
+the five essentials, so it has no owner.
+
+Four sample facts:
+
+```
+FACT A  Revenue                         FACT B  GPU hours
+ 1,250,000.00 USD · Mar 2027              84,000 hours · Mar 2027
+ basis Actual (Observed)                  basis Budget 2027 v3 (Projected)
+ entity=US Inc · product=API              entity=US Inc · cluster=Iowa-2
+ model_family=Large · customer=Bank X     model_family=Large · gpu_type=H200
+ token_tier=Enterprise
+ (other 13 qualifiers empty)
+
+FACT C  Opex (accrual)                  FACT D  FX rate GBP→USD
+ 40,000.00 USD · Mar 2027                 1.2700 ratio · Mar 2027
+ basis Actual (Observed)                  basis Actual (Observed)
+ entity=UK Ltd · cost_centre=Research     (no qualifiers at all)
+ vendor=Cloud Co · estimate_kind=Accrual
+```
+
+What the write check refuses:
+
+```
+GPU hours 5,000 · Mar · Budget v3
+entity=US Inc · model_family=Small · cluster = (missing)
+        │
+        ▼
+REFUSED  UL422  cluster is required for GPU hours
+```
+
+How a grid reads it (GPU hours, Budget v3, rows by cluster):
+
+```
+cluster        Jan      Feb      Mar
+Iowa-2      80,000   82,000   84,000
+Oregon-1    41,000   41,000   43,000
+(none)           -        -        -    ← cluster is required, so always empty
+Total      121,000  123,000  127,000
+```
+
+For an optional qualifier, such as region on GPU hours, facts booked without it show as a "(none)" row, so the total
+always adds up and nothing is hidden in a fake member (decision 189). Fact A is one claim row with 18 qualifier columns,
+6 of them filled; empty columns cost nearly nothing on disk, and totals group by any one or several in one scan.
+
+#### How a qualifier travels: a code in, a code out
+
+Only the database maps a code to a column, through one catalogue.
+
+```
+WRITE: a number going in
+
+SCREEN / LOAD / API
+ {measure: GPU_hours, period: 2027-03, basis: Budget 2027 v3, value: 84000,
+  cluster: Iowa-2, model_family: Large}                 codes only, never d5
+        ▼
+GATEWAY (FastAPI)   checks shape, user, request id
+        ▼
+ledger.submit_grid / ledger.submit  (PostgreSQL)
+ 1 codes → ids       Iowa-2 → member 4711
+ 2 catalogue         ul.dim: cluster → slot 5;  ul.dim_column → "d5"
+ 3 profile check     required? not allowed? input level?          (to build: decisions 188, 194)
+ 4 one INSERT        claim(..., d5 = 4711, d4 = ...); empty slots stay NULL
+        ▼
+TRIGGERS on that insert (once per statement)
+ member check        each id belongs to its qualifier's dimension → else UL422 (decision 109)
+ engine origin       a member in engine_origin written by anyone but the engine → refused
+ lock, approval, security, commit stamp
+        ▼
+CLAIM row  append-only; a change is a new claim or a retraction, never an update
+```
+
+The member check runs once per statement over the distinct combinations: a 100,000-row load with 300 distinct
+combinations is checked 300 times, not 100,000. The profile check is built the same way.
+
+```
+READ: the number coming back
+
+GRID asks: GPU hours, Budget v3, rows = cluster, columns = month, context entity = US Inc (a parent)
+        ▼
+ledger.pivot / ledger.grid_view (pinned to one commit)
+ 1 codes → columns     cluster → d5, entity → entity_id
+ 2 member sets         US Inc → its leaves, from the hierarchy
+ 3 one SQL scan        WHERE basis, period, entity_id IN (leaves)  GROUP BY d5, period
+ 4 totals              parents through the hierarchy, by each qualifier's rollup
+ 5 missing             NULL d5 → the "(none)" row
+        ▼
+cells back with codes and a state each: {cluster: Iowa-2, period: 2027-03, value: 84000, state: input}
+```
+
+The database reads only the columns a grid names: a grid by cluster touches d5 and nothing else of the 18, and
+partitions by basis and period skip the rest.
+
+#### What exists today and what has to be built
+
+Checked against `db/parts/` and `engine/ulp` at branch head 0f5dadc (2026-12-27).
+
+| Part | v3 today | To build |
+|---|---|---|
+| Codes to members, catalogue | `ul.dim` (role, slot), `ul.dim_column` maps entity, account, counterparty, book and custom slots | `ul.dim_column` also maps flow and origin; every reader names qualifiers by code (decision 150's list of about ten places that name d1 to d10 by hand) |
+| Member check | `ul.claim_member_check`, set-based per statement, UL422 (decision 109) | read the slot list from the catalogue, so d11 and later are checked |
+| Engine origin | `engine_origin` and the refusal in `ul.claim_after_insert` (decision 2) | none beyond calling it a role |
+| A slot never moves, dims never deleted | `ul.dim_guard`, unique slot per application; t04 slot_moved | keep it when `ul.add_slot` adds d11 and later |
+| Three states and input level per measure | none: a claim's required columns are the same for every measure | `measure_qualifier` written by the model definition's apply (decision 151's shape), and a profile check beside the member check |
+| Missing reads "(none)" | no "(none)" member row: how today's grid shows a fact with an empty slot was not checked | a "(none)" row in `ledger.grid_view` and `ledger.pivot` for an optional qualifier |
+| Nullable entity, flow, origin | `entity_id`, `flow_id`, `origin_id` not null on `claim`; `tb_total` and `tb_write_log` keyed on `entity_id` and `flow_id` | made nullable with section 12 item 83, with a speed check on partitions and the consolidated read (item 90) |
+| Roles read by the engine | consolidation, eliminations and movements read `entity_id`, `counterparty_id`, `flow_id` by name | the engine finds each role's qualifier through the catalogue |
+
 
 ### Rules and the calc graph: how a rule is written, checked and recalculated (decisions 157 to 162)
 
@@ -947,9 +1162,9 @@ Status words: **Done** (built and tested), **Partial** (built, part not tested o
 | 134 | Totals across months follow each account's time balance (Pentatope's "Push, fix months next", 2026-12-26 10:42). When a grid cell holds more than one month (a grid without Period folds its whole range; `period_grain` `quarter`, `half` or `year` shows one column per quarter, half or year of the range), each ledger cell's months fold first by `account_class.time_balance`: `flow` adds; `first` and `last` take the bucket's first or last month, passing over a missing month only when `time_skip` says missing and a zero only when it says zeros (otherwise that month's missing is the answer); `average` and `average_days` average the months that have a value, by month or by day, rounded half-even to the unit (a missing month is left out, never read as 0); `none` is the value only when the bucket is one month. Then decision 133's folds over the other dimensions, so a quarter's cash is the cash at the end of its last month summed over cost centres, not three months added, and a quarter's margin percent is the quarter's margin over its revenue. On the trial-balance route a balance or an average whose months fold is read from its claims, because an entity total has no months of its own per cost centre. A form refuses `period_grain` (it shows the months it writes). Not yet: half-year periods exist only where the calendar defines them; a bucket cut by the grid's range (to P02 in Q1) folds the months it holds | `ul.time_fold`, `ledger.pivot` (`db/parts/25-v3.sql`, migration 0008) | t24 (quarter columns on the totals and the claims route alike and a range without Period, each equal to values worked in the test for last, first, average, average by day, a flow and a ratio with no rollup; cash at a quarter is not three months added; margin percent per quarter is total over total; a form refuses quarters; the four time_skip cases and none) | Done 2026-12-26 (SolidiFi repo; pushed 2026-12-27 on Pentatope's "Push it") |
 | 135 | A fact has five essentials and nothing else is required by the platform (the data foundation, Pentatope 2026-12-26 10:52 to 11:05: SolidiFi is a canvas on which any organisation builds its own planning, reporting and consolidation, so keep the basics simple, "adaptive and flexible"). Measure (what is counted; an account is a measure with a finance type), value (an exact integer in the unit's minor units), unit (currency is one kind; defaults from the measure), time (a period, or a from-date open to the future for a constant) and basis (decision 138). Everything else is a qualifier, any number of them: entity, account type, counterparty, product, cluster. Owner is a qualifier, not essential: reference data, assumptions and benchmarks have no internal owner | section 2 "The fact and its basis"; today `claim.account_id`, `amount`, `unit_id`, `period_id`, `scenario_id`; `entity_id`, `flow_id`, `origin_id` required columns | none yet | Partial: value, unit, period and basis are on every claim; entity, flow and origin are required for every claim, so a fact with no owner cannot be stored; no default unit; constants are not claims. Gap table in section 2; planned work section 12 item 83 |
 | 136 | The platform stamps every fact: who, from where, recorded at. Never typed. The recorded time gives "as known on date X" (Pentatope, 2026-12-26 11:05) | `commit_log` (actor from the database login, kind, at), `claim.tx`, `load_batch_id` and `source_row`, `journal_id`, `proposal_id`, staging lineage (decision 79), `ul.claims_at(tx)` | t14 (decision 59: a claim gone after its retraction and back as at the commit before), t19 grid_contract (decision 95: a read as at a commit) | Done (already in v3 through decisions 53, 55, 59, 79 and 95) |
-| 137 | Profiles declare what a measure's facts need (Pentatope, 2026-12-26 11:05 and 11:38, basis decision 6). A profile (finance, workforce, reference data, operations) names the qualifiers its measures require and the bases they may take: finance requires entity (and counterparty on intercompany accounts); reference data requires nothing beyond the five essentials; workforce requires position; a market price or HR headcount may be Observed only. Profiles are pack data, extended, never edited | section 2 "The fact and its basis"; today the claim's columns and `account_class`; decision 61 limits how actuals arrive | none yet | Not yet: requirements are the claim table's columns, the same for every measure; no allowed-basis list per measure. Section 12 item 83 |
+| 137 | Profiles declare what a measure's facts need (Pentatope, 2026-12-26 11:05 and 11:38, basis decision 6). A profile (finance, workforce, reference data, operations) names the qualifiers its measures require and the bases they may take: finance requires entity (and counterparty on intercompany accounts); reference data requires nothing beyond the five essentials; workforce requires position; a market price or HR headcount may be Observed only. Profiles are pack data, extended, never edited | section 2 "The fact and its basis"; today the claim's columns and `account_class`; decision 61 limits how actuals arrive | none yet | Not yet: requirements are the claim table's columns, the same for every measure; no allowed-basis list per measure. Three states per qualifier and the customer's tightening are decision 188. Section 12 items 83 and 90 |
 | 138 | Basis is one attribute, a member of one tree with two platform-fixed roots, Observed and Projected (Pentatope's "All as suggested", 2026-12-26 11:38, basis decision 1). Customers name and nest everything beneath (Projected, Budget, 2027, v1 to v3); the platform knows the kind from the root. There is no "Actual v2": a restatement is a new observed claim, and actuals as known on a date come from the stamp (decision 136) | section 2 "The fact and its basis"; today `scenario` (classes actual, plan, forecast, whatif; flat; the class is the claim partition key) | none yet | Partial: one basis per claim and restatement by a new claim already hold; four flat classes instead of a tree with two roots. Section 12 item 83 |
-| 139 | Accruals, reserves and other booked estimates are Observed with an estimate qualifier; there is no third root (basis decision 2, "All as suggested", 2026-12-26 11:38) | section 2 "The fact and its basis" | none yet | Not yet: claim kinds have no estimate marker; added with the qualifiers. Section 12 item 83 |
+| 139 | Accruals, reserves and other booked estimates are Observed with an estimate qualifier; there is no third root (basis decision 2, "All as suggested", 2026-12-26 11:38) | section 2 "The fact and its basis" | none yet | Not yet: claim kinds have no estimate marker; added with the qualifiers as the estimate role (decision 191). Section 12 items 83 and 90 |
 | 140 | A new version starts as a full copy of its source (Pentatope's "Copy", 2026-12-26 11:13), and the source may be any basis, actuals included, with an optional rule such as actual +5% (basis decision 4, 11:38). The copy is stamped with its source basis and commit, so every copied number traces back | section 2 "The fact and its basis"; planned `ledger.copy_basis(source, target, as_of, rule)` | none yet | Not yet: v3 has no copy; decision 77 seeds only the month entering a rolling forecast; workspaces stay the draft and proposal layer over a base commit. Section 12 item 84 |
 | 141 | An approved version is frozen; any change means copying it to a new version (basis decision 3, 2026-12-26 11:38) | snapshot and publication (decisions 1, 81); planned: a claim into an approved leaf refused | t18 certified_publication (the approved snapshot reproduces byte for byte) | Partial: the approved numbers are frozen as a snapshot, but the scenario still takes claims, and a rolling forecast rolls in place under many labels (decision 77). Section 12 item 84 says what changes in 77 and 121 to 123; decision 170 freezes the leaf at final approval (planned) |
 | 142 | Blends (actual to the closed month and forecast after, a latest estimate) are customer definitions, stored as definitions only and calculated on read, never stored as facts (basis decision 5, 2026-12-26 11:38) | today `scenario_setting.inherits_from_scenario_id` and `actuals_through_period_id` (a scenario reads actuals before its start) | t18 D (decision 77: the closed month equals the actual movements cell by cell) | Partial: one built-in blend is calculated on read; a named blend of any bases is not built. Section 12 item 84 |
@@ -985,6 +1200,14 @@ Status words: **Done** (built and tested), **Partial** (built, part not tested o
 | 172 | Comments are anchored, threaded work items (uses `work_item` kind comment as designed). A comment sits on one cell at `anchor_tx` with `anchor_value`, threaded by `parent_id`, open or resolved, never deleted, attachments through `attachment`, read under the cell's sensitivity. `ledger.comment(cell, text, parent, request)` writes one; `ledger.comments(grid, view)` gives a page its markers, stale where the value has moved since the anchor ("written about 1,000; now 1,500"). Text, date and list accounts (decision 91) stay data, never a comment. Mentions and email come with notifications | planned: `ledger.comment`, `ledger.comments`, `ledger.resolve_comment`; grid Comments drawer | planned: t25 a comment marks stale when its cell changes; a reader not cleared for the cell sees no comment; a resolved comment stays readable | Not yet. Section 12 item 89 (WP6) |
 | 173 | Unsaved edits can later live on the server as a workspace (decided as later, after the units). A grid's buffer becomes a workspace (base_tx and draft claims; the table exists): it survives a refresh and a second device, and the resident calculation (decision 158) previews calculated cells as an overlay. Merging is the workspace's cells as values with `read_at` = base_tx through the one door, so it needs nothing new in the write path | planned: workspace per grid session, merge through `ledger.submit_grid` | planned: a draft survives a reload; its merge after another person's change is a conflict | Not yet, after WP5. Section 12 item 89 (WP7) |
 | 174 | Periods close and reopen through the ledger API. `ledger.close(scenario, period, entity or all, level, reason)` and `ledger.reopen(lock, reason)` write and end `data_lock` rows under the fence (decision 62), by a principal whose responsibility link carries the close capability; reopening a period that has a published close pack needs a second person (a work item another controller approves), because it changes reported numbers. Each is a config commit with its reason | planned: `ledger.close`, `ledger.reopen`, gateway routes, Close screen | planned: t15 close and reopen through the API with the fence unchanged; a reopen of a published close waits for a second person | Not yet. Section 12 item 89 (WP5) |
+| 187 | A qualifier always points to a member of one dimension (Pentatope's "All as suggested", 2026-12-27 21:37, qualifier decision 1; section 2 "Qualifiers"). A fact carries no free text or number in a qualifier; a yes/no flag is a dimension with two members. Free values on facts would break totals and the member check | section 2 "Qualifiers"; `ul.dim`, `ul.member`, `ul.claim_member_check` (decision 109) | t20 (decision 109: a claim naming a member of another dimension refused UL422); planned: an application whose only qualifiers are member-valued books, totals and refuses a non-member | Partial: every claim column already holds a member id checked against its dimension; nothing else to stop, since a claim has no free-value column. Section 12 item 90 |
+| 188 | Per measure, each qualifier is required, optional or not allowed; a qualifier a measure does not list is not allowed (qualifier decision 2). The profile (decision 137, pack data) sets the floor and a customer can only tighten it: an optional qualifier may become required or not allowed; a required or not-allowed one set by the profile stays. Checked on every write, once per statement over the distinct combinations, refused UL422 naming the measure, the qualifier and the member | section 2 "Qualifiers"; planned: `measure_qualifier` (measure, qualifier, requirement, input level, from the profile or the customer) written by the model definition's apply (decision 151's shape), the profile check beside `ul.claim_member_check` and in `ledger.submit`, `ledger.submit_grid` and the loader | planned: GPU hours without cluster refused UL422 naming cluster; Opex with position refused; a customer tightening region on Revenue to required is accepted, loosening finance's entity on Revenue refused; a 100,000-row load with 300 combinations checked 300 times | Not yet. Section 12 item 90 |
+| 189 | Missing is missing (qualifier decision 3): an optional qualifier left off is stored empty (null) and reads as a "(none)" row in totals, so a total always adds up and nothing hides in a member. The platform never invents an "Unallocated" or "Unassigned" member for it (changes section 2 "Changing a model that holds data", which named one) | section 2 "Qualifiers"; claim columns null; planned: a "(none)" row in `ledger.grid_view` and `ledger.pivot` | planned: GPU hours by region with two facts lacking region shows "(none)" with their sum, and the total equals the claims | Not yet: empty is stored as null today; the "(none)" row is not built. Section 12 item 90 |
+| 190 | Entity, flow and counterparty stay physical claim columns (qualifier decision 4, as corrected 2026-12-27 09:05 CST): entity and flow become nullable (counterparty already is) and are named through the catalogue (`ul.dim`, `ul.dim_column`) like any slot, so today's trial-balance speed is kept and no reader is rewritten for the move. Origin and book stay physical columns too. Origin is not provenance: its members in `engine_origin` mark consolidation entries only the engine writes, so it stays a qualifier with the engine origin role (decision 191) and does not move into the stamp | section 2 "Qualifiers"; `claim.entity_id`, `flow_id`, `counterparty_id`, `origin_id`, `book_id`; `ul.dim_column`; `engine_origin` | t07 engine_origin (a posting under an engine origin refused); planned: a fact with no owner (an FX rate) books and reads; a trial balance and a consolidated read at 3.7M claims within the run-to-run drift of today's after entity is nullable | Not yet: entity, flow and origin are not null today, and `ul.dim_column` does not map flow or origin. Section 12 items 83 and 90 |
+| 191 | Five platform roles tell the engine what a qualifier means (qualifier decision 5): owner (translation, ownership, consolidation, entity scope), counterparty (eliminations), flow (movements, cash flow, CTA), estimate (accruals and other booked estimates on observed facts, decision 139) and engine origin (consolidation entries only the engine writes). Anything else is plain analysis. A customer may give a role to their own qualifier when it is created, such as owner on "fund" for an asset manager; one qualifier per role per application; owner, counterparty, flow and engine origin are stored in their physical columns, estimate and plain qualifiers in slots | section 2 "Qualifiers"; `dim.role` (entity, flow, origin, counterparty, book, custom, derived; one per role per application); planned: the role set above, the engine finding each role's qualifier through the catalogue | planned: an asset manager whose owner qualifier is "fund" translates and consolidates by fund; an accrual carries the estimate role's member and a report separates it | Not yet: roles exist as fixed dimension roles named entity, flow, origin and counterparty; estimate and customer-named roles are not built. Section 12 item 90 |
+| 192 | Making a qualifier required on a measure that already holds facts applies to working versions created after the change (qualifier decision 6). Old facts keep their empty slot and read "(none)"; approved versions are never touched (decision 141); a copy with a rule (decision 140) maps old facts into a new version when wanted. No fact is rewritten in place for it | section 2 "Qualifiers"; planned: the profile check reads the measure's shape in force when the basis leaf was created | planned: region made required on Revenue; a write into an existing working leaf without region accepted, into a leaf created after the change refused; old facts read "(none)"; an approved leaf unchanged | Not yet. Section 12 item 90 |
+| 193 | A slot is never reused inside an application, even after its qualifier is removed (qualifier decision 7), so old facts and the audit trail stay readable | `ul.dim_guard` (a slot never moves, dims never deleted), unique slot per application on `dim`; planned: `ul.add_slot` keeps the rule past d10 | t04 slot_moved (moving a slot refused) | Partial: holds for d1 to d10; slots past d10 and removing a qualifier from new facts are not built. Section 12 item 90 |
+| 194 | Input level per qualifier per measure, leaf by default (qualifier decision 8). A projected leaf may take a higher level for its own facts, as plan grain does today (decision 44), so a budget is entered at region while actuals arrive at cost centre; comparing them uses the grain they share (decision 143). A fact below or above the level is refused UL422 | section 2 "Qualifiers"; today `scenario_setting.leaf_grain`, plan grain (decision 44); planned: input level on `measure_qualifier` and on the basis leaf, checked in the profile check | t13 plan_grain (decision 44, a pair of dimensions only); planned: Opex budget at region accepted and at cost centre refused for that leaf, actuals at cost centre accepted; the variance at region equals the claims | Not yet: plan grain exists per scenario for one pair of dimensions. Section 12 item 90 |
 
 ---
 
@@ -1844,14 +2067,16 @@ the Python path; the SQL product above reads 18M claims in 0.14 s but does not s
 83. **Planned: the claim takes the foundation's shape** (decisions 135 to 139, 146; agreed 2026-12-26, not built). One
     change to the claim table, made once, together with the qualifier decision (item 85), because each part moves the
     same columns and partition keys. (a) Entity, flow and origin become qualifiers that the finance profile requires,
-    so a fact with no owner (an FX rate, a commodity price, a tax rate, a benchmark) is a claim like any other.
+    so a fact with no owner (an FX rate, a commodity price, a tax rate, a benchmark) is a claim like any other. They
+    stay physical columns, made nullable and named through the catalogue; origin keeps its engine-only members as the
+    engine origin role (decisions 190, 191; item 90 (a) has the speed check this needs).
     (b) Profiles as pack data: per measure, the required qualifiers and the allowed bases, checked on every write
     beside decision 61's check. (c) Basis as a tree: a parent for every basis member and the two fixed roots Observed
     and Projected; the four classes actual, plan, forecast and whatif become members under them (Actual under
     Observed; the rest under Projected), and everything that branches on the class today (the API's actuals rule, the
     loader, the default model) reads the root instead. (d) Partitions by model, basis and period instead of class and
     fiscal year, with the empty-default guard of decision 103 kept. (e) A default unit on each measure; a from-date
-    open to the future for a constant; an estimate qualifier on observed facts. Size: large. It edits the v2 draft's
+    open to the future for a constant; a qualifier with the estimate role on observed facts (decision 191). Size: large. It edits the v2 draft's
     claim table (a reference part so far), needs a migration from day one (decision 115) and touches every reader of
     `claim`. Benchmark the two-basis variance read at Google-like volume before calling it done (about 47M claims is
     the most tested).
@@ -1870,7 +2095,10 @@ the Python path; the SQL product above reads 18M claims in 0.14 s but does not s
     19:29, and "Add slots on demand", 20:06). Qualifiers have no fixed cap and are stored as slots added on demand,
     named by code above storage; each model is one versioned definition changed through a model change set and
     previewed on live data; default models can be hidden. The grain dictionary and the sorted list were measured and
-    rejected (decision 150, `benchmarks/grain/`). Items 83 and 84 can now change the claim table once.
+    rejected (decision 150, `benchmarks/grain/`). Items 83 and 84 can now change the claim table once. How a qualifier
+    behaves was decided on 2026-12-27 (decisions 187 to 194, item 90): member-valued only, required, optional or not
+    allowed per measure with a profile floor, missing reads "(none)", physical columns kept for the roles, five platform
+    roles, required-from-now on new working versions, slots never reused, input level per measure.
 86. **Open: what the configurable grid does not do yet** (decisions 147 to 149, 2026-12-26; a, c and g closed by
     decisions 155, 156 and 154 on 2026-12-27). (a) Closed: a form lists the rows a person could fill (decision 155);
     open still: empty rows for a parent entity in the context, or past 5000 rows or 400 columns, are not listed, and the
@@ -1888,8 +2116,9 @@ the Python path; the SQL product above reads 18M claims in 0.14 s but does not s
     drafted again on top of it.
 87. **Planned: the model designer** (decisions 151 to 153, 2026-12-26, not built). (a) Slots added on demand
     (decision 150): `ul.add_slot` and the slot list read from the catalogue wherever d1 to d10 are named by hand,
-    before a customer can add a qualifier past d10. (b) Reshape at
-    volume is unmeasured: adding a qualifier to a measure with a year of working facts rewrites them in one commit.
+    before a customer can add a qualifier past d10; the profile check (decision 188) reads the same list. (b) Reshape at
+    volume is unmeasured: since decision 192 nothing is rewritten in place, but mapping a year of working facts to a
+    new qualifier is a copy with a rule (decision 140) in one commit.
     (c) A preview holds one transaction open while it reads; fine for one grid page, not tested on a large
     application. (d) New code should stop branching on `model.kind` and read profile and basis instead. (e) Building
     from a file and an agent's draft need a language model, not wired yet (section 16.7). (f) Decision numbers 150 to
@@ -1934,6 +2163,22 @@ the Python path; the SQL product above reads 18M claims in 0.14 s but does not s
     distribute and free-form paths, threshold routing and email are later; (e) undo of a commit that also touched
     cells the caller cannot see is refused, not done in part; (f) decision numbers 163 to 174 were taken from branch
     head e9564f2; another thread's unpushed decisions above 162 would need renumbering.
+90. **Planned: qualifiers** (decisions 187 to 194, Pentatope's "All as suggested", 2026-12-27 21:37 UTC, not built).
+    Order, recommended: Q0 the catalogue for every slot and for flow and origin, with item 87 (a) (S); Q1
+    `measure_qualifier` and the profile check in the one write door and the loader, set-based, UL422 (188, 194; M);
+    Q2 entity, flow and origin nullable with item 83's claim change (190; M, gated by the speed check in (a)); Q3 the
+    engine finds owner, counterparty, flow and engine origin through roles instead of column names, and the estimate
+    role (191; M); Q4 the "(none)" row in `ledger.grid_view` and `ledger.pivot` (189; S); Q5 required-from-now on new
+    working leaves (192; S). Sizes are estimates. Open: (a) a nullable entity needs a speed check on partitions, the
+    TB totals (`tb_total` and `tb_write_log` are keyed on `entity_id` and `flow_id`, not null) and the consolidated
+    read before item 83 lands; how a fact with no owner enters the TB totals is not decided (suggestion: it does not,
+    since they are a finance cache); (b) reshape at volume is unmeasured (item 87 (b)): decision 192 rewrites nothing,
+    but mapping old facts is a copy with a rule over a year of working facts; (c) roles are one more idea to explain to
+    a customer; (d) relaxing a requirement back toward the profile's floor was not decided; (e) input level (194) must
+    agree with the dimensions work's rule on which members are bookable when decisions 175 to 186 land; (f) decision
+    numbers 187 to 194 were taken from branch head 0f5dadc with 175 to 186 left for the dimensions and hierarchies
+    work (committed elsewhere, not on this branch); if that work also numbers a section 12 item 90, one of them is
+    renumbered at merge.
 
 ---
 
