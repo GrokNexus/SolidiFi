@@ -57,6 +57,7 @@ from math import gcd
 
 import psycopg
 from .engine import rnd, split_exact
+from . import catalogue
 
 KEYWORDS = {'rule', 'contract', 'model', 'end', 'from', 'to', 'move', 'grain', 'timing', 'via', 'none', 'negate',
             'same_month', 'lag', 'profile', 'straight_line', 'after', 'period', 'prior', 'ytd', 'loop', 'solved',
@@ -145,7 +146,12 @@ class Catalog:
         per = dict(q("""select ma.member_id, ma.value #>> '{}' from ul.member_attr ma join ul.attr_definition ad on ad.tenant_id = ma.tenant_id
                         and ad.attr_id = ma.attr_id and ad.code = 'per_unit' where ma.tenant_id = ul.t() and """ + at_tx('ma', tx), at_tx_args(tx)))
         self.account, self.atype, self.aunit = {}, {}, {}
-        for mid, code, mt, du in q("select m.member_id, m.code, ul.member_prop(m.member_id, 'measure_type'), (select u.unit_id from ul.unit u where u.tenant_id = ul.t() and u.code = ul.member_prop(m.member_id, 'default_unit')) from ul.member m where m.tenant_id = ul.t() and m.dim_id = %s", (acc_dim,)):
+        # decision 200: accounts, their types and time balances come from the catalogue image at this commit, the
+        # same one Engine reads
+        img = self.image = catalogue.image(s, app, tx)
+        accs = [(mid, m['code'], img.member_prop(mid, 'measure_type'), img.unit_by_code.get(img.member_prop(mid, 'default_unit')))
+                for mid, m in img.members.items() if m['dim'] == acc_dim]
+        for mid, code, mt, du in accs:
             self.account[code] = mid
             uc = unit[du][0] if du else None
             if mt == 'money':
@@ -178,8 +184,7 @@ class Catalog:
                                  where a.tenant_id = ul.t() and mo.application_id = %s and """ + at_tx('a', tx), (app, *at_tx_args(tx))):
             self.roles[mc][ac] = role
         # decision 126: how each account behaves over time (a balance is never added over periods)
-        self.tbal = {c: tb for c, tb in q("""select m.code, ac.time_balance from ul.account_class ac join ul.member m on m.tenant_id = ac.tenant_id
-                                             and m.member_id = ac.account_id where ac.tenant_id = ul.t() and """ + at_tx('ac', tx), at_tx_args(tx))}
+        self.tbal = {img.members[a]['code']: c['time_balance'] for a, c in img.account_classes().items() if a in img.members}
         self.ltypes = {c: (sem, fd, td) for c, sem, fd, td in q(
             "select code, semantic, from_dim_id, to_dim_id from ul.link_type where tenant_id = ul.t() and application_id = %s", (app,))}
         self.dim_code = {d: c for c, (i, d) in self.dims.items()}

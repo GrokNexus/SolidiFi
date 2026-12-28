@@ -279,6 +279,8 @@ begin
   -- decision 198: every other item, in item order (links were written above from their staged rows)
   for ci in select * from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs and i.kind <> 'link' order by i.item_no loop
     perform ul.ci_apply(ci, t); end loop;
+  -- decision 200: the catalogue image of this commit, compiled in the same transaction (an error rolls the set back)
+  perform ul.catalogue_publish(c.application_id, t);
   update ul.change_set set status = 'applied', applied_tx = t where tenant_id = ul.t() and change_set_id = p_cs;
   perform set_config('ul.cs_applying', '', true);
   return t;

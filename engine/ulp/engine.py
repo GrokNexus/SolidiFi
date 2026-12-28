@@ -14,6 +14,7 @@ from fractions import Fraction as F
 import math
 import hashlib, json
 import numpy as np
+from ulp import catalogue
 
 
 def rnd(x):
@@ -53,17 +54,19 @@ def to_minor(amount, scale):
 
 
 class Engine:
-    def __init__(self, s, app=1):
-        self.s, self.app = s, app
+    def __init__(self, s, app=1, tx=None):
+        # decision 200: the catalogue (account classes here) and the rates are read as known at commit tx (now when
+        # None), from the catalogue image, the same image a calculation at that commit reads
+        self.s, self.app, self.tx = s, app, tx
         q = s.q
+        self.catalogue = catalogue.image(s, app, tx)
         self.code = dict(q("select member_id, code from ul.member where tenant_id = ul.t()"))
         self.mdim = dict(q("select member_id, dim_id from ul.member where tenant_id = ul.t()"))
         self.dim_by_code = dict(q("select code, dim_id from ul.dim where tenant_id = ul.t() and application_id = %s", (app,)))
         self.dim_role = dict(q("select dim_id, role from ul.dim where tenant_id = ul.t() and application_id = %s", (app,)))
         self.slot = {c: sl for c, sl in q("select code, slot from ul.dim where tenant_id = ul.t() and application_id = %s and slot is not null", (app,))}
         self.role_dim = {r: d for d, r in self.dim_role.items() if r not in ('custom', 'derived')}
-        self.acls = {a: dict(cls=c, rate=r, cf=cf, role=ro) for a, c, r, cf, ro in q(
-            "select account_id, statement_class, rate_type, cf_category, consol_role from ul.account_class where tenant_id = ul.t() and tx_to is null")}
+        self.acls = {a: dict(cls=c['cls'], rate=c['rate'], cf=c['cf'], role=c['role']) for a, c in self.catalogue.account_classes().items()}
         self.by_role = defaultdict(list)
         for a, v in self.acls.items():
             self.by_role[v['role']].append(a)
@@ -88,7 +91,8 @@ class Engine:
         # named in scenario_setting, the tenant's only set. With two or more sets and none named, a read refuses instead of mixing them.
         self.rate_sets = defaultdict(lambda: defaultdict(dict))
         for rs, u, p, typ, v in q("""select rate_scenario_id, from_unit_id, period_id, rate_type, value from ul.rate
-                                     where tenant_id = ul.t() and tx_to is null and to_unit_id = %s""", (self.rep_unit,)):
+                                     where tenant_id = ul.t() and (case when %s::bigint is null then tx_to is null else tx @> %s::bigint end)
+                                       and to_unit_id = %s""", (tx, tx, self.rep_unit)):
             self.rate_sets[rs][(u, p)][typ] = F(v)
         self.rate_of_scenario = dict(q("""select scenario_id, rate_scenario_id from ul.scenario_setting
                                           where tenant_id = ul.t() and tx_to is null and rate_scenario_id is not null"""))

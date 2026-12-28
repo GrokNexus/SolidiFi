@@ -154,6 +154,24 @@ def main():
     R['model_tree_after_change_date'] = s.q("select default_member from ul.model_dimensions_at(%s, '2027-01-15', null)", (opex,)) == [('CC_NEW',)]
     R['model_tree_as_known_before'] = s.q("select default_member from ul.model_dimensions_at(%s, '2027-01-15', %s)", (opex, t_cs - 1)) == [(ccs[0],)]
 
+    # ------------------------------------------------------------------ C2: the catalogue image (decision 200)
+    img = s.q("select meta_tx, encode(hash, 'hex'), body from ul.catalogue_image where tenant_id = ul.t() and application_id = 1 and meta_tx = %s", (t_cs,))
+    R['image_compiled_at_the_apply'] = len(img) == 1 and any(m[2] == 'CC_NEW' for m in img[0][2]['members'])
+    R['image_before_apply_lacks_new_member'] = not any(m[2] == 'CC_NEW' for m in s.one("select body from ul.catalogue_image_at(1, %s)", (t_cs - 1,))['members'])
+    R['image_hash_is_its_body'] = s.one("select hash = sha256(convert_to(body::text, 'utf8')) from ul.catalogue_image where tenant_id = ul.t() and application_id = 1 and meta_tx = %s", (t_cs,))
+    R['structure_commit_named_in_changes'] = s.one("select count(*) from ul.commit_log where tenant_id = ul.t() and tx = %s and kind = 'structure'", (t_cs,)) == 1
+    bad = s.one("select ul.cs_open(1, 'catalogue', 'Wrong tree', '2027-01-01', %s)", (A,))
+    s.q("""select ul.ci_stage(%s, 'model_dimension', 'set', '{"model": "Opex", "dim": "CostCentre"}', '{"link_type": "entity_rollup"}')""", (bad,))
+    s.q("select ul.cs_submit(%s)", (bad,)); approve(s, bad, B); s.commit()
+    R['compile_error_rolls_back'] = refused(s, "select ul.cs_apply(%s, %s)", (bad, A), 'does not hold together', 'UL422')
+    R['rolled_back_set_still_approved'] = s.one("select status from ul.change_set where tenant_id = ul.t() and change_set_id = %s", (bad,)) == 'approved'
+    s.q("update ul.change_set set status = 'withdrawn' where tenant_id = ul.t() and change_set_id = %s", (bad,)); s.commit()
+    # Engine and the rule compiler read the same image at a commit; a class changed after it is seen only from then
+    from ulp import catalogue
+    from ulp.rules import Catalog
+    t_before = s.one("select max(tx) from ul.commit_log where tenant_id = ul.t()")
+    s.commit()
+
     # ------------------------------------------------------------------ C0: member properties from an effective date
     cs2 = s.one("select ul.cs_open(1, 'catalogue', 'Measures', '2027-01-01', %s)", (A,))
     unit_q = s.one("select code from ul.unit where tenant_id = ul.t() and kind <> 'currency' order by unit_id limit 1")
@@ -177,6 +195,14 @@ def main():
         (cs3, json.dumps({'dim': 'Account', 'code': acc_facts_code, 'prop': 'measure_type'})))
     s.q("select ul.cs_submit(%s)", (cs3,)); approve(s, cs3, B); s.commit()
     R['type_with_facts_refused'] = refused(s, "select ul.cs_apply(%s, %s)", (cs3, A), 'holds facts', 'UL422')
+    e_then, e_now = Engine(s, 1, t_before), Engine(s, 1)
+    c_then, c_now = Catalog(s, 1, t_before), Catalog(s, 1)
+    R['engine_and_calc_one_image_then'] = e_then.catalogue.hash == c_then.image.hash and e_now.catalogue.hash == c_now.image.hash
+    R['image_moves_with_metadata'] = e_then.catalogue.meta_tx < e_now.catalogue.meta_tx
+    R['type_read_from_image_at_commit'] = (c_then.atype.get('A_NEW') == {'MONEY': 1} and c_now.image.member_prop(a_new, 'measure_type') in ('money', 'quantity'))
+    t0 = __import__('time').perf_counter(); catalogue.image(s, 1); warm = (__import__('time').perf_counter() - t0) * 1000
+    R['warm_image_read_ms'] = round(warm, 2)
+    R['warm_image_read_under_50ms'] = warm < 50
 
     # ------------------------------------------------------------------ C1: two change sets on one object (decision 199)
     key = json.dumps({'dim': 'Account', 'code': 'A_NEW', 'attr': 'per_unit'})
@@ -208,7 +234,7 @@ def main():
         where a.tenant_id = ul.t() and a.member_id = %s and d.code = 'per_unit' and a.tx_to is null""", (a_new,)) == [('bbl',)]
     R['earlier_value_kept'] = s.one("""select count(*) from ul.member_attr a join ul.attr_definition d on d.tenant_id = a.tenant_id and d.attr_id = a.attr_id
         where a.tenant_id = ul.t() and a.member_id = %s and d.code = 'per_unit' and a.value = '"kg"' and a.tx_to is not null""", (a_new,)) == 1
-    return finish(R, f'{RESULTS}/t26_catalogue.json')
+    return finish(R, f'{RESULTS}/t26_catalogue.json', info=('warm_image_read_ms',))
 
 
 if __name__ == '__main__':
