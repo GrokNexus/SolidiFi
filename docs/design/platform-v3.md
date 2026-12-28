@@ -3749,4 +3749,12 @@ the action catalogue, gateway wrappers, `due_at` on work items, notifications, a
 delegation, view as and the board definition kind (spec section 11.3). Decisions 121 to 123 are drawn: the hidden
 row reads "Detail you're not cleared for · as approved". Decision 126 is drawn: lookups in rules use `via link_type`.
 
-Open: the canvas still says "Universal Ledger" in the rail; Pentatope has not chosen whether it says SolidiFi.
+Changed 2026-12-27 and 2026-12-28 (Pentatope: "Brand: SolidiFi"; the live canvas ported back into the generator):
+the brand is SolidiFi. The rail is always open, 88 px, one icon with its name per area, and no hover or pin: Use
+areas Home, Inbox, Plan, Close, Report, AI; Build areas Overview, Models, Structure, Rules, Screens, Releases, Access,
+Admin. An area's pages are tabs under the top bar (Plan: Operating expenses, Workforce, Revenue, Capital spending,
+Cash flow, Allocations, Forecast roll · Close: Close tasks, Loads, Journals, Intercompany, FX rates, Consolidation ·
+Report: Reports, Boards, Publish). This replaces the groups and sub-items of rule 1; the modes are unchanged. Front
+door screens (page "Front door"): Landing, Sign in, Choose a workspace, No access, Page not found; sign out goes to
+Sign in. The Menus screen is now "Menus and clicks" (clicks per task, what each level shows, the main menu, the top
+bar). Front door screens have no shell and are kept whole in `src/<name>.page.html`.

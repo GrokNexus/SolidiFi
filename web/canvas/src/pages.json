@@ -296,7 +296,7 @@
   "css_file": "ds",
   "ctx": {
    "what": [
-    "Universal Ledger",
+    "SolidiFi",
     "Design system",
     "v2027.04",
     "Paper and ink"
@@ -714,5 +714,54 @@
    ],
    "hide": true
   }
+ },
+ "NoAccess.dc.html": {
+  "src": "noaccess",
+  "title": "No access",
+  "menu": "Close",
+  "sub": "Consolidation",
+  "mtitle": "No access",
+  "back": "Close.dc.html",
+  "tab": "Close",
+  "h": 820,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Close",
+    "Actual",
+    "Mar 2027"
+   ],
+   "hide": true
+  }
+ },
+ "NotFound.dc.html": {
+  "src": "notfound",
+  "title": "Page not found",
+  "menu": "",
+  "mtitle": "Page not found",
+  "back": "Close.dc.html",
+  "tab": "Close",
+  "h": 820,
+  "ctx": {
+   "what": [
+    "Meridian EPM",
+    "Close",
+    "Actual",
+    "Mar 2027"
+   ],
+   "hide": true
+  }
+ },
+ "Landing.dc.html": {
+  "standalone": "landing",
+  "title": "Landing"
+ },
+ "SignIn.dc.html": {
+  "standalone": "signin",
+  "title": "Sign in"
+ },
+ "Workspace.dc.html": {
+  "standalone": "workspace",
+  "title": "Choose a workspace"
  }
 }

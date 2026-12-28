@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choose where to work</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F2EA}
+a{color:#16130F}a:hover{color:#B83A16}
+:root{--paper:#F6F2EA;--paper2:#EFE9DD;--sheet:#FBF9F4;--ink:#16130F;--ink2:#4A443B;--mute:#6B6458;--rule:#DCD3C3;--rule2:#CFC6B5;--red:#B83A16;--green:#2B6446}
+.f{font-family:Geist,system-ui,sans-serif;color:var(--ink);background:var(--paper);min-height:100vh;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+.f *{box-sizing:border-box}
+.num{font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:center;gap:8px;min-height:64px;padding:0 56px;border-bottom:1px solid var(--rule)}
+.name{font-size:20px;font-weight:600;letter-spacing:-.03em;text-decoration:none;color:var(--ink);margin-right:auto;min-height:44px;display:inline-flex;align-items:center}
+.lk{min-height:44px;padding:0 14px;display:inline-flex;align-items:center;font-size:15px;text-decoration:none;color:var(--ink)}
+.go{min-height:48px;padding:0 22px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);font:600 16px Geist,system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
+.go:hover{background:#2E2A24;color:var(--paper)}
+.alt{min-height:48px;padding:0 20px;border:1px solid var(--ink);background:transparent;color:var(--ink);font:500 16px Geist,system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
+.alt:hover{background:var(--paper2);color:var(--ink)}
+.tx{min-height:44px;border:0;padding:0;background:none;font:400 15px Geist,system-ui,sans-serif;color:var(--ink);text-decoration:underline;text-underline-offset:4px;cursor:pointer;display:inline-flex;align-items:center}
+.dot{color:var(--red)}
+.in{width:100%;min-height:50px;border:1px solid var(--ink);border-radius:0;background:#FFFFFF;padding:0 14px;font:400 17px Geist,system-ui,sans-serif;color:var(--ink)}
+.in::placeholder{color:#6B6458}
+.err{color:var(--red);font-size:15px;line-height:1.45;font-weight:500}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.mid{flex:1;display:flex;justify-content:center;padding:72px 18px}
+.box{width:100%;max-width:720px}
+.h1{margin:0;font-size:clamp(38px,4vw,56px);line-height:1;letter-spacing:-.045em;font-weight:600}
+.w{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:center;padding:20px 22px;border:1px solid var(--rule2);margin-top:-1px;text-decoration:none;color:var(--ink);background:var(--sheet)}
+.w:hover{background:var(--paper2);color:var(--ink)}
+.w.main{border:2px solid var(--ink);background:#FFFFFF;padding:28px 26px;margin:36px 0 28px}
+.w.main:hover{background:var(--sheet)}
+.w b{font-size:19px;letter-spacing:-.02em;font-weight:600}
+.w.main b{font-size:28px;letter-spacing:-.035em}
+.w .s{font-size:15px;line-height:1.45;color:var(--ink2)}
+.w .e{grid-row:1 / span 2;grid-column:2;font-size:15px;font-weight:600}
+@media (max-width:960px){.top{padding:0 18px}.mid{padding-top:40px}.w.main b{font-size:23px}}
+</style>
+</helmet>
+<div class="f">
+<header class="top"><a class="name" href="Landing.dc.html">SolidiFi</a><span style="font-size:15px;color:var(--ink2)">Pentatope</span><a class="lk" href="SignIn.dc.html">Sign out</a></header>
+<main class="mid"><div class="box">
+<h1 class="h1">Where are you working<span class="dot">?</span></h1>
+<a class="w main" href="Home.dc.html"><b>Meridian EPM</b><span class="s">Live company data. Nine things need you. The March close is on day 3 of 5.</span><span class="e">Open</span></a>
+<div style="font-size:15px;color:var(--ink2);margin-bottom:10px">Copies to practise in. Nothing here reaches the live numbers.</div>
+<a class="w" href="Home.dc.html"><b>Meridian EPM, Test</b><span class="s">Release R-14 is being checked here</span><span class="e" style="font-weight:500">Open</span></a>
+<a class="w" href="Home.dc.html"><b>Training copy</b><span class="s">Sample year with a finished close</span><span class="e" style="font-weight:500">Open</span></a>
+<label style="display:flex;align-items:center;gap:12px;min-height:48px;margin-top:20px;font-size:16px;cursor:pointer"><input type="checkbox" style="width:20px;height:20px;accent-color:#16130F;margin:0">Go straight to Meridian EPM next time</label>
+</div></main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

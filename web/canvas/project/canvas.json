@@ -308,8 +308,58 @@
    "page": "map",
    "x": 0,
    "y": 0,
-   "h": 3000,
-   "title": "Menus and actions"
+   "h": 3470,
+   "title": "Menus and clicks"
+  },
+  "Landing.dc.html": {
+   "expand": "fill",
+   "h": 2620,
+   "is_interactive": true,
+   "page": "front",
+   "title": "Landing",
+   "w": 1440,
+   "x": 0,
+   "y": 0
+  },
+  "SignIn.dc.html": {
+   "expand": "fill",
+   "h": 820,
+   "is_interactive": true,
+   "page": "front",
+   "title": "Sign in",
+   "w": 1440,
+   "x": 1520,
+   "y": 0
+  },
+  "Workspace.dc.html": {
+   "expand": "fill",
+   "h": 820,
+   "is_interactive": true,
+   "page": "front",
+   "title": "Choose a workspace",
+   "w": 1440,
+   "x": 3040,
+   "y": 0
+  },
+  "NoAccess.dc.html": {
+   "expand": "fill",
+   "h": 820,
+   "is_interactive": true,
+   "page": "front",
+   "title": "No access",
+   "w": 1440,
+   "x": 1520,
+   "y": 940
+  },
+  "NotFound.dc.html": {
+   "expand": "fill",
+   "h": 820,
+   "is_interactive": true,
+   "page": "front",
+   "title": "Page not found",
+   "w": 1440,
+   "x": 3040,
+   "y": 940
   }
  },
  "createdOnFiles": {
@@ -318,7 +368,7 @@
  },
  "designSystems": [],
  "launch": {
-  "file": "Home.dc.html",
+  "file": "Landing.dc.html",
   "view": "focused"
  },
  "notes": {},
@@ -353,9 +403,18 @@
   "Access.dc.html",
   "Boards.dc.html",
   "Allocations.dc.html",
-  "Roll.dc.html"
+  "Roll.dc.html",
+  "Landing.dc.html",
+  "SignIn.dc.html",
+  "Workspace.dc.html",
+  "NoAccess.dc.html",
+  "NotFound.dc.html"
  ],
  "pages": [
+  {
+   "id": "front",
+   "name": "Front door"
+  },
   {
    "id": "screens",
    "name": "Screens"

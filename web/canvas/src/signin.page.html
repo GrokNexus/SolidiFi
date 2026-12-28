@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F2EA}
+a{color:#16130F}a:hover{color:#B83A16}
+:root{--paper:#F6F2EA;--paper2:#EFE9DD;--sheet:#FBF9F4;--ink:#16130F;--ink2:#4A443B;--mute:#6B6458;--rule:#DCD3C3;--rule2:#CFC6B5;--red:#B83A16;--green:#2B6446}
+.f{font-family:Geist,system-ui,sans-serif;color:var(--ink);background:var(--paper);min-height:100vh;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+.f *{box-sizing:border-box}
+.num{font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:center;gap:8px;min-height:64px;padding:0 56px;border-bottom:1px solid var(--rule)}
+.name{font-size:20px;font-weight:600;letter-spacing:-.03em;text-decoration:none;color:var(--ink);margin-right:auto;min-height:44px;display:inline-flex;align-items:center}
+.lk{min-height:44px;padding:0 14px;display:inline-flex;align-items:center;font-size:15px;text-decoration:none;color:var(--ink)}
+.go{min-height:48px;padding:0 22px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);font:600 16px Geist,system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
+.go:hover{background:#2E2A24;color:var(--paper)}
+.alt{min-height:48px;padding:0 20px;border:1px solid var(--ink);background:transparent;color:var(--ink);font:500 16px Geist,system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
+.alt:hover{background:var(--paper2);color:var(--ink)}
+.tx{min-height:44px;border:0;padding:0;background:none;font:400 15px Geist,system-ui,sans-serif;color:var(--ink);text-decoration:underline;text-underline-offset:4px;cursor:pointer;display:inline-flex;align-items:center}
+.dot{color:var(--red)}
+.in{width:100%;min-height:50px;border:1px solid var(--ink);border-radius:0;background:#FFFFFF;padding:0 14px;font:400 17px Geist,system-ui,sans-serif;color:var(--ink)}
+.in::placeholder{color:#6B6458}
+.err{color:var(--red);font-size:15px;line-height:1.45;font-weight:500}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.mid{flex:1;display:flex;justify-content:center;padding:72px 18px}
+.box{width:100%;max-width:420px}
+.h1{margin:0;font-size:44px;line-height:1;letter-spacing:-.045em;font-weight:600}
+.p{margin:16px 0 0;font-size:17px;line-height:1.5;color:var(--ink2)}
+.l{display:block;font-size:16px;font-weight:600;margin:32px 0 8px}
+.box .go,.box .alt{width:100%}
+.or{display:flex;align-items:center;gap:14px;margin:22px 0;font-size:15px;color:var(--mute)}
+.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--rule2)}
+.pv{margin:36px 0 0;padding-top:14px;border-top:1px solid var(--rule);font-size:14px;line-height:1.5;color:var(--mute)}
+@media (max-width:960px){.top{padding:0 18px}.mid{padding-top:40px}}
+</style>
+</helmet>
+<div class="f">
+<header class="top"><a class="name" href="Landing.dc.html">SolidiFi</a></header>
+<main class="mid"><div class="box">
+<sc-if value="{{a}}" hint-placeholder-val="{{true}}"><form onSubmit="{{next}}" noValidate="{{yes}}">
+<h1 class="h1">Sign in<span class="dot">.</span></h1>
+<label class="l" for="em">Work email</label>
+<input class="in" id="em" type="email" autoComplete="username webauthn" placeholder="name@company.com" value="{{em}}" onChange="{{type}}" aria-invalid="{{bad}}" aria-describedby="eh">
+<div id="eh" style="margin:10px 0 14px;min-height:22px"><sc-if value="{{bad}}" hint-placeholder-val="{{false}}"><span class="err" role="alert">Enter a full email address, like name@company.com.</span></sc-if></div>
+<button class="go" type="submit">Continue</button>
+<div class="or">or</div>
+<a class="alt" href="Workspace.dc.html">Use a passkey</a>
+<p class="pv">Design preview: nothing you type is sent. An address ending in meridian.example opens the company sign-in, and any other gets a code.</p>
+</form></sc-if>
+<sc-if value="{{b}}" hint-placeholder-val="{{false}}"><div>
+<h1 class="h1">Meridian Group signs you in<span class="dot">.</span></h1>
+<p class="p">Your company checks who you are on its own page, then sends you straight back.</p>
+<a class="go" style="margin-top:32px" href="Workspace.dc.html">Continue to Meridian Group</a>
+<button class="tx" type="button" style="margin-top:14px" onClick="{{back}}"><span>Not {{em}}? Change email</span></button>
+</div></sc-if>
+<sc-if value="{{c}}" hint-placeholder-val="{{false}}"><form onSubmit="{{check}}" noValidate="{{yes}}">
+<h1 class="h1">Check your email<span class="dot">.</span></h1>
+<p class="p">We sent a six-digit code to {{em}}. It works for 10 minutes.</p>
+<label class="l" for="cd">Code</label>
+<input class="in num" id="cd" inputMode="numeric" autoComplete="one-time-code" value="{{cd}}" onChange="{{typeCode}}" aria-invalid="{{badCode}}" aria-describedby="ch" style="font-size:24px;letter-spacing:.2em">
+<div id="ch" style="margin:10px 0 14px;min-height:22px"><sc-if value="{{badCode}}" hint-placeholder-val="{{false}}"><span class="err" role="alert">{{why}}</span></sc-if></div>
+<sc-if value="{{full}}" hint-placeholder-val="{{false}}"><a class="go" href="Workspace.dc.html">Sign in</a></sc-if>
+<sc-if value="{{notFull}}" hint-placeholder-val="{{true}}"><button class="go" type="submit">Sign in</button></sc-if>
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 20px;margin-top:14px"><button class="tx" type="button" onClick="{{resend}}">{{rs}}</button><button class="tx" type="button" onClick="{{back}}">Change email</button></div>
+<p class="pv">Design preview: no email was sent. Any six digits work.</p>
+</form></sc-if>
+</div></main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = Object.assign({ st: 'a', em: '', bad: false, cd: '', badCode: false, rs: false }, this.state || {});
+    const em = s.em.trim(), ok = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em), dg = s.cd.replace(/\D/g, '');
+    return { a: s.st === 'a', b: s.st === 'b', c: s.st === 'c', em: s.em, bad: s.bad, yes: true, cd: s.cd, badCode: s.badCode,
+      full: dg.length === 6, notFull: dg.length !== 6,
+      why: dg.length ? 'The code has six digits. This has ' + dg.length + '.' : 'Enter the six-digit code from the email.',
+      rs: s.rs ? 'New code sent' : 'Send a new code',
+      type: (e) => this.setState({ em: e.target.value, bad: false }),
+      next: (e) => { e.preventDefault(); this.setState(ok ? { st: /@meridian\.example$/i.test(em) ? 'b' : 'c', bad: false } : { bad: true }); },
+      typeCode: (e) => this.setState({ cd: e.target.value, badCode: false }),
+      check: (e) => { e.preventDefault(); const go = e.target.querySelector && e.target.querySelector('a.go'); if (dg.length === 6) { if (go) go.click(); } else this.setState({ badCode: true }); },
+      resend: () => this.setState({ rs: true, cd: '', badCode: false }),
+      back: () => this.setState({ st: 'a', cd: '', badCode: false, rs: false }) };
+  }
+}
+</script>
+</body>
+</html>

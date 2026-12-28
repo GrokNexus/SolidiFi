@@ -60,37 +60,6 @@ a{color:var(--ink)}a:hover{color:var(--red)}
 .pg{font-family:Geist,system-ui,sans-serif;color:var(--ink);min-height:100vh;display:flex;align-items:flex-start;background-color:var(--paper);background-image:radial-gradient(rgba(22,19,15,.10) 1px,transparent 1.2px);background-size:22px 22px}
 .mono{font-family:"Geist Mono",ui-monospace,monospace}
 .lab{font-family:"Geist Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2)}
-.railw{position:sticky;top:0;height:100vh;flex:0 0 68px;z-index:20;transition:flex-basis .18s ease}
-.pin{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
-.pg:has(.pin:checked) .railw{flex-basis:272px}
-.rail{position:absolute;top:0;left:0;height:100%;width:68px;overflow:hidden;overflow-y:auto;box-sizing:border-box;border-right:1px solid var(--rule);padding:20px 0 18px;display:flex;flex-direction:column;background:var(--paper);transition:width .18s ease,box-shadow .18s ease}
-.railw:hover .rail,.railw:focus-within .rail,.pg:has(.pin:checked) .rail{width:272px}
-.railw:hover .rail,.railw:focus-within .rail{box-shadow:8px 0 0 rgba(22,19,15,.05);border-right-color:var(--ink)}
-.pg:has(.pin:checked) .rail{box-shadow:none;border-right-color:var(--rule)}
-.rail .x{opacity:0;transition:opacity .12s;white-space:nowrap}
-.railw:hover .rail .x,.railw:focus-within .rail .x,.pg:has(.pin:checked) .rail .x{opacity:1;transition-delay:.06s}
-.rtop{display:flex;align-items:center;gap:10px;padding:0 21px;margin-bottom:26px;min-height:44px}
-.rtop a{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none}
-.pinb{margin-left:auto;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border:1px solid var(--rule2);cursor:pointer;color:var(--ink2)}
-.pinb:hover{border-color:var(--ink);color:var(--ink)}
-.pg:has(.pin:checked) .pinb{background:var(--ink);border-color:var(--ink);color:var(--paper)}
-.pg:has(.pin:focus-visible) .pinb{outline:2px solid var(--red);outline-offset:2px}
-.nv{display:grid;grid-template-columns:24px 1fr auto;column-gap:12px;align-items:baseline;min-height:44px;padding:7px 18px 7px 22px;color:var(--ink);text-decoration:none;font-size:15px;position:relative;box-sizing:border-box}
-.nv .n{font-family:"Geist Mono",monospace;font-size:11.5px;color:var(--mute)}
-.nv .d{grid-column:2 / 4;font-size:12px;color:var(--mute);margin-top:1px}
-.nv:hover{color:var(--red);background:var(--paper2)}
-.nv[aria-current="page"]{font-weight:600}
-.nv[aria-current="page"] .n{color:var(--red)}
-.nv[aria-current="page"]::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;background:var(--red)}
-.sb{display:flex;align-items:center;min-height:36px;padding:0 0 0 58px;font-size:13.5px;color:var(--ink2);text-decoration:none}
-.sb:hover{color:var(--red)}
-.sb[aria-current="page"]{color:var(--ink);font-weight:500}
-.cnt{font-family:"Geist Mono",monospace;font-size:11px;color:var(--red)}
-.ncnt{position:absolute;left:44px;top:8px;width:6px;height:6px;border-radius:50%;background:var(--red)}
-.railw:hover .ncnt,.railw:focus-within .ncnt,.pg:has(.pin:checked) .ncnt{display:none}
-.grp{font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:0 0 2px;padding:0 22px;min-height:16px;position:relative}
-.grp::after{content:"";position:absolute;left:22px;width:24px;top:7px;border-top:1px solid var(--rule2)}
-.railw:hover .grp::after,.railw:focus-within .grp::after,.pg:has(.pin:checked) .grp::after{display:none}
 .ctx{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:18px 48px 0}
 .cx{display:flex;flex-wrap:wrap;border:1px solid var(--rule2);background:var(--sheet)}
 .cxb{min-height:36px;padding:0 12px;border:0;border-left:1px solid var(--rule);background:transparent;font:inherit;font-size:12.5px;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
@@ -174,11 +143,6 @@ button.st:hover{border-color:var(--ink)}
 .cols{display:grid;gap:28px;align-items:start}
 .mtop,.tabs,.mctx{display:none}
 
-.nv{grid-template-columns:24px 1fr auto !important}
-.nv .ico{align-self:center}
-.nv[aria-current="page"] .ico{color:var(--red)}
-.railw:hover .rail{transition-delay:.35s}
-.railw:hover .rail .x{transition-delay:.45s}
 .tbar{position:sticky;top:0;z-index:8;display:flex;align-items:center;gap:10px;min-height:52px;padding:0 20px 0 24px;background:rgba(246,242,234,.96);border-bottom:1px solid var(--rule)}
 .pop{position:relative}
 .pop>summary{list-style:none;cursor:pointer}
@@ -282,27 +246,64 @@ button.st:hover{border-color:var(--ink)}
 }
 '''
 
-def rail(active, sub, mode='use'):
-    """The menu as a left panel: 64 px of icons, opens after a short hover or on focus, and a pin keeps it open so the page narrows."""
-    pin_svg = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>'
+SHELL_CSS = r'''
+.railw{position:sticky;top:0;height:100vh;flex:0 0 88px;z-index:20}
+.rail{height:100%;width:88px;overflow-y:auto;box-sizing:border-box;border-right:1px solid var(--rule);display:flex;flex-direction:column;background:var(--paper)}
+.rbr{flex:none;display:flex;align-items:center;justify-content:center;min-height:52px;border-bottom:1px solid var(--rule);font-size:16px;font-weight:600;letter-spacing:-.02em;color:var(--ink);text-decoration:none;margin-bottom:8px}
+.nv{flex:none;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:62px;color:var(--ink2);text-decoration:none;font-size:12.5px;line-height:1.2}
+.nv:hover{color:var(--ink);background:var(--paper2)}
+.nv[aria-current]{color:var(--ink);font-weight:600;background:var(--paper2)}
+.nv[aria-current]::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--red)}
+.nv .cnt{position:absolute;top:7px;left:50px;min-width:17px;box-sizing:border-box;padding:0 5px;border-radius:9px;background:var(--red);color:#FFFFFF;font-family:Geist,system-ui,sans-serif;font-size:11px;font-weight:600;line-height:17px;text-align:center}
+.nv:focus-visible,.rbr:focus-visible,.atabs a:focus-visible{outline-offset:-3px}
+.atabs{display:flex;padding:0 18px;border-bottom:1px solid var(--rule);background:var(--paper);overflow-x:auto;scrollbar-width:none}
+.atabs a{flex:none;display:inline-flex;align-items:center;min-height:44px;padding:0 14px;font-size:14px;color:var(--ink2);text-decoration:none;white-space:nowrap;box-shadow:inset 0 0 0 transparent}
+.atabs a:hover{color:var(--ink);background:var(--paper2)}
+.atabs a[aria-current]{color:var(--ink);font-weight:600;box-shadow:inset 0 -3px 0 var(--red);scroll-initial-target:nearest}
+.tbar{gap:8px;padding-right:12px}
+.appb>span:first-child{white-space:nowrap}
+.g{min-width:0}.g td{min-width:66px}.g th.hl{min-width:210px}
+@media (max-width:1720px){.povs .k{display:none}.sbox{min-width:0}}
+.sbox span{white-space:nowrap}
+@media (max-width:1200px){.povs>span:nth-child(2),.povs>span:nth-child(3){display:none}}
+@media (max-width:1360px){.sbox{min-width:0}.sbox span{display:none}}
+@media (max-width:860px){.atabs{padding:0 2px}.hd>*,.sec>*,.cols>*{min-width:0}.wrap,.bar{overflow-x:auto}}
+select{max-width:100%;min-width:0}.pv>*{min-width:0}
+@media (max-width:1100px){.sec,.wrap{overflow-x:auto}}
+'''
+
+# Since 2026-12-27 (front door redesign): an always-open 88 px rail of areas with their names under the icons, and the
+# area's pages as tabs across the top. Use areas: Home, Inbox, Plan, Close, Report, AI. Build areas: one per item.
+AREA = {'Planning': 'Plan', 'Reports': 'Report', 'Boards': 'Report', 'Publish': 'Report'}
+RAIL_USE = [('Home', 'Home.dc.html', None, 'Home'), ('Inbox', 'Approvals.dc.html', '9', 'Inbox'), ('Plan', 'Grid.dc.html', None, 'Planning'),
+            ('Close', 'Close.dc.html', None, 'Close'), ('Report', 'Reports.dc.html', None, 'Reports'), ('AI', 'AI.dc.html', '2', 'AI')]
+RAIL_BUILD = [(l, h, c, l) for _, items in BUILD for l, h, c, _s in items]
+ATABS = {'Plan': [('Operating expenses', 'Grid.dc.html'), ('Workforce', 'Workforce.dc.html'), ('Revenue', 'Revenue.dc.html'), ('Capital spending', 'Capex.dc.html'),
+                  ('Cash flow', 'CashFlow.dc.html'), ('Allocations', 'Allocations.dc.html'), ('Forecast roll', 'Roll.dc.html')],
+         'Close': [s for _, items in USE for l, h, c, subs in items if l == 'Close' for s in subs],
+         'Report': [('Reports', 'Reports.dc.html'), ('Boards', 'Boards.dc.html'), ('Publish', 'Publish.dc.html')]}
+
+def rail(active, sub, mode='use', f=''):
+    """The menu as an always-open 88 px rail: each area's icon with its name under it, and a count where work waits."""
+    area = AREA.get(active, active)
     out = ['<div class="railw"><nav class="rail" aria-label="Main">',
-           '<div class="rtop"><a href="Home.dc.html" aria-label="Universal Ledger, home">' + LOGO.format(s=26) +
-           '<span class="x" style="font-weight:600;font-size:16px;letter-spacing:-.02em">Universal Ledger</span></a>'
-           f'<label class="pinb x" for="pin-menu" title="Pin the menu open">{pin_svg}</label></div>']
-    for gi, (g, items) in enumerate(BUILD if mode == 'build' else USE):
-        out.append(f'<p class="grp"{" style=\"margin-top:14px\"" if gi else ""}><span class="x">{g}</span></p>')
-        for label, href, cnt, subs in items:
-            cur = label == active
-            c = f'<span class="cnt x">{cnt}</span><span class="ncnt" aria-hidden="true"></span>' if cnt else '<span></span>'
-            out.append(f'<a class="nv" href="{href}"{" aria-current=\"page\"" if cur else ""} aria-label="{label}">{icon(label)}<span class="x">{label}</span>{c}'
-                       f'<span class="d x">{DESC.get(label, "")}</span></a>')
-            if cur and subs:
-                for sl, sh in subs:
-                    out.append(f'<a class="sb x" href="{sh}"{" aria-current=\"page\"" if sl == sub else ""}>{sl}</a>')
-    other = ('Use', 'Home.dc.html', 'Back to the numbers') if mode == 'build' else ('Build', 'Apps.dc.html', 'Models, rules, screens, access')
-    out.append(f'<div style="margin-top:auto;padding:16px 0 0"><a class="nv" href="{other[1]}" aria-label="Switch to {other[0]} mode">{icon("Screens" if mode != "build" else "Home")}<span class="x">Switch to {other[0].lower()} mode</span><span></span><span class="d x">{other[2]}</span></a></div>')
+           '<a class="rbr" href="Home.dc.html" aria-label="SolidiFi, home">SolidiFi</a>']
+    for label, href, cnt, ic in (RAIL_BUILD if mode == 'build' else RAIL_USE):
+        cur = (' aria-current="page"' if href == f else ' aria-current="true"') if label == area else ''
+        aria = f' aria-label="{label}, {cnt} waiting"' if cnt else ''
+        c = f'<span class="cnt" aria-hidden="true">{cnt}</span>' if cnt else ''
+        out.append(f'<a class="nv" href="{href}"{cur}{aria}>{icon(ic, 20)}<span>{label}</span>{c}</a>')
     out.append('</nav></div>')
     return '\n'.join(out)
+
+def atabs(active, sub, f):
+    """The area's pages as tabs under the top bar. aria-current is "page" on the page itself, "true" on a view inside it."""
+    area = AREA.get(active, active)
+    if area not in ATABS:
+        return ''
+    cur = sub or active
+    links = ''.join(f'<a href="{h}"{(" aria-current=\"page\"" if h == f or f == "NoAccess.dc.html" else " aria-current=\"true\"") if l == cur else ""}>{l}</a>' for l, h in ATABS[area])
+    return f'<nav class="atabs" aria-label="{area} pages">{links}</nav>\n'
 
 SEARCH_RESULTS = (
     '<ul class="sres">'
@@ -319,7 +320,7 @@ SEARCH_RESULTS = (
 
 def search_box(mobile=False):
     head = ('<summary aria-label="Search" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--ink)">' + icon('Search', 20, 1.7) + '</summary>') if mobile else \
-           ('<summary class="sbox">' + icon('Search', 16) + '<span>Search or run an action</span><span class="kbd">Ctrl K</span></summary>')
+           ('<summary class="sbox">' + icon('Search', 16) + '<span>Search</span><span class="kbd">Ctrl K</span></summary>')
     return (f'<details class="pop{" mpop" if mobile else ""}">{head}<div class="popb" style="min-width:{"min(360px,92vw)" if mobile else "420px"}">'
             '<label class="lab" for="q" style="display:block;margin-bottom:6px">Search everything</label>'
             '<input id="q" class="srin" type="search" placeholder="Type a name, code or action" value="travel">'
@@ -369,7 +370,7 @@ BELL = ('<details class="pop rgt"><summary class="tbtn" aria-label="Notification
         '<a class="new" href="#">Notification settings</a></div></details>')
 
 def avatar():
-    rows = [('Profile and clearance', 'Access.dc.html'), ('Preferences: numbers, dates, density', '#'), ('Delegate my approvals', 'Access.dc.html'), ('Keyboard shortcuts  ?', '#'), ('Help and what is new', '#'), ('Sign out', '#')]
+    rows = [('Profile and clearance', 'Access.dc.html'), ('Preferences: numbers, dates, density', '#'), ('Delegate my approvals', 'Access.dc.html'), ('Keyboard shortcuts  ?', '#'), ('Help and what is new', '#'), ('Sign out', 'SignIn.dc.html')]
     return ('<details class="pop rgt"><summary class="tbtn av" aria-label="Pentatope, account menu"><span>PT</span></summary>'
             '<div class="popb mlist" style="min-width:300px"><div style="padding:6px 8px 10px;border-bottom:1px solid var(--rule);margin-bottom:6px"><b>Pentatope</b><br><span style="font-size:12.5px;color:var(--mute)">FP&amp;A lead · Internal clearance · Model builder</span></div>'
             + ''.join(f'<a href="{h}">{l}</a>' for l, h in rows) + '</div></details>')
@@ -396,7 +397,7 @@ def mtop(p):
                 '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M15 5l-7 7 7 7"/></svg></a>'
                 f'<span style="font-weight:600;font-size:15.5px;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{title}</span>')
     else:
-        left = '<span style="display:flex;align-items:center;gap:9px;padding-left:12px">' + LOGO.format(s=22) + '<span style="font-weight:600;font-size:15.5px;letter-spacing:-.02em">Universal Ledger</span></span>'
+        left = '<span style="display:flex;align-items:center;gap:9px;padding-left:12px">' + LOGO.format(s=22) + '<span style="font-weight:600;font-size:15.5px;letter-spacing:-.02em">SolidiFi</span></span>'
     return ('<div class="mtop" style="position:sticky;top:0;z-index:7;min-height:56px;padding:0 4px;align-items:center;gap:2px;background:rgba(246,242,234,.97);border-bottom:1px solid var(--rule)">'
             + left + '<span style="margin-left:auto"></span>' + pov(p, True) + search_box(True) + '</div>')
 
@@ -405,11 +406,12 @@ def tabs(active):
     out = ['<nav class="tabs" aria-label="Main" style="position:fixed;left:0;right:0;bottom:0;z-index:6;background:rgba(246,242,234,.97);border-top:1px solid var(--ink);padding:6px 6px calc(6px + env(safe-area-inset-bottom))">']
     for l, h in TABS:
         cur = l == active
-        badge = '<span style="position:absolute;top:4px;margin-left:22px;font-size:10.5px;color:#FFFFFF;background:var(--red);border-radius:8px;padding:0 5px;line-height:15px">6</span>' if l == 'Inbox' else ''
+        badge = '<span style="position:absolute;top:4px;margin-left:22px;font-size:10.5px;color:#FFFFFF;background:var(--red);border-radius:8px;padding:0 5px;line-height:15px">9</span>' if l == 'Inbox' else ''
         out.append(f'<a href="{h}"{" aria-current=\"page\"" if cur else ""} style="flex:1;position:relative;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-decoration:none;color:{"var(--ink)" if cur else "var(--ink2)"};font-size:12px;{"font-weight:600" if cur else ""}">{icon("Planning" if l == "Plan" else l, 20)}{badge}{l}</a>')
     more = ''.join(f'<a href="{h}">{icon(l)}{l}</a>' for _, items in USE for l, h, _c, _s in items if l not in ('Home', 'Inbox', 'Planning', 'Close')) + \
            '<span class="lab" style="display:block;padding:8px 8px 2px">Build (view on phone)</span>' + \
-           ''.join(f'<a href="{h}">{icon(l)}{l}</a>' for _, items in BUILD for l, h, _c, _s in items)
+           ''.join(f'<a href="{h}">{icon(l)}{l}</a>' for _, items in BUILD for l, h, _c, _s in items) + \
+           '<span class="lab" style="display:block;padding:8px 8px 2px">Pentatope</span><a href="SignIn.dc.html">Sign out</a>'
     out.append('<details class="pop" style="flex:1;display:flex"><summary style="flex:1;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;color:var(--ink2)">'
                + icon('More', 20, 2.4) + 'More</summary><div class="popb mlist">' + more + '</div></details>')
     out.append('</nav>')
@@ -421,6 +423,12 @@ RO = ('<div class="ro" role="status"><span class="lk"><svg aria-hidden="true" wi
 
 PAGES = json.load(open(os.path.join(SRC, 'pages.json')))
 for f, p in PAGES.items():
+    if p.get('standalone'):
+        # front door pages (2026-12-27): no shell, so each is kept whole in src/<name>.page.html and copied as is
+        html = open(os.path.join(SRC, p['standalone'] + '.page.html')).read()
+        open(os.path.join(OUT, f), 'w').write(html)
+        print(f, len(html))
+        continue
     body = open(os.path.join(SRC, p['src'] + '.body.html')).read()
     js = open(os.path.join(SRC, p['src'] + '.js')).read() if os.path.exists(os.path.join(SRC, p['src'] + '.js')) else 'class Component extends DCLogic {\n  renderVals() { return {}; }\n}\n'
     if p.get('grid'):
@@ -430,6 +438,7 @@ for f, p in PAGES.items():
     cf = p.get('css_file') or []
     cf = [cf] if isinstance(cf, str) else cf
     css = CSS + ''.join(open(os.path.join(SRC, c + '.css')).read() for c in cf)
+    css = (css if css.endswith('\n') else css + '\n') + SHELL_CSS.lstrip('\n')
     html = f'''<!doctype html>
 <html lang="en">
 <head>
@@ -445,14 +454,13 @@ for f, p in PAGES.items():
 <style>{css}</style>
 </helmet>
 <div class="pg reg-{p.get('reg', 'in')}">
-<input class="pin" type="checkbox" id="pin-menu" aria-label="Keep the menu open">
 <input class="live" type="radio" name="asof" id="asof-live" checked aria-label="Read live data">
 <input class="past" type="radio" name="asof" id="past-view" aria-label="Read the ledger as of 2 April 2027, 09:14">
-{rail(p['menu'], p.get('sub'), p.get('mode', 'use'))}
+{rail(p['menu'], p.get('sub'), p.get('mode', 'use'), f)}
 <div style="flex:1 1 auto;min-width:0">
 {tbar(p)}
 {mtop(p)}
-{RO}
+{atabs(p['menu'], p.get('sub'), f)}{RO}
 {body}
 {tabs(p.get('tab'))}
 </div>

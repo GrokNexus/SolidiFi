@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SolidiFi</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F2EA}
+a{color:#16130F}a:hover{color:#B83A16}
+:root{--paper:#F6F2EA;--paper2:#EFE9DD;--sheet:#FBF9F4;--ink:#16130F;--ink2:#4A443B;--mute:#6B6458;--rule:#DCD3C3;--rule2:#CFC6B5;--red:#B83A16;--green:#2B6446}
+.f{font-family:Geist,system-ui,sans-serif;color:var(--ink);background:var(--paper);min-height:100vh;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+.f *{box-sizing:border-box}
+.num{font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:center;gap:8px;min-height:64px;padding:0 56px;border-bottom:1px solid var(--rule)}
+.name{font-size:20px;font-weight:600;letter-spacing:-.03em;text-decoration:none;color:var(--ink);margin-right:auto;min-height:44px;display:inline-flex;align-items:center}
+.lk{min-height:44px;padding:0 14px;display:inline-flex;align-items:center;font-size:15px;text-decoration:none;color:var(--ink)}
+.go{min-height:48px;padding:0 22px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);font:600 16px Geist,system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
+.go:hover{background:#2E2A24;color:var(--paper)}
+.alt{min-height:48px;padding:0 20px;border:1px solid var(--ink);background:transparent;color:var(--ink);font:500 16px Geist,system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
+.alt:hover{background:var(--paper2);color:var(--ink)}
+.tx{min-height:44px;border:0;padding:0;background:none;font:400 15px Geist,system-ui,sans-serif;color:var(--ink);text-decoration:underline;text-underline-offset:4px;cursor:pointer;display:inline-flex;align-items:center}
+.dot{color:var(--red)}
+.in{width:100%;min-height:50px;border:1px solid var(--ink);border-radius:0;background:#FFFFFF;padding:0 14px;font:400 17px Geist,system-ui,sans-serif;color:var(--ink)}
+.in::placeholder{color:#6B6458}
+.err{color:var(--red);font-size:15px;line-height:1.45;font-weight:500}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:64px;padding:72px 56px 88px;align-items:start}
+.h1{margin:0;font-size:clamp(46px,5.2vw,76px);line-height:.96;letter-spacing:-.05em;font-weight:600;text-wrap:balance}
+.lead{margin:26px 0 0;font-size:20px;line-height:1.45;color:var(--ink2);max-width:460px}
+.sheet{border:1px solid var(--ink);background:var(--sheet)}
+.cap{display:flex;justify-content:space-between;gap:16px;padding:16px 22px;border-bottom:1px solid var(--ink);font-size:14px;color:var(--ink2)}
+.cap b{color:var(--ink);font-weight:600}
+.row{width:100%;display:grid;grid-template-columns:minmax(0,1fr) 104px 104px 104px;gap:8px;align-items:center;min-height:46px;padding:0 22px;border:0;border-bottom:1px solid var(--rule);background:transparent;font:400 16px Geist,system-ui,sans-serif;color:var(--ink);text-align:right;cursor:pointer}
+.row>:first-child{text-align:left}
+.row:hover{background:var(--paper2)}
+.row .v{text-decoration:underline;text-decoration-color:var(--rule2);text-underline-offset:5px;font-weight:500}
+.row:last-of-type .v{font-weight:600}
+.row:hover .v{text-decoration-color:var(--ink)}
+.row[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.row[aria-pressed="true"] .v{text-decoration-color:#E2603A;text-decoration-thickness:2px}
+.row[aria-pressed="true"] .d{color:var(--paper) !important}
+.hdr{cursor:default;min-height:36px;font-size:13px;color:var(--mute)}
+.hdr:hover{background:transparent}
+.tr{padding:22px;border-top:1px solid var(--ink);margin-top:-1px;min-height:252px}
+.tr ol{list-style:none;margin:16px 0 0;padding:0}
+.tr li{position:relative;padding:0 0 18px 28px;font-size:16px;line-height:1.45}
+.tr li::before{content:"";position:absolute;left:0;top:6px;width:11px;height:11px;background:var(--ink)}
+.tr li::after{content:"";position:absolute;left:5px;top:17px;bottom:-6px;width:1px;background:var(--ink)}
+.tr li:last-child{padding-bottom:0}
+.tr li:last-child::before{background:var(--red)}
+.tr li:last-child::after{display:none}
+.tr .s{display:block;color:var(--ink2);font-size:15px}
+.band{padding:88px 56px;border-top:1px solid var(--ink)}
+.h2{margin:0;font-size:clamp(34px,4vw,60px);line-height:1;letter-spacing:-.045em;font-weight:600;max-width:15ch;text-wrap:balance}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:52px;border:1px solid var(--ink)}
+.three>div{padding:26px;border-left:1px solid var(--ink);background:var(--sheet);display:flex;flex-direction:column;gap:10px}
+.three>div:first-child{border-left:0}
+.three h3{margin:0;font-size:22px;letter-spacing:-.02em;font-weight:600}
+.three p{min-height:48px;margin:0;font-size:16px;line-height:1.5;color:var(--ink2)}
+.big{font-size:46px;letter-spacing:-.045em;font-weight:600;line-height:1;margin:26px 0 4px}
+.ln{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--rule);padding-top:10px;font-size:15px}
+.dark{background:var(--ink);color:var(--paper)}
+.no{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:64px}
+.no dl{margin:0}
+.no dt{font-size:28px;line-height:1.15;letter-spacing:-.03em;font-weight:600;border-top:1px solid #5B554B;padding:22px 0 0}
+.no dd{margin:8px 0 30px;font-size:17px;line-height:1.5;color:#D9D1C2;max-width:56ch}
+.ask{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:64px;align-items:start}
+.ask form,.ask .done{max-width:520px}
+.foot{display:flex;align-items:center;gap:16px;padding:20px 56px;border-top:1px solid var(--rule);font-size:15px}
+@media (max-width:960px){
+.top,.foot{padding-left:18px;padding-right:18px}.top .how{display:none}
+.hero,.no,.ask{grid-template-columns:minmax(0,1fr);gap:36px}
+.hero{padding:40px 18px 56px}.band{padding:56px 18px}
+.row{grid-template-columns:minmax(0,1fr) 78px 92px;padding:0 14px;font-size:15px}.row .bu{display:none}
+.cap,.tr{padding-left:14px;padding-right:14px}
+.three{grid-template-columns:minmax(0,1fr)}.three>div{border-left:0;border-top:1px solid var(--ink)}.three>div:first-child{border-top:0}.big{margin-top:10px}
+}
+</style>
+</helmet>
+<div class="f">
+<header class="top"><a class="name" href="#top" id="top">SolidiFi</a><a class="lk how" href="#jobs">How it works</a><a class="lk how" href="#rules">Controls</a><a class="lk" href="SignIn.dc.html">Sign in</a></header>
+<main>
+<section class="hero">
+<div>
+<h1 class="h1">Click a number. See where it came from<span class="dot">.</span></h1>
+<p class="lead">SolidiFi is one ledger for planning, closing and reporting, so finance never has to trace a figure through old spreadsheets.</p>
+<div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:34px"><a class="go" href="#demo">Book a demo</a></div>
+</div>
+<div class="sheet">
+<div class="cap"><span><b>Operating expenses</b>, first half of 2027</span><span>Sample company, USD</span></div>
+<div class="row hdr"><span>Pick a line</span><span>Forecast</span><span class="bu">Budget</span><span>Over budget</span></div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="7"><button type="button" class="row num" onClick="{{r.pick}}" aria-pressed="{{r.on}}" style="{{r.w}}"><span>{{r.n}}</span><span class="v">{{r.v}}</span><span class="bu">{{r.b}}</span><span class="d" style="{{r.c}}">{{r.d}}</span></button></sc-for>
+<div class="tr" aria-live="polite"><div style="font-size:19px;font-weight:600;letter-spacing:-.02em">{{t.h}}</div>
+<ol><sc-for list="{{t.s}}" as="x" hint-placeholder-count="3"><li>{{x.a}}<span class="s">{{x.b}}</span></li></sc-for></ol></div>
+</div>
+</section>
+
+<section class="band" id="jobs">
+<h2 class="h2">Type it once. Plan, close and report all use it<span class="dot">.</span></h2>
+<div class="three num">
+<div><h3>Plan</h3><p>Budgets and forecasts in a grid that works like Excel.</p><div class="big">40,800</div><div class="ln"><span>Travel forecast, first half</span><span>typed by Engineering</span></div></div>
+<div><h3>Close</h3><p>Loads, journals, intercompany, rates and consolidation, in order.</p><div class="big">12,400</div><div class="ln"><span>January and February of it</span><span>actual, locked</span></div></div>
+<div><h3>Report</h3><p>Statements, boards and packs that read the ledger, never a copy.</p><div class="big">13.3%</div><div class="ln"><span>Travel over budget</span><span>4,800 on 36,000</span></div></div>
+</div>
+</section>
+
+<section class="band dark" id="rules">
+<div class="no">
+<h2 class="h2">Three things it will refuse to do<span style="color:#E2603A">.</span></h2>
+<dl>
+<dt>Change a closed month</dt><dd>Once March is locked it stays as reported. A correction is a new entry, with a name and a date on it.</dd>
+<dt>Let AI post a number</dt><dd>AI can draft a forecast or explain a variance. A person with the right role decides whether it counts.</dd>
+<dt>Let you approve your own work</dt><dd>Whoever prepares a journal or a plan can’t be the one who signs it off.</dd>
+</dl>
+</div>
+</section>
+
+<section class="band" id="demo" style="border-top:0">
+<div class="ask">
+<h2 class="h2">See it with your own chart of accounts<span class="dot">.</span></h2>
+<sc-if value="{{open}}" hint-placeholder-val="{{true}}"><form onSubmit="{{send}}" noValidate="{{yes}}">
+<label for="em" style="display:block;font-size:16px;font-weight:600;margin-bottom:8px">Work email</label>
+<input class="in" id="em" type="email" autoComplete="email" placeholder="name@company.com" value="{{em}}" onChange="{{type}}" aria-invalid="{{bad}}" aria-describedby="emh">
+<div id="emh" style="margin:10px 0 20px;min-height:22px"><sc-if value="{{bad}}" hint-placeholder-val="{{false}}"><span class="err" role="alert">Enter a full email address, like name@company.com.</span></sc-if></div>
+<button class="go" type="submit">Book a demo</button>
+<p style="margin:18px 0 0;font-size:14px;color:var(--mute)">Design preview: this form doesn’t send anything yet.</p>
+</form></sc-if>
+<sc-if value="{{sent}}" hint-placeholder-val="{{false}}"><div class="done" role="status"><div style="font-size:26px;line-height:1.2;font-weight:600;letter-spacing:-.03em">Thanks. We’ll write to {{em}} to set a time.</div><p style="font-size:17px;line-height:1.5;color:var(--ink2)">Have a trial balance ready if you can. It makes the demo about your numbers.</p><button class="tx" type="button" onClick="{{again}}">Use a different email</button><p style="margin:14px 0 0;font-size:14px;color:var(--mute)">Design preview: nothing was sent.</p></div></sc-if>
+</div>
+</section>
+</main>
+<footer class="foot"><span style="font-weight:600;margin-right:auto">SolidiFi</span><a class="lk" href="SignIn.dc.html">Sign in</a></footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = Object.assign({ k: 4, em: '', bad: false, sent: false }, this.state || {});
+    const R = [
+      ['Salaries', 616800, 606000, [['Headcount times average salary, month by month', 'Calculated in the Workforce plan and sent here'], ['May is 109,200', '9 engineers at 8,800 plus 4 product people at 7,500'], ['An engineer joins in May', 'That takes the team from 8 engineers to 9']]],
+      ['Benefits', 135696, 134000, [['22% of salaries', 'A rule in the Workforce plan'], ['22% of 616,800 is 135,696', 'When salaries move, this moves with them']]],
+      ['Rent', 108000, 108000, [['18,000 a month for six months', 'Typed into the Opex plan'], ['Entered by the Facilities team', 'Exactly on budget']]],
+      ['Depreciation', 24900, 24900, [['One asset: a build cluster that cost 149,400', 'From the Capital spending plan'], ['Spread over 36 months, so 4,150 a month', 'Straight line'], ['Six months make 24,900', 'Exactly on budget']]],
+      ['Travel', 40800, 36000, [['January and February: 12,400 spent', 'Loaded from the general ledger and locked'], ['March to June: 28,400 expected', 'Typed by Engineering finance'], ['4,800 over a budget of 36,000', 'The budget was approved on 12 January']]],
+      ['Other', 18600, 18000, [['3,100 a month for six months', 'Typed by Engineering finance'], ['600 over a budget of 18,000', 'The budget was approved on 12 January']]],
+      ['Total', 944796, 926900, [['Salaries and benefits make 752,496 of it', 'Both come from the Workforce plan'], ['Rent, travel, depreciation and other make 192,300', 'Add the lines above and you get the same figure'], ['17,896 over budget, or 1.9%', 'Salaries are the largest part of that, at 10,800']]]
+    ];
+    const n = (x) => x.toLocaleString('en-US');
+    const rows = R.map((r, i) => {
+      const d = r[1] - r[2];
+      return { n: r[0], v: n(r[1]), b: n(r[2]), d: d ? n(d) : 'None', c: d ? 'color:#B83A16;font-weight:500' : 'color:#6B6458', w: i === 6 ? 'font-weight:600;border-top:1px solid #16130F' : '', on: s.k === i, pick: () => this.setState({ k: i }) };
+    });
+    const t = { h: R[s.k][0] + ', ' + n(R[s.k][1]), s: R[s.k][3].map((x) => ({ a: x[0], b: x[1] })) };
+    const ok = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.em.trim());
+    return { rows, t, em: s.em, bad: s.bad, yes: true, open: !s.sent, sent: s.sent,
+      type: (e) => this.setState({ em: e.target.value, bad: false }),
+      send: (e) => { e.preventDefault(); this.setState(ok ? { sent: true, bad: false } : { bad: true }); },
+      again: () => this.setState({ sent: false, em: '' }) };
+  }
+}
+</script>
+</body>
+</html>
