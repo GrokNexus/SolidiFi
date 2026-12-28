@@ -93,13 +93,15 @@ const changeOnAnotherScreen = async (page: Page, where: string, value: string) =
   await other.dispose();
 };
 
-for (const choice of ['Keep mine', 'Take now'] as const) {
+// each run types its own number: the second run's cell already holds the first run's 1,234.00, and typing a value a
+// cell already holds is no edit
+for (const [choice, typed] of [['Keep mine', '1234'], ['Take now', '5678']] as const) {
   test(`a cell changed since it was read asks before it saves: ${choice}`, async ({ page }) => {
     await signIn(page);
     const cell = openCell(page);
     const where = (await cell.getAttribute('data-cell')) as string;
     await cell.click();
-    await page.keyboard.type('1234');
+    await page.keyboard.type(typed);
     await page.keyboard.press('Enter');
     await changeOnAnotherScreen(page, where, '777');
     await page.getByRole('button', { name: 'Submit 1 change' }).click();
