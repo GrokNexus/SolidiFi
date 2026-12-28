@@ -75,13 +75,14 @@ test('an emptied cell saves empty', async ({ page }) => {
   await expect(page.locator(`[data-cell="${where}"]`)).not.toHaveAttribute('aria-readonly', 'true');
 });
 
-// decisions 163 and 164: someone else changes the cell after the page was read. The save is refused as a whole; the
-// dialog shows what you read, what is there now and who changed it; Keep mine saves yours only after you chose it, Take
-// now drops your edit and leaves theirs.
-const changeAsApprover = async (page: Page, where: string, value: string) => {
+// decisions 163 and 164: the cell changes on a second screen after the page was read. The save is refused as a whole;
+// the dialog shows what you read, what is there now and who changed it; Keep mine saves yours only after you chose it,
+// Take now drops your edit and leaves the other number. The second screen signs in as the same Planner, so its page has
+// the same rows (another person may see other rows, and the cell would be another one).
+const changeOnAnotherScreen = async (page: Page, where: string, value: string) => {
   const grid = await page.getByRole('combobox', { name: 'Grid' }).inputValue();
   const other = await playwrightRequest.newContext({ baseURL: 'http://127.0.0.1:8766' });
-  await other.post('/v1/dev/sign-in', { data: { person: 'Approver' } });
+  await other.post('/v1/dev/sign-in', { data: { person: 'Planner' } });
   const v = await (await other.post(`/v1/grids/${grid}/view`, { data: { context: {}, expanded: {}, page: 1, page_size: 200 } })).json();
   const [r, c] = where.split('|').map(Number);
   const clean = (o: Record<string, string | null>) => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== null));
@@ -100,11 +101,11 @@ for (const choice of ['Keep mine', 'Take now'] as const) {
     await cell.click();
     await page.keyboard.type('1234');
     await page.keyboard.press('Enter');
-    await changeAsApprover(page, where, '777');
+    await changeOnAnotherScreen(page, where, '777');
     await page.getByRole('button', { name: 'Submit 1 change' }).click();
     const dialog = page.getByRole('dialog', { name: 'Changed since you read it' });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText('Approver');
+    await expect(dialog).toContainText('Planner');
     await expect(dialog).toContainText('7.77');
     await expect(dialog.getByRole('button', { name: 'Save my choices' })).toBeDisabled();
     await dialog.getByRole('button', { name: choice }).click();
