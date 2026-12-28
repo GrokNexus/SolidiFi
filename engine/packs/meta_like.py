@@ -39,3 +39,14 @@ EXT = {
          'statement_class': ['expense'], 'exclude_accounts': ['Allocated_In', 'Allocated_Out']},
     ],
 }
+
+# decision 202: a meaning card on every measure and qualifier this pack adds (Pentatope's "Every measure", 2026-12-28)
+EXT['meanings'] = [
+    dict(dim='Account', code='Ad_Revenue', description='Revenue from advertising shown in the apps', synonyms=['advertising revenue', 'ads'], owner='FP&A', example='Ads shown in March'),
+    dict(dim='Account', code='Hardware_Revenue', description='Revenue from selling devices such as headsets', synonyms=['device revenue'], owner='FP&A', example='Headsets sold in March'),
+    dict(dim='Account', code='Infrastructure_Cost', description='The cost of data centres, servers and network', synonyms=['infra cost', 'data centre cost'], owner='Infrastructure finance', example='Power and depreciation of a data centre'),
+    dict(dim='Account', code='Content_Review', description='The cost of reviewing content for safety and policy', synonyms=['trust and safety', 'moderation'], owner='FP&A', example='Review vendors\' fees in March'),
+    dict(dim='Account', code='Compute_Units', description='Compute used, in compute units', synonyms=['compute', 'CU'], owner='Infrastructure finance', example='Compute used by one app in March'),
+    dict(dimension='App', description='The app that revenue and costs are booked to', synonyms=['product', 'application'], owner='FP&A', example='The messaging app'),
+    dict(dimension='AdMarket', description='The country or region where ads were shown', synonyms=['ad market', 'market', 'geo'], owner='FP&A', example='Germany'),
+]

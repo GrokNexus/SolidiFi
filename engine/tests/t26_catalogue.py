@@ -89,6 +89,25 @@ def main():
     s.commit()
     R['body_matching_schema_accepted'] = s.one("select count(*) from ul.definition where tenant_id = ul.t() and kind = 'materiality'") == 1
 
+    # ------------------------------------------------------------------ C3: meanings, search, health, the kind registry
+    R['every_default_measure_and_qualifier_has_meaning'] = s.q("select * from ul.catalogue_health(1) where severity = 'error'") == []
+    srch = lambda t: [(k, c, m) for k, _, c, _, m, _ in s.q("select * from ul.catalogue_search(1, %s, 5)", (t,))]
+    R['search_by_synonym'] = srch('debtors')[:1] == [('measure', 'Receivables', 'synonym')]
+    R['search_by_code'] = srch('cash')[:1] == [('measure', 'Cash', 'code')]
+    R['search_by_meaning_words'] = ('measure', 'Cash', 'meaning') in srch('bank accounts')
+    R['search_finds_a_qualifier'] = ('qualifier', 'CostCentre', 'synonym') in srch('department')
+    R['kind_registry'] = s.one("select count(*) from ul.object_kind") == 19
+    R['kind_registry_is_platform_data'] = refused(s, "insert into ul.object_kind (kind, label, identity, fields, versioning) values ('x', 'x', 'x', '[]', 'dated')",
+                                                  (), 'permission denied')
+    t5 = s.begin(A)
+    s.q("insert into ul.member (tenant_id, member_id, dim_id, code, measure_type, created_tx) "
+        "select ul.t(), 99998, dim_id, 'No_Meaning_Yet', 'money', %s from ul.dim where tenant_id = ul.t() and code = 'Account'", (t5,))
+    s.commit()
+    R['go_live_refused_without_meaning'] = refused(s, "select ul.go_live(%s)", (A,), 'no_meaning')
+    t6 = s.begin(A)
+    s.q("select ul.meaning_set('member', 99998, 'A test measure written to show go-live waits for meanings', '{test measure}', 'Controller', 'none', %s)", (t6,))
+    s.commit()
+
     # ------------------------------------------------------------------ go live: from here the pipeline is the only way
     R['go_live'] = s.one("select ul.go_live(%s)", (A,)) is not None
     s.commit()
@@ -171,6 +190,21 @@ def main():
     from ulp.rules import Catalog
     t_before = s.one("select max(tx) from ul.commit_log where tenant_id = ul.t()")
     s.commit()
+
+    # health after go-live: the new account needs a card (it does not block anything once live), the new cost centre a tree
+    health = s.q("select severity, finding, object from ul.catalogue_health(1)")
+    R['health_flags_new_measure_without_meaning'] = ('error', 'no_meaning', 'A_NEW') in health
+    R['health_flags_member_in_no_tree'] = ('warning', 'member_in_no_tree', 'CostCentre CC_NEW') in health
+    cm = s.one("select ul.cs_open(1, 'catalogue', 'Meaning for A_NEW', '2027-01-01', %s)", (A,))
+    s.q("select ul.ci_stage(%s, 'meaning', 'set', %s, %s)", (cm, json.dumps({'dim': 'Account', 'code': 'A_NEW'}),
+        json.dumps({'description': 'Tonnes of ore milled at the new plant', 'synonyms': ['ore milled', 'throughput'], 'owner': 'Plant controller',
+                    'example': '1,200 tonnes in January'})))
+    s.q("select ul.cs_submit(%s)", (cm,)); approve(s, cm, B); s.commit()
+    s.q("select ul.cs_apply(%s, %s)", (cm, A)); s.commit()
+    R['meaning_through_change_set'] = ('error', 'no_meaning', 'A_NEW') not in s.q("select severity, finding, object from ul.catalogue_health(1)")
+    R['new_meaning_searchable'] = srch('throughput')[:1] == [('measure', 'A_NEW', 'synonym')]
+    R['direct_meaning_refused_once_live'] = refused(s, "select ul.meaning_set('member', 99998, 'Another description here', '{}', null, null, ul.begin_commit(%s, 'config', '\\x00'))",
+                                                    (A,), 'only through an approved change set', 'UL403')
 
     # ------------------------------------------------------------------ C0: member properties from an effective date
     cs2 = s.one("select ul.cs_open(1, 'catalogue', 'Measures', '2027-01-01', %s)", (A,))

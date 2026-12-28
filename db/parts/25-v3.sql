@@ -3708,6 +3708,8 @@ begin
     from ul.definition d
     where d.tenant_id = ul.t() and d.application_id = p_app and d.tx_to is null and d.status = 'active' and d.body->'compiled' ? 'loop'
     group by 1) x where x.problem is not null;
+  -- decision 204: model health errors (a measure or qualifier with no meaning, a required attribute missing) block go-live
+  return query select h.finding, h.object || ': ' || h.detail from ul.catalogue_health(p_app) h where h.severity = 'error';
 end $$;
 
 -- Decision 82: close status on the close calendar. Each task's state per period and entity (null = the group) is an
@@ -5805,11 +5807,22 @@ create trigger definition_body_check before insert or update on definition for e
 create function ul.ci_object(p_app int, p_kind text, p_key jsonb, out version bigint, out value jsonb) language plpgsql stable as $$
 declare mid int; did int; mdl int;
 begin
-  if p_kind in ('member', 'member_prop', 'attribute', 'member_state') then
+  if p_kind in ('member', 'member_prop', 'attribute', 'member_state', 'meaning') then
     select m.member_id into mid from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
     where m.tenant_id = ul.t() and d.application_id = p_app and d.code = p_key->>'dim' and m.code = p_key->>'code';
   end if;
-  if p_kind = 'application' then
+  if p_kind = 'meaning' then
+    -- a card on a measure or member ({"dim", "code"}) or on a qualifier ({"dimension"})
+    if p_key ? 'dimension' then
+      select d.dim_id into did from ul.dim d where d.tenant_id = ul.t() and d.application_id = p_app and d.code = p_key->>'dimension';
+    end if;
+    select max(greatest(x.tx_from, coalesce(x.tx_to, 0))),
+           (jsonb_agg(jsonb_build_object('description', x.description, 'synonyms', x.synonyms, 'owner', x.owner, 'example', x.example))
+              filter (where x.tx_to is null))->0
+      into version, value
+    from ul.meaning x where x.tenant_id = ul.t() and x.kind = case when p_key ? 'dimension' then 'dim' else 'member' end
+      and x.object_id = coalesce(did, mid);
+  elsif p_kind = 'application' then
     select coalesce(a.tx_from, 0), to_jsonb(a) - 'tenant_id' into version, value from ul.application a
     where a.tenant_id = ul.t() and a.code = p_key->>'code';
   elsif p_kind = 'model' then
@@ -5870,13 +5883,14 @@ begin
   c := ul.cs_draft(p_cs);
   if p_kind = 'link' then raise exception 'links are staged with ul.cs_add, ul.cs_end and ul.cs_move'; end if;
   if (p_kind, p_op) not in (('application','set'),('model','set'),('model_dimension','set'),('model_dimension','end'),('member','add'),
-      ('member_prop','set'),('attribute','set'),('attribute','end'),('attr_definition','add'),('member_state','set'),('definition','activate')) then
+      ('member_prop','set'),('attribute','set'),('attribute','end'),('attr_definition','add'),('member_state','set'),('definition','activate'),
+      ('meaning','set')) then
     raise exception 'a % item cannot %', p_kind, p_op using errcode = 'UL422'; end if;
   o := ul.ci_object(c.application_id, p_kind, p_key);
   if p_op = 'add' and o.version is not null then
     raise exception '% % already exists', p_kind, p_key using errcode = 'UL422'; end if;
   -- a member's property, attribute or state names a member that exists, or one an earlier item of this set adds
-  if p_kind in ('member_prop', 'attribute', 'member_state') and not exists (select 1 from ul.member m join ul.dim d
+  if (p_kind in ('member_prop', 'attribute', 'member_state') or (p_kind = 'meaning' and not p_key ? 'dimension')) and not exists (select 1 from ul.member m join ul.dim d
        on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id where m.tenant_id = ul.t() and d.application_id = c.application_id
        and d.code = p_key->>'dim' and m.code = p_key->>'code')
      and not exists (select 1 from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs and i.kind = 'member'
@@ -6014,6 +6028,12 @@ begin
             coalesce((a->>'per_model')::bool, false), coalesce((a->>'required')::bool, false));
   elsif p_item.kind = 'member_state' then
     perform ul.dated_set('ul.member_state', jsonb_build_object('member_id', mid), jsonb_build_object('state', a->>'state'), f, p_t);
+  elsif p_item.kind = 'meaning' then
+    perform ul.meaning_set(case when k ? 'dimension' then 'dim' else 'member' end,
+      coalesce((select dim_id from ul.dim where tenant_id = ul.t() and application_id = c.application_id and code = k->>'dimension'),
+               (select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+                where m.tenant_id = ul.t() and d.application_id = c.application_id and d.code = k->>'dim' and m.code = k->>'code')),
+      a->>'description', array(select jsonb_array_elements_text(coalesce(a->'synonyms', '[]'))), a->>'owner', a->>'example', p_t);
   elsif p_item.kind = 'definition' then
     -- activation is an item: the version it replaces is retired at the same commit
     update ul.definition set tx_to = p_t where tenant_id = ul.t() and kind = k->>'kind' and code = k->>'code'
@@ -6181,3 +6201,155 @@ begin
   return new;
 end $$;
 create trigger snapshot_catalogue before insert on snapshot for each row execute function ul.snapshot_catalogue();
+
+-- =====================================================================================================
+-- Metadata catalogue, step C3 (decisions 197, 202, 204; section 12 item 91). The kind registry, meaning cards,
+-- search and model health. The catalogue API on the gateway (decision 201) reads these through ledger.* functions.
+-- =====================================================================================================
+
+-- Decision 197: the kinds of catalogue object, as platform data (the same for every tenant; no tenant_id): identity,
+-- fields and where each is stored, versioning, effects (the words of ul.link_effect), who approves, editors, actions
+-- and the health checks that apply. A screen builds its inspector from a kind's fields, so a new field shows with no
+-- front-end change.
+create table object_kind (
+  kind text primary key, label text not null, identity text not null,
+  fields jsonb not null,            -- [{"name", "stored_in", "type", "required"}]
+  versioning text not null check (versioning in ('dated', 'versions', 'append_only', 'two_clocks')),
+  effects text[] not null default '{}', approver text not null default 'model_owner',
+  editors text[] not null default '{}', actions text[] not null default '{}', lint text[] not null default '{}');
+create trigger object_kind_append_only before update or delete on object_kind for each row execute function ul.append_only();
+insert into object_kind (kind, label, identity, fields, versioning, effects, editors, actions, lint) values
+ ('application', 'Application', 'code', '[{"name":"name","stored_in":"application.name","type":"text","required":true},{"name":"calendar","stored_in":"application.calendar_id","type":"calendar","required":true},{"name":"reporting_unit","stored_in":"application.reporting_unit_id","type":"unit","required":true}]', 'versions', '{claims,statements}', '{inspector}', '{set}', '{}'),
+ ('model', 'Model', 'application, code', '[{"name":"kind","stored_in":"model.kind","type":"list","required":true}]', 'versions', '{plans,definitions}', '{model_table,inspector}', '{set}', '{}'),
+ ('qualifier', 'Dimension (qualifier)', 'application, code', '[{"name":"role","stored_in":"dim.role","type":"list","required":true},{"name":"slot","stored_in":"dim.slot","type":"number","required":false},{"name":"meaning","stored_in":"meaning","type":"meaning","required":true}]', 'append_only', '{claims,plans,checks}', '{model_table,inspector}', '{add,set_meaning}', '{no_meaning}'),
+ ('member', 'Member', 'dimension, code', '[{"name":"state","stored_in":"member_state.state","type":"list","required":false},{"name":"meaning","stored_in":"meaning","type":"meaning","required":false}]', 'two_clocks', '{claims,plans,statements}', '{grid,tree,inspector}', '{add,set_state,move,retire,hide,set_meaning}', '{member_in_no_tree,required_attribute_missing}'),
+ ('measure', 'Measure (account)', 'dimension Account, code', '[{"name":"measure_type","stored_in":"member_attr measure_type","type":"list","required":true},{"name":"default_unit","stored_in":"member_attr default_unit","type":"unit","required":false},{"name":"default_rollup","stored_in":"member_attr default_rollup","type":"list","required":true},{"name":"statement_class","stored_in":"account_class.statement_class","type":"list","required":true},{"name":"time_balance","stored_in":"account_class.time_balance","type":"list","required":true},{"name":"meaning","stored_in":"meaning","type":"meaning","required":true}]', 'two_clocks', '{claims,plans,definitions,checks,statements}', '{model_table,inspector}', '{add,set_type,set_meaning,retire,hide}', '{no_meaning,measure_unused}'),
+ ('attribute_definition', 'Attribute definition', 'dimension, code', '[{"name":"data_type","stored_in":"attr_definition.data_type","type":"list","required":true},{"name":"required","stored_in":"attr_definition.required","type":"bool","required":true}]', 'append_only', '{checks}', '{inspector}', '{add}', '{}'),
+ ('attribute', 'Attribute value', 'member, attribute, model', '[{"name":"value","stored_in":"member_attr.value","type":"by_definition","required":true}]', 'two_clocks', '{plans,checks}', '{grid,inspector}', '{set,end}', '{}'),
+ ('link_type', 'Link type', 'application, code', '[{"name":"semantic","stored_in":"link_type.semantic","type":"list","required":true},{"name":"change_control","stored_in":"link_type.change_control","type":"list","required":true}]', 'append_only', '{claims,plans,checks,statements}', '{inspector}', '{add}', '{}'),
+ ('link', 'Link', 'type, from, to', '[{"name":"weight","stored_in":"link.weight","type":"number","required":true},{"name":"valid","stored_in":"link.valid","type":"daterange","required":true}]', 'two_clocks', '{claims,plans,checks,statements}', '{tree,grid}', '{add,end,move}', '{}'),
+ ('profile', 'Profile', 'code', '[{"name":"required_qualifiers","stored_in":"definition.body","type":"json","required":true}]', 'versions', '{claims,checks}', '{inspector}', '{draft,activate}', '{}'),
+ ('basis_member', 'Basis member', 'dimension Basis, code', '[{"name":"root","stored_in":"link basis","type":"list","required":true}]', 'two_clocks', '{claims,plans}', '{tree}', '{add,retire}', '{}'),
+ ('rule', 'Rule', 'code, version', '[{"name":"source","stored_in":"definition.body.source","type":"rule","required":true}]', 'versions', '{plans,definitions}', '{rule_editor}', '{draft,activate,retire}', '{}'),
+ ('contract', 'Model contract', 'code, version', '[{"name":"timing","stored_in":"definition.body.timing","type":"json","required":true}]', 'versions', '{plans}', '{inspector}', '{draft,activate,retire}', '{}'),
+ ('check', 'Check', 'code, version', '[{"name":"body","stored_in":"definition.body","type":"json","required":true}]', 'versions', '{checks}', '{inspector}', '{draft,activate,retire}', '{}'),
+ ('grid', 'Grid', 'code, version', '[{"name":"rows","stored_in":"definition.body.rows","type":"json","required":true},{"name":"columns","stored_in":"definition.body.columns","type":"json","required":false}]', 'versions', '{}', '{grid_designer}', '{draft,activate,retire}', '{}'),
+ ('form', 'Form', 'code, version', '[{"name":"body","stored_in":"definition.body","type":"json","required":true}]', 'versions', '{}', '{grid_designer}', '{draft,activate,retire}', '{}'),
+ ('report', 'Report', 'code, version', '[{"name":"body","stored_in":"definition.body","type":"json","required":true}]', 'versions', '{statements}', '{grid_designer}', '{draft,activate,retire}', '{}'),
+ ('workflow', 'Workflow', 'code, version', '[{"name":"body","stored_in":"definition.body","type":"json","required":true}]', 'versions', '{}', '{inspector}', '{draft,activate,retire}', '{}'),
+ ('policy', 'Approval policy', 'code, version', '[{"name":"body","stored_in":"definition.body","type":"json","required":true}]', 'versions', '{}', '{inspector}', '{draft,activate,retire}', '{}');
+
+-- Decision 202: a meaning card per catalogue object: what it is, the words people use for it, who owns it and an
+-- example. One current card per object; a change closes the card it replaces (tx clock). kind member covers measures
+-- (members of the account dimension); kind dim covers qualifiers.
+create table meaning (
+  tenant_id uuid not null, kind text not null check (kind in ('member', 'dim')), object_id int not null,
+  description text not null check (length(description) >= 10), synonyms text[] not null default '{}', owner text, example text,
+  tx_from bigint not null, tx_to bigint,
+  tx int8range generated always as (int8range(tx_from, tx_to)) stored,
+  foreign key (tenant_id, tx_from) references commit_log,
+  exclude using gist (tenant_id with =, kind with =, object_id with =, tx with &&));
+create trigger meaning_close before update or delete on meaning for each row execute function ul.close_only();
+create trigger catalogue_guard before insert or update or delete on meaning for each row execute function ul.catalogue_guard();
+create index meaning_search on meaning using gin (to_tsvector('simple', description || ' ' || coalesce(owner, '') || ' ' || coalesce(example, '')))
+  where tx_to is null;
+
+create function ul.meaning_set(p_kind text, p_object int, p_description text, p_synonyms text[], p_owner text, p_example text, p_t bigint)
+returns void language plpgsql as $$
+begin
+  if p_object is null then raise exception 'no % to give a meaning', p_kind using errcode = 'UL422'; end if;
+  update ul.meaning set tx_to = p_t where tenant_id = ul.t() and kind = p_kind and object_id = p_object and tx_to is null;
+  insert into ul.meaning (tenant_id, kind, object_id, description, synonyms, owner, example, tx_from)
+  values (ul.t(), p_kind, p_object, p_description, coalesce(p_synonyms, '{}'), p_owner, p_example, p_t);
+end $$;
+
+-- Search the catalogue by code, synonym or the words of a card (PostgreSQL full-text search, simple dictionary).
+-- Best first: an exact code, then a synonym, then a code containing the words, then the card's text.
+create function ul.catalogue_search(p_app int, p_text text, p_limit int default 20)
+returns table (kind text, dimension text, code text, description text, match text, rank real) language sql stable as $$
+  with q as (select lower(trim(p_text)) t, plainto_tsquery('simple', p_text) ts),
+  o as (select 'measure'::text k, d.code dimension, m.code, mn.description, mn.synonyms, mn.owner, mn.example, d.role
+        from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+        left join ul.meaning mn on mn.tenant_id = m.tenant_id and mn.kind = 'member' and mn.object_id = m.member_id and mn.tx_to is null
+        where m.tenant_id = ul.t() and d.application_id = p_app
+        union all
+        select 'qualifier', d.code, d.code, mn.description, mn.synonyms, mn.owner, mn.example, d.role
+        from ul.dim d left join ul.meaning mn on mn.tenant_id = d.tenant_id and mn.kind = 'dim' and mn.object_id = d.dim_id and mn.tx_to is null
+        where d.tenant_id = ul.t() and d.application_id = p_app),
+  r as (select case when o.k = 'measure' and o.role <> 'account' then 'member' else o.k end kind, o.dimension, o.code, o.description,
+               case when lower(o.code) = q.t then 'code'
+                    when exists (select 1 from unnest(o.synonyms) y where lower(y) = q.t) then 'synonym'
+                    when lower(o.code) like '%' || replace(q.t, ' ', '_') || '%' then 'code'
+                    when exists (select 1 from unnest(o.synonyms) y where lower(y) like '%' || q.t || '%') then 'synonym'
+                    when o.description is not null and to_tsvector('simple', o.description || ' ' || coalesce(o.owner, '') || ' ' || coalesce(o.example, '')) @@ q.ts then 'meaning'
+               end match,
+               case when lower(o.code) = q.t then 4 when exists (select 1 from unnest(o.synonyms) y where lower(y) = q.t) then 3
+                    when lower(o.code) like '%' || replace(q.t, ' ', '_') || '%' then 2
+                    else coalesce(ts_rank(to_tsvector('simple', coalesce(o.description, '') || ' ' || array_to_string(o.synonyms, ' ')), q.ts), 0) + 1 end::real rank
+        from o, q)
+  select kind, dimension, code, description, match, rank from r where match is not null
+  order by rank desc, kind, code limit greatest(least(coalesce(p_limit, 20), 200), 1) $$;
+
+-- Decision 204: model health, worked out from the tables now. error: blocks go-live (ul.go_live_checks); warning:
+-- shown in Build with its fix. Findings: no_meaning (a measure or a qualifier with no card), required_attribute_missing,
+-- measure_unused (a leaf account no claim, model, definition or link uses), member_in_no_tree (a member of a dimension
+-- arranged by a hierarchy link type that is in none of its trees).
+create function ul.catalogue_health(p_app int)
+returns table (severity text, finding text, kind text, object text, detail text, fix text) language sql stable as $$
+  select 'error', 'no_meaning', 'measure', m.code, 'the measure has no meaning card', 'write its meaning (description, synonyms, owner, example)'
+  from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id and d.role = 'account'
+  where m.tenant_id = ul.t() and d.application_id = p_app
+    and not exists (select 1 from ul.meaning x where x.tenant_id = m.tenant_id and x.kind = 'member' and x.object_id = m.member_id and x.tx_to is null)
+  union all
+  select 'error', 'no_meaning', 'qualifier', d.code, 'the dimension has no meaning card', 'write its meaning (description, synonyms, owner, example)'
+  from ul.dim d where d.tenant_id = ul.t() and d.application_id = p_app and d.role <> 'derived'
+    and not exists (select 1 from ul.meaning x where x.tenant_id = d.tenant_id and x.kind = 'dim' and x.object_id = d.dim_id and x.tx_to is null)
+  union all
+  select 'error', 'required_attribute_missing', 'member', d.code || ' ' || m.code, format('attribute %s is required and has no value', a.code),
+         'set the attribute'
+  from ul.attr_definition a join ul.dim d on d.tenant_id = a.tenant_id and d.dim_id = a.dim_id
+  join ul.member m on m.tenant_id = a.tenant_id and m.dim_id = a.dim_id
+  where a.tenant_id = ul.t() and d.application_id = p_app and a.required
+    and not exists (select 1 from ul.member_attr v where v.tenant_id = a.tenant_id and v.member_id = m.member_id and v.attr_id = a.attr_id and v.tx_to is null)
+  union all
+  select 'warning', 'measure_unused', 'measure', m.code, 'no claim, model, definition or link uses this account', 'use it in a model or retire it'
+  from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id and d.role = 'account'
+  where m.tenant_id = ul.t() and d.application_id = p_app
+    and not exists (select 1 from ul.claim c where c.tenant_id = m.tenant_id and c.account_id = m.member_id)
+    and not exists (select 1 from ul.model_account x where x.tenant_id = m.tenant_id and x.account_id = m.member_id and x.tx_to is null)
+    and not exists (select 1 from ul.definition_ref r where r.tenant_id = m.tenant_id and r.to_member_id = m.member_id)
+    and not exists (select 1 from ul.link l where l.tenant_id = m.tenant_id and l.tx_to is null and l.change_set_id is null
+                    and (l.from_member_id = m.member_id or l.to_member_id = m.member_id)
+                    and l.link_type_id <> ul.lt(p_app, 'account_rollup'))
+    and exists (select 1 from ul.link l where l.tenant_id = m.tenant_id and l.tx_to is null and l.from_member_id = m.member_id
+                and l.link_type_id = ul.lt(p_app, 'account_rollup'))
+    and not exists (select 1 from ul.link l where l.tenant_id = m.tenant_id and l.tx_to is null and l.to_member_id = m.member_id
+                    and l.link_type_id = ul.lt(p_app, 'account_rollup'))
+  union all
+  select 'warning', 'member_in_no_tree', 'member', d.code || ' ' || m.code, format('in no %s tree', d.code), 'place it in a tree or retire it'
+  from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+  where m.tenant_id = ul.t() and d.application_id = p_app
+    and exists (select 1 from ul.link_type t where t.tenant_id = d.tenant_id and t.application_id = p_app and t.semantic = 'hierarchy'
+                and t.from_dim_id = d.dim_id and t.to_dim_id = d.dim_id)
+    and not exists (select 1 from ul.link l join ul.link_type t on t.tenant_id = l.tenant_id and t.link_type_id = l.link_type_id
+                    and t.semantic = 'hierarchy' and t.from_dim_id = d.dim_id
+                    where l.tenant_id = m.tenant_id and l.tx_to is null and l.change_set_id is null
+                      and (l.from_member_id = m.member_id or l.to_member_id = m.member_id))
+  order by 1, 2, 4 $$;
+
+-- What a screen or an agent reads (decision 201's catalogue API, through the gateway): the kinds, search, health.
+create function ledger.catalogue_kinds() returns setof jsonb language sql stable security definer
+set search_path = pg_catalog, ul, pg_temp as $$
+  select to_jsonb(k) from ul.object_kind k, ul.bind_login() b order by k.kind $$;
+create function ledger.catalogue_search(p_text text, p_limit int default 20) returns setof jsonb language plpgsql stable security definer
+set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  return query select to_jsonb(x) from ul.catalogue_search(b.application_id, p_text, p_limit) x;
+end $$;
+create function ledger.catalogue_health() returns setof jsonb language plpgsql stable security definer
+set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  return query select to_jsonb(x) from ul.catalogue_health(b.application_id) x;
+end $$;

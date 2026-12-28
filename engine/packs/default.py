@@ -426,3 +426,7 @@ PACK = {
         'CashFlow': {'receives': ['CF_Receipts', 'CF_Payroll_Paid', 'CF_Supplier_Paid', 'CF_Capex_Paid'], 'calc': ['CF_Net']},
     },
 }
+
+# decision 202: a meaning card on every measure and qualifier the default declares (packs/meanings.py)
+from packs.meanings import cards as _cards   # noqa: E402
+PACK['meanings'] = _cards()

@@ -358,6 +358,23 @@ def create_app(settings: Settings) -> FastAPI:
         cols, rows = call(request, login, 'select * from ledger.changes(%s, %s)', (after, limit))
         return Rows(columns=cols, rows=rows)
 
+    # decision 201 (catalogue step C3): the catalogue's kinds, search by code, synonym or meaning, and model health
+    @app.get('/v1/catalogue/kinds', tags=['catalogue'], response_model=Rows, responses=R)
+    def catalogue_kinds(request: Request, login: str = Depends(who)):
+        _, rows = call(request, login, 'select k from ledger.catalogue_kinds() k')
+        return Rows(columns=['kind'], rows=[r['k'] for r in rows])
+
+    @app.get('/v1/catalogue/search', tags=['catalogue'], response_model=Rows, responses=R)
+    def catalogue_search(request: Request, q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=200),
+                         login: str = Depends(who)):
+        _, rows = call(request, login, 'select x from ledger.catalogue_search(%s, %s) x', (q, limit))
+        return Rows(columns=['kind', 'dimension', 'code', 'description', 'match', 'rank'], rows=[r['x'] for r in rows])
+
+    @app.get('/v1/catalogue/health', tags=['catalogue'], response_model=Rows, responses=R)
+    def catalogue_health(request: Request, login: str = Depends(who)):
+        _, rows = call(request, login, 'select x from ledger.catalogue_health() x')
+        return Rows(columns=['severity', 'finding', 'kind', 'object', 'detail', 'fix'], rows=[r['x'] for r in rows])
+
     if settings.web_dist and os.path.isdir(settings.web_dist):
         from fastapi.staticfiles import StaticFiles
         app.mount('/', StaticFiles(directory=settings.web_dist, html=True), name='web')

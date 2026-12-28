@@ -45,3 +45,14 @@ EXT = {
         {'kind': 'rule', 'code': 'supply_plan', 'target': 'Component_Cost', 'scenario': 'Plan'},
     ],
 }
+
+# decision 202: a meaning card on every measure and qualifier this pack adds (Pentatope's "Every measure", 2026-12-28)
+EXT['meanings'] = [
+    dict(dim='Account', code='Hardware_Sales', description='Revenue from selling devices', synonyms=['device revenue', 'product sales'], owner='FP&A', example='Phones sold in March'),
+    dict(dim='Account', code='Services_Revenue', description='Revenue from services: subscriptions, app store, support', synonyms=['services', 'recurring services'], owner='FP&A', example='Music subscriptions in March'),
+    dict(dim='Account', code='Component_Cost', description='The cost of components in devices sold', synonyms=['bill of materials', 'BOM cost', 'materials'], owner='Supply chain finance', example='Chips and screens in phones sold'),
+    dict(dim='Account', code='Warranty_Provision', description='The estimated cost of repairing devices still under warranty', synonyms=['warranty reserve'], owner='Controller', example='Expected repairs on this year\'s phones'),
+    dict(dim='Account', code='Warranty_Expense', description='The charge for warranty cover on devices sold', synonyms=['warranty cost'], owner='Controller', example='Warranty charge on March sales'),
+    dict(dim='Account', code='Units_Shipped', description='Devices shipped', synonyms=['units', 'shipments', 'volume'], owner='FP&A', example='1.2 million phones shipped in March'),
+    dict(dimension='Channel', description='How a device reached the customer: own stores, online, carriers, resellers', synonyms=['sales channel', 'route to market'], owner='FP&A', example='Online store'),
+]

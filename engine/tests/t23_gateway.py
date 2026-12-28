@@ -168,6 +168,14 @@ def main():
                                       ok=r8.status_code == 200 and grp.get(('CCG_OpsUS', 'Rent'), {}).get('FY2026 P02') == '1000000')
     G['spread_total_must_be_whole'] = pl.post('/v1/grids/opex_tree/spread', json=dict(request_id=str(uuid.uuid4()), total='1.5', cell={})).status_code == 422
     G['no_float_leaves'] = floats([page, page2, vm, ex, ch, md, mb, v1, v2, v3, v4]) == 0
+    # decision 201: the catalogue routes (kinds, search, health), as the person signed in
+    kinds = pl.get('/v1/catalogue/kinds').json()
+    found = pl.get('/v1/catalogue/search', params=dict(q='debtors')).json()
+    health = pl.get('/v1/catalogue/health')
+    G['catalogue_kinds'] = dict(n=len(kinds.get('rows', [])), ok=len(kinds.get('rows', [])) == 19 and kinds['rows'][0].get('fields') is not None)
+    G['catalogue_search_by_synonym'] = dict(top=found.get('rows', [{}])[:1], ok=found.get('rows', [{}])[0].get('code') == 'Receivables')
+    G['catalogue_health_lists_findings'] = dict(status=health.status_code, ok=health.status_code == 200 and isinstance(health.json().get('rows'), list))
+    G['catalogue_search_needs_words'] = pl.get('/v1/catalogue/search', params=dict(q='')).status_code == 422
     bad = TestClient(app); bad.cookies.set('solidifi_session', 'eyJsb2dpbiI6ICJ4In0=.00')
     G['forged_session_refused'] = bad.get('/v1/me').json()['person'] is None and bad.get('/v1/changes').status_code == 401
     off = TestClient(create_app(Settings(pg=pg, gateway_login=gw, key_id='k_' + gw, secret=secret, session_secret=os.urandom(32))))

@@ -27,6 +27,7 @@ grant execute on all functions in schema ul to app;
 -- partitions created later by add_claim_year (run by the owner) inherit through the parent
 -- the vendor publishes pack releases; a tenant's app role reads them, never writes them (decision 51)
 revoke insert, update, delete, truncate on ul.vendor_pack_release from app;
+revoke insert, update, delete, truncate on ul.object_kind from app;          -- decision 197: the kind registry is platform data
 
 -- Decision 53 (from the schema v6 review). "app" above is the platform service's login: the engine, the loader and
 -- the builders. It sets the tenant, clearance and entity scope itself, so it is never given to a person, a BI tool or

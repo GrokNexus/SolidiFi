@@ -56,3 +56,15 @@ EXT = {
          'value': 'customer', 'link_type': 'customer_tier', 'exclusive': True},
     ],
 }
+
+# decision 202: a meaning card on every measure and qualifier this pack adds (Pentatope's "Every measure", 2026-12-28)
+EXT['meanings'] = [
+    dict(dim='Account', code='API_Revenue', description='Revenue from usage-based API calls, billed by tokens', synonyms=['usage revenue', 'API sales'], owner='FP&A', example='Tokens billed to developers in March'),
+    dict(dim='Account', code='Subscription_Revenue', description='Revenue from subscriptions, recognised over the subscription period', synonyms=['seat revenue', 'recurring revenue'], owner='FP&A', example='Team plans recognised in March'),
+    dict(dim='Account', code='Compute_Cost', description='The cost of compute used to train and serve models', synonyms=['cloud cost', 'GPU cost', 'inference cost'], owner='FP&A', example='GPU hours used in March'),
+    dict(dim='Account', code='Prepaid_Compute', description='Compute capacity paid for in advance and not yet used', synonyms=['prepaid cloud', 'committed compute'], owner='Controller', example='A reserved-capacity payment for next quarter'),
+    dict(dim='Account', code='GPU_Hours', description='Hours of GPU time used', synonyms=['accelerator hours', 'compute hours'], owner='Infrastructure finance', example='40,000 GPU hours in March'),
+    dict(dim='Account', code='API_Tokens', description='Tokens processed by the API', synonyms=['tokens', 'usage'], owner='FP&A', example='3 billion tokens in March'),
+    dict(dimension='Model', description='The model family that revenue and compute are booked to', synonyms=['model family', 'product model'], owner='FP&A', example='The largest model family'),
+    dict(dimension='Cluster', description='The compute cluster that ran the work', synonyms=['data centre cluster', 'GPU cluster'], owner='Infrastructure finance', example='A cluster in one cloud region'),
+]

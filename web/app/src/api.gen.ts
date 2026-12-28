@@ -29,6 +29,18 @@ async function call<T>(method: string, path: string, query?: Record<string, unkn
   return j as T;
 }
 
+/** Catalogue Health */
+export const catalogueHealth = () =>
+  call<Rows>('GET', `/v1/catalogue/health`);
+
+/** Catalogue Kinds */
+export const catalogueKinds = () =>
+  call<Rows>('GET', `/v1/catalogue/kinds`);
+
+/** Catalogue Search */
+export const catalogueSearch = (query: { q: string; limit?: number }) =>
+  call<Rows>('GET', `/v1/catalogue/search`, query);
+
 /** Changes */
 export const changes = (query: { after?: number; limit?: number } = {}) =>
   call<Rows>('GET', `/v1/changes`, query);

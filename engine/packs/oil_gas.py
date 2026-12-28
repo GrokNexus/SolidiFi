@@ -77,3 +77,17 @@ def master(assets_by_entity):
             links += [{'type': 'asset_field', 'from': a, 'to': f}, {'type': 'asset_operator', 'from': a, 'to': ent}]
             links += [{'type': 'working_interest', 'from': a, 'to': p, 'weight': w} for p, w in wi.items()]
     return {'members': m, 'trees': [{'type': 'asset_rollup', 'tree': tree}], 'links': links}
+
+# decision 202: a meaning card on every measure and qualifier this pack adds (Pentatope's "Every measure", 2026-12-28)
+EXT['meanings'] = [
+    dict(dim='Account', code='Lease_Operating_Expense', description='Costs of running producing wells and leases: labour, power, chemicals, repairs', synonyms=['LOE', 'lifting cost', 'opex per well'], owner='Asset controller', example='Pump repairs on a Permian lease'),
+    dict(dim='Account', code='Depletion', description='The charge for producing oil and gas reserves, by units of production', synonyms=['DD&A', 'unit of production depletion'], owner='Controller', example='Depletion on barrels produced in March'),
+    dict(dim='Account', code='ARO_Accretion', description='The unwinding of the discount on asset retirement obligations', synonyms=['accretion expense'], owner='Controller', example='This month\'s accretion on plugging obligations'),
+    dict(dim='Account', code='Accumulated_Depletion', description='Depletion charged to date on oil and gas properties; reduces their carrying value', synonyms=['acc depletion'], owner='Controller', example='Depletion to date on a field'),
+    dict(dim='Account', code='Oil_Gas_Properties', description='Capitalised costs of acquiring, exploring and developing oil and gas properties', synonyms=['O&G properties', 'full cost pool', 'proved properties'], owner='Controller', example='Drilling costs of a new well'),
+    dict(dim='Account', code='Asset_Retirement_Obligation', description='The discounted cost of plugging wells and restoring sites at the end of their lives', synonyms=['ARO', 'decommissioning provision'], owner='Controller', example='Plugging cost of a field\'s wells'),
+    dict(dim='Account', code='JIB_Receivable', description='Amounts joint venture partners owe from joint interest billing', synonyms=['joint interest billing receivable', 'partner receivable'], owner='JV accounting lead', example='A partner\'s share of a well\'s costs billed this month'),
+    dict(dim='Account', code='BOE_Produced', description='Production in barrels of oil equivalent (gas at 6 mcf to 1 barrel)', synonyms=['production', 'BOE', 'volumes'], owner='Production engineer', example='12,000 BOE produced in March'),
+    dict(dimension='Asset', description='A producing or development asset, such as a lease or a well group, that costs and volumes are booked to', synonyms=['lease', 'well', 'property'], owner='Asset controller', example='Permian lease 14'),
+    dict(dimension='AFE', description='An authorisation for expenditure: the approved budget of one drilling or capital project', synonyms=['authorization for expenditure', 'capital project'], owner='Asset controller', example='AFE for a new horizontal well'),
+]

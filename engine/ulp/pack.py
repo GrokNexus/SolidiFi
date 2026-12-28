@@ -176,6 +176,17 @@ class Loader:
                     self._n('model_accounts')
         for d in pack.get('definitions', []):
             self._definition(d)
+        # decision 202: meaning cards (a measure by dim and code, a qualifier by dimension); a card that says the same is left
+        for card in pack.get('meanings', []):
+            kind, oid = (('member', self.member(card['dim'], card['code'])) if 'code' in card else
+                         ('dim', s.one("select dim_id from ul.dim where tenant_id = ul.t() and application_id = %s and code = %s", (self.app, card['dimension']))))
+            body = (card['description'], card.get('synonyms', []), card.get('owner'), card.get('example'))
+            now = s.q("select description, synonyms, owner, example from ul.meaning where tenant_id = ul.t() and kind = %s and object_id = %s and tx_to is null",
+                      (kind, oid))
+            if now and tuple(now[0]) == body:
+                continue
+            s.q("select ul.meaning_set(%s, %s, %s, %s, %s, %s, %s)", (kind, oid, *body, self.tx))
+            self._n('meanings')
         for r in ([] if self.upgrading else pack.get('rates', [])):
             self.rate(*r)               # rates and states are data the pack seeded once; an upgrade leaves them alone
         for st in ([] if self.upgrading else pack.get('states', [])):
