@@ -77,7 +77,7 @@ class Engine:
         # money accounts: what a view that adds accounts together adds when no accounts are named (found 2026-12-19:
         # headcount posted in a currency had been added into profit-centre and functional P&L totals)
         self.money_accounts = [m for m, in q("""select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
-                                                  and d.role = 'account' where m.tenant_id = ul.t() and m.measure_type = 'money'""")]
+                                                  and d.role = 'account' where m.tenant_id = ul.t() and ul.member_prop(m.member_id, 'measure_type') = 'money'""")]
         self.periods = q("select period_id, label, fiscal_year, position, starts, ends from ul.period where tenant_id = ul.t() and grain = 'period' order by starts")
         self.pid = {p[1]: p[0] for p in self.periods}
         self.pend = {p[0]: p[5] for p in self.periods}

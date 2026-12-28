@@ -145,7 +145,7 @@ class Catalog:
         per = dict(q("""select ma.member_id, ma.value #>> '{}' from ul.member_attr ma join ul.attr_definition ad on ad.tenant_id = ma.tenant_id
                         and ad.attr_id = ma.attr_id and ad.code = 'per_unit' where ma.tenant_id = ul.t() and """ + at_tx('ma', tx), at_tx_args(tx)))
         self.account, self.atype, self.aunit = {}, {}, {}
-        for mid, code, mt, du in q("select member_id, code, measure_type, default_unit_id from ul.member where tenant_id = ul.t() and dim_id = %s", (acc_dim,)):
+        for mid, code, mt, du in q("select m.member_id, m.code, ul.member_prop(m.member_id, 'measure_type'), (select u.unit_id from ul.unit u where u.tenant_id = ul.t() and u.code = ul.member_prop(m.member_id, 'default_unit')) from ul.member m where m.tenant_id = ul.t() and m.dim_id = %s", (acc_dim,)):
             self.account[code] = mid
             uc = unit[du][0] if du else None
             if mt == 'money':

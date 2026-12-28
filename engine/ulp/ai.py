@@ -653,7 +653,7 @@ def reconcile(built, outline, export, retrieve, default_pack, base_tenant_pack=N
     pid = dict(s.q("select label, period_id from ul.period where tenant_id = ul.t() and grain = 'period'"))
     fy = dict(s.q("select period_id, fiscal_year from ul.period where tenant_id = ul.t()"))
     cls = dict(s.q("select account_id, statement_class from ul.account_class where tenant_id = ul.t() and tx_to is null"))
-    unit = dict(s.q("select member_id, default_unit_id from ul.member where tenant_id = ul.t() and default_unit_id is not null"))
+    unit = {k: v for k, v in s.q("select m.member_id, (select u.unit_id from ul.unit u where u.tenant_id = ul.t() and u.code = ul.member_prop(m.member_id, 'default_unit')) from ul.member m where m.tenant_id = ul.t()") if v is not None}
     usd = s.one("select reporting_unit_id from ul.application where tenant_id = ul.t()")
     scn = s.one("select scenario_id from ul.scenario where tenant_id = ul.t() and code = 'Actual'")
     model = s.one("select model_id from ul.model where tenant_id = ul.t() and kind = 'close'")

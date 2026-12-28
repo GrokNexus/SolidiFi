@@ -1688,7 +1688,9 @@ create trigger agent_main_line_guard before insert or update on definition for e
 -- -------------------------------------------------------------------------------------------
 alter table change_set drop constraint change_set_kind_check;
 alter table change_set add constraint change_set_kind_check
-  check (kind in ('reorg','acquisition','disposal','reclass','ownership','structure','merger','plan_exception'));   -- plan_exception: decision 74
+  check (kind in ('reorg','acquisition','disposal','reclass','ownership','structure','merger','plan_exception',   -- plan_exception: decision 74
+                  -- decision 198: the kind is a label; every kind of catalogue change goes through the one pipeline
+                  'catalogue','model','onboarding','vendor_upgrade','promotion'));
 
 create table entity_event (
   tenant_id uuid not null, event_id uuid not null default gen_random_uuid(),
@@ -2292,6 +2294,21 @@ begin
   select i, (sign(p_total) * (base + case when k <= short then 1 else 0 end))::bigint from r order by i;
 end $$;
 
+-- Decision 195 (metadata catalogue C0): a member's measure type, default unit and default rollup are platform
+-- attributes (no dimension: every member may carry them); their dated rows override what the member was created with.
+alter table attr_definition alter column dim_id drop not null;
+create unique index attr_definition_platform on attr_definition (tenant_id, code) where dim_id is null;
+
+-- The value of a member's platform property valid on p_date, as known now: its dated row, else what it was created with.
+create function ul.member_prop(p_member int, p_prop text, p_date date default current_date) returns text language sql stable as $$
+  select coalesce(
+    (select a.value #>> '{}' from ul.member_attr a join ul.attr_definition d on d.tenant_id = a.tenant_id and d.attr_id = a.attr_id
+     where a.tenant_id = ul.t() and a.member_id = p_member and d.dim_id is null and d.code = p_prop and a.model_id is null
+       and a.tx_to is null and a.valid @> p_date),
+    (select case p_prop when 'measure_type' then m.measure_type when 'default_rollup' then m.agg_op
+                        when 'default_unit' then (select u.code from ul.unit u where u.tenant_id = m.tenant_id and u.unit_id = m.default_unit_id) end
+     from ul.member m where m.tenant_id = ul.t() and m.member_id = p_member)) $$;
+
 -- A line of the API, in codes: {"scenario", "period", "entity", "account", "amount" (integer, minor units)} and
 -- optionally "flow" (F_MVT), "origin", "counterparty", "book", "unit" and "dims" ({dimension code: member code}).
 -- Resolved to the claim it would write. The unit is the entity's currency for a money account, else the account's
@@ -2301,11 +2318,12 @@ end $$;
 -- entity's currency (decision 76). Null when the account holds no amounts. ul.api_line books by it; ledger.grid_view
 -- (decision 155) gives an empty row of a form the unit its first value will have.
 create function ul.line_unit(p_entity int, p_account int) returns text language sql stable as $$
-  select case when m.measure_type in ('money', 'price') then
+  -- decision 195: an account's measure type and default unit are read as they are valid today (ul.member_prop)
+  select case when ul.member_prop(m.member_id, 'measure_type') in ('money', 'price') then
                 (select v2.value #>> '{}' from ul.member_attr v2 join ul.attr_definition ad on ad.tenant_id = v2.tenant_id and ad.attr_id = v2.attr_id and ad.code = 'currency'
                   where v2.tenant_id = ul.t() and v2.member_id = p_entity and v2.tx_to is null)
-              when m.measure_type in ('none', 'text', 'date', 'list') then null
-              else (select u.code from ul.unit u where u.tenant_id = m.tenant_id and u.unit_id = m.default_unit_id) end
+              when ul.member_prop(m.member_id, 'measure_type') in ('none', 'text', 'date', 'list') then null
+              else ul.member_prop(m.member_id, 'default_unit') end
   from ul.member m where m.tenant_id = ul.t() and m.member_id = p_account $$;
 
 create function ul.api_line(p_app int, p_line jsonb, p_default_origin text, p_cell_value bool default false) returns ul.claim language plpgsql stable as $$
@@ -2354,7 +2372,7 @@ begin
   end loop;
   if num_nonnulls(f.entity_id, f.account_id, f.flow_id, f.origin_id) < 4 then raise exception 'a line needs entity, account, flow and origin'; end if;
   if p_cell_value then f.amount := null; return f; end if;
-  select m.measure_type into meas from ul.member m where m.tenant_id = ul.t() and m.member_id = f.account_id;
+  meas := ul.member_prop(f.account_id, 'measure_type');
   if meas in ('none', 'text', 'date', 'list') then raise exception 'account % holds no amounts', p_line->>'account'; end if;
   cur := ul.line_unit(f.entity_id, f.account_id);   -- a price (money per unit, decision 76) is in the entity's currency too
   if p_line ? 'unit' and p_line->>'unit' is distinct from cur then raise exception 'unit % is not the account''s unit %', p_line->>'unit', cur; end if;
@@ -4044,7 +4062,7 @@ returns table (code text, op text, expr jsonb, by_dim jsonb) language sql stable
   with rl as (select d.code rule, d.body->'compiled'->'target'->>'account' acc, d.body->'compiled'->'target'->>'model' mdl,
                      d.body->'compiled'->>'rollup' ro, d.body->'compiled'->'expr' ex
               from ul.calc_definitions(p_app) d where d.kind = 'rule'),
-  m as (select m.member_id, m.code, m.agg_op from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+  m as (select m.member_id, m.code, ul.member_prop(m.member_id, 'default_rollup', p_date) agg_op from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
         where m.tenant_id = ul.t() and d.application_id = p_app and d.role = 'account'),
   o as (select a.member_id, jsonb_object_agg(case d.role when 'entity' then 'Entity' when 'counterparty' then 'Counterparty' else d.code end, a.op) by_dim
         from ul.agg_override a join ul.dim d on d.tenant_id = a.tenant_id and d.dim_id = a.dim_id
@@ -4808,11 +4826,11 @@ begin
     insert into _gv_cell
     select case when 'Account' = any (v_rows) then x.rk || jsonb_build_object('Account', n.code) else x.rk end,
            case when 'Account' = any (v_cols) then x.ck || jsonb_build_object('Account', n.code) else x.ck end,
-           case when bool_and(coalesce(m.agg_op, 'sum') = 'sum') then ul.round_half_even(sum(x.v * w.weight), 0) end,
-           jsonb_build_object('state', case when bool_and(coalesce(m.agg_op, 'sum') = 'sum') and count(x.v) > 0 then 'value' else 'missing' end,
+           case when bool_and(coalesce(ul.member_prop(m.member_id, 'default_rollup', v_date), 'sum') = 'sum') then ul.round_half_even(sum(x.v * w.weight), 0) end,
+           jsonb_build_object('state', case when bool_and(coalesce(ul.member_prop(m.member_id, 'default_rollup', v_date), 'sum') = 'sum') and count(x.v) > 0 then 'value' else 'missing' end,
                               'via', 'rollup', 'hidden', bool_or(x.h))
              || case when g ? 'writable' then jsonb_build_object('editable', false, 'why', 'not_at_write_grain') else '{}' end
-             || case when not bool_and(coalesce(m.agg_op, 'sum') = 'sum') then jsonb_build_object('why', 'accounts_do_not_add') else '{}' end,
+             || case when not bool_and(coalesce(ul.member_prop(m.member_id, 'default_rollup', v_date), 'sum') = 'sum') then jsonb_build_object('why', 'accounts_do_not_add') else '{}' end,
            bool_or(x.h)
     from _gv_node n
     join ul.member pm on pm.tenant_id = b.tenant_id and pm.code = n.code
@@ -5461,7 +5479,7 @@ begin
       i := i + 1;
       if (x ? 'amount') then raise exception 'cell %: a number is booked through ledger.submit, not as a cell value', i; end if;
       f := ul.api_line(b.application_id, x, 'O_LEDGER', true);
-      select m.measure_type, m.list_definition_id into meas, lst from ul.member m where m.tenant_id = b.tenant_id and m.member_id = f.account_id;
+      select ul.member_prop(m.member_id, 'measure_type'), m.list_definition_id into meas, lst from ul.member m where m.tenant_id = b.tenant_id and m.member_id = f.account_id;
       if meas not in ('text', 'date', 'list') then raise exception 'cell %: account % holds amounts, not text, dates or list values', i, x->>'account'; end if;
       if f.scenario_class = 'actual' then raise exception 'cell %: an actual is loaded, never typed', i; end if;
       if not ul.scope_covers(current_setting('ul.entity_write_scope', true), f.entity_id) then
@@ -5580,3 +5598,458 @@ begin
   return new;
 end $$;
 create trigger event_due before insert on event for each row execute function ul.event_due();
+
+-- =====================================================================================================
+-- Metadata catalogue, steps C0 and C1 (decisions 195, 197 in part, 198, 199; platform-v3.md section 2 "The metadata
+-- catalogue", section 12 item 91). C0: every property of a catalogue object keeps its history; a member's measure
+-- type, default unit and default rollup change from an effective date; definition bodies are checked against their
+-- kind's json_schema. C1: one change pipeline (change_item on change_set, part 10); once the tenant is live the
+-- catalogue tables take writes only from ul.cs_apply; a stale item is refused with UL409 and can be rebased.
+-- definition_ref already keeps its history: it is frozen with its definition's version (ul.definition_ref_guard), so
+-- the references of every version stay as they were; C2 compiles it into the catalogue image.
+-- =====================================================================================================
+
+-- C0 (decision 195). application and model: identity (id, code, application) never changes; their properties change
+-- only as a new version written at a commit, and the version it replaces is kept in catalogue_version, so the object
+-- reads back as it was at any commit (ul.catalogue_row_at). tx_from is the commit of the current version (null: as
+-- created). The two kept their in-place property columns because every reader of an application's calendar and
+-- reporting unit reads them there; a change of either from a valid date (the second clock) waits for the readers to
+-- read the catalogue image (C2), section 12 item 91 (e).
+alter table application add column tx_from bigint default nullif(current_setting('ul.tx', true), '')::bigint;
+alter table model add column tx_from bigint default nullif(current_setting('ul.tx', true), '')::bigint;
+create table catalogue_version (
+  tenant_id uuid not null, kind text not null check (kind in ('application','model')), object_id int not null,
+  row jsonb not null, tx_from bigint, tx_to bigint not null,
+  primary key (tenant_id, kind, object_id, tx_to),
+  foreign key (tenant_id, tx_to) references commit_log);
+create trigger catalogue_version_append_only before update or delete on catalogue_version
+  for each row execute function ul.append_only();
+
+create function ul.catalogue_versioned() returns trigger language plpgsql as $$
+declare t bigint := nullif(current_setting('ul.tx', true), '')::bigint; k text := tg_table_name; o jsonb; n jsonb;
+begin
+  if tg_op = 'DELETE' then raise exception '% rows are never deleted; retire the object instead', k; end if;
+  o := to_jsonb(old) - 'tx_from'; n := to_jsonb(new) - 'tx_from';
+  if k = 'application' then
+    if (o - 'name' - 'calendar_id' - 'reporting_unit_id') <> (n - 'name' - 'calendar_id' - 'reporting_unit_id') then
+      raise exception 'an application''s id and code never change'; end if;
+  elsif (o - 'kind') <> (n - 'kind') then
+    raise exception 'a model''s id, application and code never change';
+  end if;
+  if o = n and new.tx_from is not distinct from old.tx_from then return new; end if;
+  if t is null then raise exception 'a change to % belongs to a commit, and none is open', k; end if;
+  if new.tx_from is distinct from t or t <= coalesce(old.tx_from, 0) then
+    raise exception 'a new version of % is written at the open commit (tx_from = %)', k, t; end if;
+  insert into ul.catalogue_version (tenant_id, kind, object_id, row, tx_from, tx_to)
+  values (old.tenant_id, k, case k when 'application' then (o->>'application_id')::int else (o->>'model_id')::int end, o, old.tx_from, t);
+  return new;
+end $$;
+create trigger catalogue_versioned before update or delete on application for each row execute function ul.catalogue_versioned();
+create trigger catalogue_versioned before update or delete on model for each row execute function ul.catalogue_versioned();
+
+-- The application or model as it was at commit p_tx (null: now). Null when it did not exist yet.
+create function ul.catalogue_row_at(p_kind text, p_id int, p_tx bigint default null) returns jsonb language plpgsql stable as $$
+declare cur jsonb; v jsonb;
+begin
+  if p_kind = 'application' then
+    select to_jsonb(a) into cur from ul.application a where a.tenant_id = ul.t() and a.application_id = p_id;
+  else
+    select to_jsonb(m) into cur from ul.model m where m.tenant_id = ul.t() and m.model_id = p_id;
+  end if;
+  if cur is null or p_tx is null or coalesce((cur->>'tx_from')::bigint, 0) <= p_tx then return cur; end if;
+  select v2.row || jsonb_build_object('tx_from', v2.tx_from) into v from ul.catalogue_version v2
+  where v2.tenant_id = ul.t() and v2.kind = p_kind and v2.object_id = p_id and v2.tx_to > p_tx
+    and coalesce(v2.tx_from, 0) <= p_tx
+  order by v2.tx_to limit 1;
+  return v;
+end $$;
+
+-- C0 (decision 195). model_dimension: which dimensions a model shows, through which tree and default member, with both
+-- clocks: valid (from when it holds) and tx (when it was known). Rows are closed, never edited (ul.close_only).
+alter table model_dimension drop constraint model_dimension_pkey;
+alter table model_dimension
+  add column valid daterange not null default '(,)',
+  add column tx_from bigint not null default nullif(current_setting('ul.tx', true), '')::bigint,
+  add column tx_to bigint,
+  add column tx int8range generated always as (int8range(tx_from, tx_to)) stored,
+  add foreign key (tenant_id, tx_from) references commit_log,
+  add exclude using gist (tenant_id with =, model_id with =, dim_id with =, valid with &&, tx with &&);
+create trigger model_dimension_close before update or delete on model_dimension for each row execute function ul.close_only();
+
+-- A model's dimensions as true on p_date and as known at commit p_tx (null: now).
+create function ul.model_dimensions_at(p_model int, p_date date, p_tx bigint default null)
+returns table (dim text, link_type text, default_member text, member_set_id uuid) language sql stable as $$
+  select d.code, lt.code, m.code, md.member_set_id
+  from ul.model_dimension md join ul.dim d on d.tenant_id = md.tenant_id and d.dim_id = md.dim_id
+  left join ul.link_type lt on lt.tenant_id = md.tenant_id and lt.link_type_id = md.link_type_id
+  left join ul.member m on m.tenant_id = md.tenant_id and m.member_id = md.default_member_id
+  where md.tenant_id = ul.t() and md.model_id = p_model and md.valid @> p_date
+    and (case when p_tx is null then md.tx_to is null else md.tx @> p_tx end)
+  order by d.code $$;
+
+-- Write a value of a two-clock table from p_from onward at commit p_t: the rows of the object (p_key, matched on the
+-- row's own columns) that hold on or after p_from are closed; the part of each before p_from is written again as it
+-- was; then the new row (p_new; null ends the object from p_from instead). Used by the change items below.
+create function ul.dated_set(p_table regclass, p_key jsonb, p_new jsonb, p_from date, p_t bigint) returns int language plpgsql as $$
+declare r jsonb; cols text; n int := 0; v daterange;
+begin
+  select string_agg(quote_ident(attname), ', ' order by attnum) into cols from pg_attribute
+  where attrelid = p_table and attnum > 0 and not attisdropped and attgenerated = '';
+  for r in execute format('select to_jsonb(x) from %s x where x.tenant_id = ul.t() and x.tx_to is null and x.valid && daterange($1, null)
+                           and to_jsonb(x) @> $2', p_table) using p_from, p_key loop
+    execute format('update %s x set tx_to = $1 where x.tenant_id = ul.t() and x.tx_to is null and to_jsonb(x) @> $2', p_table)
+      using p_t, p_key || jsonb_build_object('tx_from', (r->>'tx_from')::bigint, 'valid', r->'valid');
+    v := (r->>'valid')::daterange;
+    if lower(v) is null or lower(v) < p_from then
+      execute format('insert into %s (%s) select %s from jsonb_populate_record(null::%s, $1)', p_table, cols, cols, p_table)
+        using r || jsonb_build_object('valid', daterange(lower(v), p_from)::text, 'tx_from', p_t, 'tx_to', null);
+    end if;
+    n := n + 1;
+  end loop;
+  if p_new is not null then
+    execute format('insert into %s (%s) select %s from jsonb_populate_record(null::%s, $1)', p_table, cols, cols, p_table)
+      using p_key || p_new || jsonb_build_object('tenant_id', ul.t(), 'valid', daterange(p_from, null)::text, 'tx_from', p_t, 'tx_to', null);
+  end if;
+  return n;
+end $$;
+
+-- C0 (decision 195). A member's measure type, default unit and default rollup were fixed at creation (member is append
+-- only), so decision 151's "set type" had nowhere to write. They are now platform attributes (attr_definition with no
+-- dimension: they apply to every member) whose dated rows in member_attr override what the member was created with.
+-- ul.member_prop is the one way to read them; the readers below use it.
+-- (the platform attributes and ul.member_prop are defined before ul.line_unit, which reads them)
+create function ul.platform_attr(p_code text) returns int language plpgsql as $$
+declare id int;
+begin
+  if p_code not in ('measure_type', 'default_unit', 'default_rollup') then raise exception 'no platform attribute %', p_code; end if;
+  select attr_id into id from ul.attr_definition where tenant_id = ul.t() and dim_id is null and code = p_code;
+  if id is not null then return id; end if;
+  select coalesce(max(attr_id), 0) + 1 into id from ul.attr_definition where tenant_id = ul.t();
+  insert into ul.attr_definition (tenant_id, attr_id, dim_id, code, data_type, allowed)
+  values (ul.t(), id, null, p_code, case p_code when 'default_unit' then 'text' else 'list' end,
+          case p_code when 'measure_type' then '["none","money","quantity","price","ratio","count","text","date"]'::jsonb
+                      when 'default_rollup' then '["sum","avg","min","max","first","last","none","recalc"]'::jsonb end);
+  return id;
+end $$;
+
+create function ul.member_set_prop(p_member int, p_prop text, p_value text, p_from date, p_t bigint) returns void language plpgsql as $$
+declare cur text := ul.member_prop(p_member, p_prop, p_from); lst uuid;
+begin
+  if p_value is null then raise exception 'a member''s % needs a value', p_prop using errcode = 'UL422'; end if;
+  if p_prop = 'default_unit' and not exists (select 1 from ul.unit where tenant_id = ul.t() and code = p_value) then
+    raise exception 'no unit %', p_value using errcode = 'UL422'; end if;
+  select list_definition_id into lst from ul.member where tenant_id = ul.t() and member_id = p_member;
+  if p_prop = 'measure_type' and (p_value = 'list') <> (lst is not null) then
+    raise exception 'a list measure is created with its smart list; its type does not change to or from list' using errcode = 'UL422'; end if;
+  -- decision 151: what a measure holds changes only while it holds no facts, unless a conversion is given (not built yet)
+  if p_prop in ('measure_type', 'default_unit') and p_value is distinct from cur
+     and exists (select 1 from ul.claim c where c.tenant_id = ul.t() and c.account_id = p_member) then
+    raise exception 'member % holds facts, so its % changes only with a conversion of them (decision 151)', 
+      (select code from ul.member where tenant_id = ul.t() and member_id = p_member), p_prop using errcode = 'UL422'; end if;
+  perform ul.dated_set('ul.member_attr', jsonb_build_object('member_id', p_member, 'attr_id', ul.platform_attr(p_prop), 'model_id', null),
+                       jsonb_build_object('value', to_jsonb(p_value)), p_from, p_t);
+end $$;
+
+-- C0 (decision 197, its first part). A definition body is checked, when it is written, against the active json_schema
+-- definition whose code is the definition's kind (when there is one): required fields, types, enums, nested objects
+-- and arrays. schema_version was stored and never checked before.
+create function ul.json_check(p_schema jsonb, p_v jsonb, p_path text default '$') returns text language plpgsql immutable as $$
+declare k text; e text; t text; ts text[]; i int;
+begin
+  if p_schema ? 'type' then
+    t := case jsonb_typeof(p_v) when 'number' then case when p_v::text ~ '^-?\d+$' then 'integer' else 'number' end else jsonb_typeof(p_v) end;
+    ts := array(select jsonb_array_elements_text(case jsonb_typeof(p_schema->'type') when 'array' then p_schema->'type'
+                                                    else jsonb_build_array(p_schema->'type') end));
+    if not (t = any (ts) or (t = 'integer' and 'number' = any (ts))) then
+      return format('%s is %s, not %s', p_path, t, p_schema->'type'); end if;
+  end if;
+  if p_schema ? 'enum' and not (p_schema->'enum' @> jsonb_build_array(p_v)) then
+    return format('%s is %s, not one of %s', p_path, p_v, p_schema->'enum'); end if;
+  if jsonb_typeof(p_v) = 'object' then
+    for k in select jsonb_array_elements_text(coalesce(p_schema->'required', '[]')) loop
+      if not p_v ? k then return format('%s has no %s', p_path, k); end if;
+    end loop;
+    for k in select jsonb_object_keys(coalesce(p_schema->'properties', '{}')) loop
+      if p_v ? k then
+        e := ul.json_check(p_schema->'properties'->k, p_v->k, p_path || '.' || k);
+        if e is not null then return e; end if;
+      end if;
+    end loop;
+  elsif jsonb_typeof(p_v) = 'array' and p_schema ? 'items' then
+    for i in 0 .. jsonb_array_length(p_v) - 1 loop
+      e := ul.json_check(p_schema->'items', p_v->i, p_path || '[' || i || ']');
+      if e is not null then return e; end if;
+    end loop;
+  end if;
+  return null;
+end $$;
+
+create function ul.definition_body_check() returns trigger language plpgsql as $$
+declare sc jsonb; e text;
+begin
+  if new.kind = 'json_schema' or (tg_op = 'UPDATE' and new.body = old.body) then return new; end if;
+  select s.body into sc from ul.definition s
+  where s.tenant_id = new.tenant_id and s.kind = 'json_schema' and s.code = new.kind and s.status = 'active' and s.tx_to is null
+  order by (s.version = new.schema_version) desc, (s.owner = 'tenant') desc, s.version desc limit 1;
+  if sc is null then return new; end if;
+  e := ul.json_check(coalesce(sc->'schema', sc), new.body);
+  if e is not null then
+    raise exception 'definition % % does not match the % schema: %', new.kind, new.code, new.kind, e using errcode = 'UL422'; end if;
+  return new;
+end $$;
+create trigger definition_body_check before insert or update on definition for each row execute function ul.definition_body_check();
+
+-- C1 (decisions 198, 199). The object a change item names, by codes, read now: its version (the newest commit that
+-- changed it; null when it does not exist) and its value (shown as "then" and "now" when an item is stale).
+create function ul.ci_object(p_app int, p_kind text, p_key jsonb, out version bigint, out value jsonb) language plpgsql stable as $$
+declare mid int; did int; mdl int;
+begin
+  if p_kind in ('member', 'member_prop', 'attribute', 'member_state') then
+    select m.member_id into mid from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+    where m.tenant_id = ul.t() and d.application_id = p_app and d.code = p_key->>'dim' and m.code = p_key->>'code';
+  end if;
+  if p_kind = 'application' then
+    select coalesce(a.tx_from, 0), to_jsonb(a) - 'tenant_id' into version, value from ul.application a
+    where a.tenant_id = ul.t() and a.code = p_key->>'code';
+  elsif p_kind = 'model' then
+    select coalesce(m.tx_from, 0), to_jsonb(m) - 'tenant_id' into version, value from ul.model m
+    where m.tenant_id = ul.t() and m.application_id = p_app and m.code = p_key->>'code';
+  elsif p_kind = 'model_dimension' then
+    select m.model_id into mdl from ul.model m where m.tenant_id = ul.t() and m.application_id = p_app and m.code = p_key->>'model';
+    select d.dim_id into did from ul.dim d where d.tenant_id = ul.t() and d.application_id = p_app and d.code = p_key->>'dim';
+    select max(greatest(x.tx_from, coalesce(x.tx_to, 0))),
+           jsonb_agg(jsonb_build_object('valid', x.valid, 'link_type_id', x.link_type_id, 'default_member_id', x.default_member_id,
+                                        'member_set_id', x.member_set_id) order by lower(x.valid) nulls first) filter (where x.tx_to is null)
+      into version, value
+    from ul.model_dimension x where x.tenant_id = ul.t() and x.model_id = mdl and x.dim_id = did;
+  elsif p_kind = 'member' then
+    select m.created_tx, to_jsonb(m) - 'tenant_id' into version, value from ul.member m where m.tenant_id = ul.t() and m.member_id = mid;
+  elsif p_kind in ('member_prop', 'attribute') then
+    select max(greatest(x.tx_from, coalesce(x.tx_to, 0))),
+           jsonb_agg(jsonb_build_object('valid', x.valid, 'value', x.value) order by lower(x.valid) nulls first) filter (where x.tx_to is null)
+      into version, value
+    from ul.member_attr x join ul.attr_definition d on d.tenant_id = x.tenant_id and d.attr_id = x.attr_id
+    where x.tenant_id = ul.t() and x.member_id = mid
+      and case when p_kind = 'member_prop' then d.dim_id is null and d.code = p_key->>'prop'
+               else d.dim_id is not null and d.code = p_key->>'attr' end
+      and x.model_id is not distinct from (select mm.model_id from ul.model mm where mm.tenant_id = ul.t()
+                                           and mm.application_id = p_app and mm.code = p_key->>'model');
+    if p_kind = 'member_prop' and mid is not null then
+      version := coalesce(version, (select created_tx from ul.member where tenant_id = ul.t() and member_id = mid));
+      value := jsonb_build_object('created', ul.member_prop(mid, p_key->>'prop', '-infinity'), 'dated', value);
+    end if;
+  elsif p_kind = 'member_state' then
+    select max(greatest(x.tx_from, coalesce(x.tx_to, 0))),
+           jsonb_agg(jsonb_build_object('valid', x.valid, 'state', x.state) order by lower(x.valid) nulls first) filter (where x.tx_to is null)
+      into version, value
+    from ul.member_state x where x.tenant_id = ul.t() and x.member_id = mid;
+    if mid is not null then version := coalesce(version, (select created_tx from ul.member where tenant_id = ul.t() and member_id = mid)); end if;
+  elsif p_kind = 'attr_definition' then
+    select 0, to_jsonb(a) - 'tenant_id' into version, value from ul.attr_definition a join ul.dim d on d.tenant_id = a.tenant_id and d.dim_id = a.dim_id
+    where a.tenant_id = ul.t() and d.application_id = p_app and d.code = p_key->>'dim' and a.code = p_key->>'code';
+  elsif p_kind = 'definition' then
+    select max(greatest(x.activated_tx, coalesce(x.tx_to, 0))),
+           jsonb_agg(jsonb_build_object('version', x.version, 'owner', x.owner)) filter (where x.status = 'active' and x.tx_to is null)
+      into version, value
+    from ul.definition x where x.tenant_id = ul.t() and x.kind = p_key->>'kind' and x.code = p_key->>'code'
+      and x.owner = coalesce(p_key->>'owner', 'tenant') and (x.application_id is null or x.application_id = p_app) and x.status = 'active';
+  elsif p_kind = 'link' then
+    -- an ended link's version is its newest commit; a staged addition has none to go stale
+    select greatest(o.tx_from, coalesce(o.tx_to, 0)), to_jsonb(o) - 'tenant_id' - 'tx' into version, value
+    from ul.link s join ul.link o on o.tenant_id = s.tenant_id and o.link_id = s.ends_link_id
+    where s.tenant_id = ul.t() and s.link_id = (p_key->>'staged_link')::bigint;
+  end if;
+end $$;
+
+-- Stage one item in a draft change set. Refused (UL422) when it names what does not exist, or adds what does.
+create function ul.ci_stage(p_cs uuid, p_kind text, p_op text, p_key jsonb, p_after jsonb default null,
+                            p_reason text default null, p_author uuid default null) returns int language plpgsql as $$
+declare c ul.change_set; o record; n int;
+begin
+  c := ul.cs_draft(p_cs);
+  if p_kind = 'link' then raise exception 'links are staged with ul.cs_add, ul.cs_end and ul.cs_move'; end if;
+  if (p_kind, p_op) not in (('application','set'),('model','set'),('model_dimension','set'),('model_dimension','end'),('member','add'),
+      ('member_prop','set'),('attribute','set'),('attribute','end'),('attr_definition','add'),('member_state','set'),('definition','activate')) then
+    raise exception 'a % item cannot %', p_kind, p_op using errcode = 'UL422'; end if;
+  o := ul.ci_object(c.application_id, p_kind, p_key);
+  if p_op = 'add' and o.version is not null then
+    raise exception '% % already exists', p_kind, p_key using errcode = 'UL422'; end if;
+  -- a member's property, attribute or state names a member that exists, or one an earlier item of this set adds
+  if p_kind in ('member_prop', 'attribute', 'member_state') and not exists (select 1 from ul.member m join ul.dim d
+       on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id where m.tenant_id = ul.t() and d.application_id = c.application_id
+       and d.code = p_key->>'dim' and m.code = p_key->>'code')
+     and not exists (select 1 from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs and i.kind = 'member'
+       and i.op = 'add' and i.object_key = jsonb_build_object('dim', p_key->>'dim', 'code', p_key->>'code')) then
+    raise exception 'no member % in %', p_key->>'code', p_key->>'dim' using errcode = 'UL422'; end if;
+  if p_op <> 'add' and o.version is null and p_kind in ('application', 'model') then
+    raise exception 'no % %', p_kind, p_key->>'code' using errcode = 'UL422'; end if;
+  if p_kind = 'definition' and not exists (select 1 from ul.definition where tenant_id = ul.t() and kind = p_key->>'kind'
+       and code = p_key->>'code' and owner = coalesce(p_key->>'owner', 'tenant') and version = (p_after->>'version')::int and status = 'draft') then
+    raise exception 'no draft % % version %', p_key->>'kind', p_key->>'code', p_after->>'version' using errcode = 'UL422'; end if;
+  select coalesce(max(item_no), 0) + 1 into n from ul.change_item where tenant_id = ul.t() and change_set_id = p_cs;
+  insert into ul.change_item (tenant_id, change_set_id, item_no, kind, op, object_key, after, before, base_tx, reason, author_id, staged_tx)
+  values (ul.t(), p_cs, n, p_kind, p_op, p_key, p_after, o.value, o.version, p_reason, coalesce(p_author, c.created_by),
+          coalesce(nullif(current_setting('ul.tx', true), '')::bigint, c.created_tx));
+  return n;
+end $$;
+
+create function ul.ci_stage_link(p_cs uuid, p_link bigint) returns int language plpgsql as $$
+declare c ul.change_set; l ul.link; o record; n int;
+begin
+  c := ul.cs_draft(p_cs);
+  select * into l from ul.link where tenant_id = ul.t() and link_id = p_link;
+  o := ul.ci_object(c.application_id, 'link', jsonb_build_object('staged_link', p_link));
+  select coalesce(max(item_no), 0) + 1 into n from ul.change_item where tenant_id = ul.t() and change_set_id = p_cs;
+  insert into ul.change_item (tenant_id, change_set_id, item_no, kind, op, object_key, after, before, base_tx, author_id, staged_tx)
+  values (ul.t(), p_cs, n, 'link', l.cs_op, jsonb_build_object('staged_link', p_link),
+          to_jsonb(l) - 'tenant_id' - 'tx' - 'change_set_id', o.value, o.version, c.created_by,
+          coalesce(nullif(current_setting('ul.tx', true), '')::bigint, c.created_tx));
+  return n;
+end $$;
+
+-- Decision 199: refuse an item whose object changed after it was staged (or an addition of what now exists), naming the
+-- item, its value then and now, and who changed it (the shape of decision 164 for cells).
+create function ul.ci_check(p_item ul.change_item) returns void language plpgsql as $$
+declare app int; o record; who text;
+begin
+  if p_item.kind = 'link' and p_item.op = 'add' then return; end if;
+  select application_id into app from ul.change_set where tenant_id = ul.t() and change_set_id = p_item.change_set_id;
+  o := ul.ci_object(app, p_item.kind, p_item.object_key);
+  if (p_item.op = 'add' and o.version is not null) or (p_item.op <> 'add' and o.version is distinct from p_item.base_tx) then
+    select coalesce(p.display_name, p.principal_id::text) into who from ul.commit_log l
+      join ul.principal p on p.tenant_id = l.tenant_id and p.principal_id = l.actor_id
+    where l.tenant_id = ul.t() and l.tx = o.version;
+    raise exception 'change item % (% % %) is stale: % changed it at commit % after it was staged; rebase the change set onto current',
+      p_item.item_no, p_item.op, p_item.kind, p_item.object_key, coalesce(who, 'someone'), o.version
+      using errcode = 'UL409', detail = jsonb_build_object('change_set', p_item.change_set_id, 'item', p_item.item_no,
+        'kind', p_item.kind, 'object', p_item.object_key, 'then', p_item.before, 'now', o.value, 'changed_by', who,
+        'changed_tx', o.version, 'base_tx', p_item.base_tx)::text;
+  end if;
+end $$;
+
+-- Decision 199: re-read every item's object and take its current version and value as the base; an approved change set
+-- goes back to submitted, because the approver signed the old preview. Returns the number of items whose base moved.
+create function ul.cs_rebase(p_cs uuid) returns int language plpgsql as $$
+declare c ul.change_set; i ul.change_item; o record; n int := 0;
+begin
+  select * into c from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs for update;
+  if c.status not in ('draft', 'submitted', 'approved') then raise exception 'change set % is %; nothing to rebase', c.title, c.status; end if;
+  perform set_config('ul.cs_rebasing', p_cs::text, true);
+  for i in select * from ul.change_item where tenant_id = ul.t() and change_set_id = p_cs order by item_no loop
+    if i.kind = 'link' and i.op = 'add' then continue; end if;
+    o := ul.ci_object(c.application_id, i.kind, i.object_key);
+    if i.op = 'add' and o.version is not null then
+      perform set_config('ul.cs_rebasing', '', true);
+      raise exception 'change item % adds % %, which now exists; remove it from the change set', i.item_no, i.kind, i.object_key
+        using errcode = 'UL409'; end if;
+    if i.op <> 'add' and o.version is distinct from i.base_tx then
+      update ul.change_item set base_tx = o.version, before = o.value
+      where tenant_id = ul.t() and change_set_id = p_cs and item_no = i.item_no;
+      n := n + 1;
+    end if;
+  end loop;
+  if c.status = 'approved' and n > 0 then
+    update ul.change_set set status = 'submitted', approved_by = null, approved_tx = null, preview_hash = null
+    where tenant_id = ul.t() and change_set_id = p_cs;
+  end if;
+  perform set_config('ul.cs_rebasing', '', true);
+  return n;
+end $$;
+
+-- Decision 198: write one item at commit p_t (called by ul.cs_apply, in item order, with the change set applying).
+create function ul.ci_apply(p_item ul.change_item, p_t bigint) returns void language plpgsql as $$
+declare c ul.change_set; a jsonb := coalesce(p_item.after, '{}'); k jsonb := p_item.object_key; mid int; did int; mdl int;
+  aid int; f date; ad ul.attr_definition;
+begin
+  select * into c from ul.change_set where tenant_id = ul.t() and change_set_id = p_item.change_set_id;
+  f := coalesce((a->>'from')::date, c.effective);
+  if p_item.kind in ('member_prop', 'attribute', 'member_state') then
+    select m.member_id into mid from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+    where m.tenant_id = ul.t() and d.application_id = c.application_id and d.code = k->>'dim' and m.code = k->>'code';
+  end if;
+  if p_item.kind = 'application' then
+    update ul.application set name = coalesce(a->>'name', name),
+      calendar_id = coalesce((a->>'calendar_id')::int, calendar_id),
+      reporting_unit_id = coalesce((select unit_id from ul.unit where tenant_id = ul.t() and code = a->>'reporting_unit'), reporting_unit_id),
+      tx_from = p_t
+    where tenant_id = ul.t() and code = k->>'code';
+  elsif p_item.kind = 'model' then
+    update ul.model set kind = coalesce(a->>'kind', kind), tx_from = p_t
+    where tenant_id = ul.t() and application_id = c.application_id and code = k->>'code';
+  elsif p_item.kind = 'model_dimension' then
+    select model_id into mdl from ul.model where tenant_id = ul.t() and application_id = c.application_id and code = k->>'model';
+    select dim_id into did from ul.dim where tenant_id = ul.t() and application_id = c.application_id and code = k->>'dim';
+    perform ul.dated_set('ul.model_dimension', jsonb_build_object('model_id', mdl, 'dim_id', did, 'application_id', c.application_id),
+      case when p_item.op = 'end' then null else jsonb_build_object(
+        'link_type_id', ul.lt(c.application_id, a->>'link_type'),
+        'default_member_id', (select member_id from ul.member where tenant_id = ul.t() and dim_id = did and code = a->>'default_member'),
+        'member_set_id', a->>'member_set_id') end, f, p_t);
+  elsif p_item.kind = 'member' then
+    select dim_id into did from ul.dim where tenant_id = ul.t() and application_id = c.application_id and code = k->>'dim';
+    select coalesce(max(member_id), 0) + 1 into mid from ul.member where tenant_id = ul.t();
+    insert into ul.member (tenant_id, member_id, dim_id, code, measure_type, default_unit_id, agg_op, created_tx)
+    values (ul.t(), mid, did, k->>'code', coalesce(a->>'measure_type', 'none'),
+            (select unit_id from ul.unit where tenant_id = ul.t() and code = a->>'default_unit'), coalesce(a->>'default_rollup', 'sum'), p_t);
+    if a ? 'state' then
+      insert into ul.member_state (tenant_id, member_id, state, valid, tx_from) values (ul.t(), mid, a->>'state', daterange(f, null), p_t);
+    end if;
+  elsif p_item.kind = 'member_prop' then
+    perform ul.member_set_prop(mid, k->>'prop', a->>'value', f, p_t);
+  elsif p_item.kind = 'attribute' then
+    select x.* into ad from ul.attr_definition x join ul.dim d on d.tenant_id = x.tenant_id and d.dim_id = x.dim_id
+    where x.tenant_id = ul.t() and d.application_id = c.application_id and d.code = k->>'dim' and x.code = k->>'attr';
+    if ad.attr_id is null then raise exception 'no attribute % on %', k->>'attr', k->>'dim' using errcode = 'UL422'; end if;
+    perform ul.dated_set('ul.member_attr', jsonb_build_object('member_id', mid, 'attr_id', ad.attr_id,
+        'model_id', (select model_id from ul.model where tenant_id = ul.t() and application_id = c.application_id and code = k->>'model')),
+      case when p_item.op = 'end' then null else jsonb_build_object('value', a->'value',
+        'value_member_id', case when ad.data_type = 'member' then (select member_id from ul.member where tenant_id = ul.t()
+                                and dim_id = ad.ref_dim_id and code = a->>'value') end) end, f, p_t);
+  elsif p_item.kind = 'attr_definition' then
+    select dim_id into did from ul.dim where tenant_id = ul.t() and application_id = c.application_id and code = k->>'dim';
+    select coalesce(max(attr_id), 0) + 1 into aid from ul.attr_definition where tenant_id = ul.t();
+    insert into ul.attr_definition (tenant_id, attr_id, dim_id, code, data_type, allowed, ref_dim_id, per_model, required)
+    values (ul.t(), aid, did, k->>'code', a->>'data_type', a->'allowed',
+            (select dim_id from ul.dim where tenant_id = ul.t() and application_id = c.application_id and code = a->>'ref_dim'),
+            coalesce((a->>'per_model')::bool, false), coalesce((a->>'required')::bool, false));
+  elsif p_item.kind = 'member_state' then
+    perform ul.dated_set('ul.member_state', jsonb_build_object('member_id', mid), jsonb_build_object('state', a->>'state'), f, p_t);
+  elsif p_item.kind = 'definition' then
+    -- activation is an item: the version it replaces is retired at the same commit
+    update ul.definition set tx_to = p_t where tenant_id = ul.t() and kind = k->>'kind' and code = k->>'code'
+      and owner = coalesce(k->>'owner', 'tenant') and status = 'active' and tx_to is null
+      and coalesce(model_id, 0) = coalesce((select model_id from ul.definition where tenant_id = ul.t() and kind = k->>'kind' and code = k->>'code'
+                                            and owner = coalesce(k->>'owner', 'tenant') and version = (a->>'version')::int), 0);
+    update ul.definition set status = 'active', activated_tx = p_t where tenant_id = ul.t() and kind = k->>'kind' and code = k->>'code'
+      and owner = coalesce(k->>'owner', 'tenant') and version = (a->>'version')::int and status = 'draft';
+    if not found then raise exception 'no draft % % version % to activate', k->>'kind', k->>'code', a->>'version' using errcode = 'UL422'; end if;
+  end if;
+end $$;
+
+-- Decision 198: once the tenant is live, the catalogue tables take writes only from ul.cs_apply (a change set that a
+-- second person approved). Before go-live they are free: the pack loader, onboarding and tests write them directly.
+-- Drafting a definition stays free; activating one is an item. Schema migrations run as the schema owner, whose
+-- writes are not tenant writes and do not reach these rows.
+create function ul.catalogue_guard() returns trigger language plpgsql as $$
+declare live bigint; cs uuid; st text; r jsonb := to_jsonb(coalesce(new, old));
+begin
+  if tg_table_name = 'definition' then
+    if not ((r->>'status') = 'active' and (tg_op = 'INSERT' or (to_jsonb(old)->>'status') <> 'active')) then return new; end if;
+  end if;
+  select live_from_tx into live from ul.tenant where tenant_id = (r->>'tenant_id')::uuid;
+  if live is null then return coalesce(new, old); end if;
+  cs := nullif(current_setting('ul.cs_applying', true), '')::uuid;
+  if cs is not null then
+    select status into st from ul.change_set where tenant_id = (r->>'tenant_id')::uuid and change_set_id = cs;
+    if st = 'approved' then return coalesce(new, old); end if;
+  end if;
+  raise exception '% changes only through an approved change set once the tenant is live (decision 198): stage it with ul.ci_stage', tg_table_name
+    using errcode = 'UL403';
+end $$;
+create trigger catalogue_guard before insert or update or delete on application for each row execute function ul.catalogue_guard();
+create trigger catalogue_guard before insert or update or delete on model for each row execute function ul.catalogue_guard();
+create trigger catalogue_guard before insert or update or delete on model_dimension for each row execute function ul.catalogue_guard();
+create trigger catalogue_guard before insert or update or delete on member for each row execute function ul.catalogue_guard();
+create trigger catalogue_guard before insert or update or delete on member_attr for each row execute function ul.catalogue_guard();
+create trigger catalogue_guard before insert or update or delete on member_state for each row execute function ul.catalogue_guard();
+create trigger catalogue_guard before insert or update or delete on attr_definition for each row execute function ul.catalogue_guard();
+create trigger catalogue_guard before insert or update on definition for each row execute function ul.catalogue_guard();

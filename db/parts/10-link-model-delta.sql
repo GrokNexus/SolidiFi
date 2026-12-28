@@ -637,15 +637,27 @@ create table change_set (
   check (approved_by is null or approved_by <> created_by),
   check (status not in ('approved','applied') or (approved_by is not null and preview_hash is not null)),
   check ((status = 'applied') = (applied_tx is not null)));
+-- approved_by, approved_tx and preview_hash are set once at approval and cleared only by a rebase (decision 199), which
+-- sends an approved change set back to submitted; the earlier approval stays in commit_log (its actor and fingerprint)
 create trigger change_set_columns before update or delete on change_set
-  for each row execute function ul.only_columns('status', '!approved_by', '!approved_tx', '!preview_hash', '!applied_tx');
+  for each row execute function ul.only_columns('status', 'approved_by', 'approved_tx', 'preview_hash', '!applied_tx');
 create function ul.change_set_status() returns trigger language plpgsql as $$
 declare ak text;
 begin
   if (old.status, new.status) not in (('draft','submitted'),('submitted','draft'),('submitted','approved'),
-      ('approved','applied'),('draft','withdrawn'),('submitted','withdrawn'),('approved','withdrawn'))
+      ('approved','applied'),('draft','withdrawn'),('submitted','withdrawn'),('approved','withdrawn'),('approved','submitted'))
      and old.status <> new.status then
     raise exception 'change set cannot go from % to %', old.status, new.status; end if;
+  -- decision 199: only a rebase takes an approved change set back to submitted, and it clears the approval
+  if (old.status, new.status) = ('approved','submitted') then
+    if coalesce(current_setting('ul.cs_rebasing', true), '') <> new.change_set_id::text then
+      raise exception 'an approved change set goes back to submitted only by a rebase'; end if;
+    if num_nonnulls(new.approved_by, new.approved_tx, new.preview_hash) > 0 then
+      raise exception 'a rebase clears the approval'; end if;
+  elsif (old.approved_by, old.approved_tx, old.preview_hash) is distinct from (new.approved_by, new.approved_tx, new.preview_hash)
+        and not (old.status = 'submitted' and new.status = 'approved' and old.approved_by is null) then
+    raise exception 'the approval of a change set is set once, at approval';
+  end if;
   if new.status = 'approved' and old.status <> 'approved' then
     select kind into ak from ul.principal where tenant_id = new.tenant_id and principal_id = new.approved_by;
     if ak = 'agent' then raise exception 'an AI agent cannot approve a structure change'; end if;
@@ -655,6 +667,44 @@ begin
 end $$;
 create trigger change_set_status before update on change_set for each row execute function ul.change_set_status();
 alter table link add constraint link_cs_fk foreign key (tenant_id, change_set_id) references change_set;
+
+-- Decisions 198 and 199: one change pipeline. A change set holds one item per catalogue object it touches, of any kind;
+-- ul.cs_apply writes them in item order, and the catalogue tables take writes only from it once the tenant is live
+-- (ul.catalogue_guard, section "Metadata catalogue" of 25-v3.sql). object_key names the object by codes (portable);
+-- after is the new value; base_tx and before are the object's version and value when the item was staged (null base_tx
+-- with op add: the object must not exist). A stale item is refused at apply with UL409 and can be rebased.
+create table change_item (
+  tenant_id uuid not null, change_set_id uuid not null, item_no int not null,
+  kind text not null check (kind in ('application','model','model_dimension','member','member_prop','attribute',
+                                     'attr_definition','member_state','definition','link')),
+  op text not null check (op in ('add','set','end','activate')),
+  object_key jsonb not null, after jsonb, before jsonb, base_tx bigint,
+  validation jsonb not null default '{"ok": true}',
+  reason text, author_id uuid not null, staged_tx bigint not null,
+  primary key (tenant_id, change_set_id, item_no),
+  foreign key (tenant_id, change_set_id) references change_set,
+  foreign key (tenant_id, author_id) references principal,
+  foreign key (tenant_id, staged_tx) references commit_log);
+create unique index change_item_one_per_object on change_item (tenant_id, change_set_id, kind, object_key)
+  where kind <> 'link';
+create function ul.change_item_draft() returns trigger language plpgsql as $$
+declare st text; r ul.change_item;
+begin
+  r := case when tg_op = 'DELETE' then old else new end;
+  select status into st from ul.change_set where tenant_id = r.tenant_id and change_set_id = r.change_set_id;
+  if tg_op = 'UPDATE' then
+    -- a rebase re-reads the object's version and value; nothing else about an item changes once staged
+    if coalesce(current_setting('ul.cs_rebasing', true), '') <> r.change_set_id::text
+       or (to_jsonb(new) - 'base_tx' - 'before' - 'validation') <> (to_jsonb(old) - 'base_tx' - 'before' - 'validation') then
+      raise exception 'a change item changes only by a rebase of its base version'; end if;
+    return new;
+  end if;
+  if st is distinct from 'draft' then
+    raise exception 'change items are added or removed only while the change set is a draft (it is %)', st; end if;
+  return r;
+end $$;
+create trigger change_item_draft before insert or update or delete on change_item
+  for each row execute function ul.change_item_draft();
 
 -- ===========================================================================================
 -- 10. Kinds the rest of v2 needs to know about

@@ -364,7 +364,7 @@ def stamp():
     r['history_sealed'] = advanced
     tx = s.one("select ul.begin_commit(%s, 'config', '\\x02')", (ADMIN,))
     rule = s.one("""insert into ul.definition (tenant_id, definition_id, kind, code, version, status, owner, schema_version, body, tx_from, activated_tx)
-                    values (ul.t(), gen_random_uuid(), 'rule', 'v3_test_rule', 1, 'active', 'tenant', 1, '{}', %s, %s) returning definition_id""", (tx, tx))
+                    values (ul.t(), gen_random_uuid(), 'rule', 'v3_test_rule', 1, 'draft', 'tenant', 1, '{}', %s, null) returning definition_id""", (tx,))
     rs = s.one("""insert into ul.definition (tenant_id, definition_id, kind, code, version, status, owner, schema_version, body, tx_from, activated_tx)
                   values (ul.t(), gen_random_uuid(), 'rule_set', 'v3_test_rules', 1, 'draft', 'tenant', 1, '{}', %s, null) returning definition_id""", (tx,))
     s.q("insert into ul.definition_ref (tenant_id, definition_id, path, ref_role, to_definition_id) values (ul.t(), %s, '$.pins[0]', 'pins', %s)", (rs, rule))
@@ -372,7 +372,13 @@ def stamp():
     s.q("""insert into ul.definition_ref (tenant_id, definition_id, path, ref_role, to_definition_id)
            select ul.t(), %s, '$.pins[' || row_number() over (order by kind, code) || ']', 'pins', definition_id from ul.definition
            where tenant_id = ul.t() and status = 'active' and tx_to is null and kind in ('rule', 'model_contract') and body ? 'compiled'""", (rs,))
-    s.q("update ul.definition set status = 'active', activated_tx = %s where tenant_id = ul.t() and definition_id = %s", (tx, rs))
+    # decision 198: the tenant is live, so both are activated as items of a change set a second person approved
+    cs = s.one("select ul.cs_open(1, 'catalogue', 'Activate the test rules', current_date, %s)", (ADMIN,))
+    for kind, code in (('rule', 'v3_test_rule'), ('rule_set', 'v3_test_rules')):
+        s.q("select ul.ci_stage(%s, 'definition', 'activate', %s, '{\"version\": 1}')", (cs, json.dumps({'kind': kind, 'code': code})))
+    s.q("select ul.cs_submit(%s)", (cs,))
+    s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs, APPR, cs))
+    tx = s.one("select ul.cs_apply(%s, %s)", (cs, ADMIN))
     sealed = s.one("select sealed_tx from ul.tenant where tenant_id = ul.t()")
     snap = s.one("""insert into ul.snapshot (tenant_id, snapshot_id, application_id, model_id, scenario_id, purpose, period_from_id, period_to_id, scope,
                       as_of_tx, rule_set_id, rule_set_hash, engine_version, engine_hash, kernel_version, encoding_version, structure_basis,

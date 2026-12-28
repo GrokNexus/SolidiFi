@@ -197,8 +197,8 @@ class Loader:
         for dc, op in m.get('agg_by', {}).items():
             if op not in agg_ok:
                 raise ValueError(f"member {dim_code}.{m['code']}: aggregation {op!r} over {dc} is not supported yet ({', '.join(agg_ok)})")
-        old = self.s.q("""select m.measure_type, m.agg_op, u.code from ul.member m left join ul.unit u on u.tenant_id = m.tenant_id
-                          and u.unit_id = m.default_unit_id where m.tenant_id = ul.t() and m.dim_id = %s and m.code = %s""", (did, m['code']))
+        old = self.s.q("""select ul.member_prop(m.member_id, 'measure_type'), ul.member_prop(m.member_id, 'default_rollup'),
+                          ul.member_prop(m.member_id, 'default_unit') from ul.member m where m.tenant_id = ul.t() and m.dim_id = %s and m.code = %s""", (did, m['code']))
         if old:
             # decision 101: declaring a member again is fine only when it says the same; a different declaration was
             # ignored silently before (a pack meant to change it, and nothing changed)
@@ -595,12 +595,12 @@ def build_package(src, dst, app=1):
                                      where m.tenant_id = ul.t() and d.role = 'account'""")}
     members, links = [], []
     for code, cls, measure, unit, tb, agg, cf, role, parent in src.q("""
-          select m.code, ac.statement_class, m.measure_type, u.code, ac.time_balance, m.agg_op, ac.cf_category, ac.consol_role,
+          select m.code, ac.statement_class, ul.member_prop(m.member_id, 'measure_type'), ul.member_prop(m.member_id, 'default_unit'),
+                 ac.time_balance, ul.member_prop(m.member_id, 'default_rollup'), ac.cf_category, ac.consol_role,
                  (select p.code from ul.link l join ul.member p on p.tenant_id = l.tenant_id and p.member_id = l.to_member_id
                   where l.tenant_id = m.tenant_id and l.from_member_id = m.member_id and l.link_type_id = ul.lt(1, 'account_rollup') and l.tx_to is null limit 1)
           from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id and d.role = 'account'
           left join ul.account_class ac on ac.tenant_id = m.tenant_id and ac.account_id = m.member_id and ac.tx_to is null
-          left join ul.unit u on u.tenant_id = m.tenant_id and u.unit_id = m.default_unit_id
           where m.tenant_id = ul.t() and m.code = any(%s) order by m.code""", (sorted(accounts - dst_acc),)):
         spec = dict(code=code, **{k: v for k, v in dict(cls=cls, measure=measure, unit=unit, agg=agg, cf=cf, role=role if role != 'none' else None).items() if v})
         if 'cls' in spec:

@@ -166,6 +166,7 @@ begin
   values (ul.t(), ul.lt(c.application_id, p_type), p_from, p_qualifier, p_to, p_to_principal, p_weight, p_props,
           daterange(coalesce(p_from_date, c.effective), p_to_date), c.created_tx, p_cs, 'add')
   returning link_id into id;
+  perform ul.ci_stage_link(p_cs, id);          -- decision 198: a staged link is an item of the change set too
   return id;
 end $$;
 
@@ -182,6 +183,7 @@ begin
   values (l.tenant_id, l.link_type_id, l.from_member_id, l.from_definition_id, l.qualifier_member_id, l.to_member_id, l.to_principal_id,
           l.to_definition_id, l.weight, l.props, daterange(c.effective, upper(l.valid)), c.created_tx, p_cs, 'end', p_link)
   returning link_id into id;
+  perform ul.ci_stage_link(p_cs, id);
   return id;
 end $$;
 
@@ -210,7 +212,10 @@ create function ul.cs_fingerprint(p_cs uuid) returns bytea language sql stable a
        on t.tenant_id = l.tenant_id and t.link_type_id = l.link_type_id
      where l.tenant_id = ul.t() and l.change_set_id is null and t.application_id = (select application_id from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs)),
     (select max(tx) from ul.claim where tenant_id = ul.t()),
-    (select max(tx_from) from ul.member_state where tenant_id = ul.t())), 'utf8')) $$;
+    (select max(tx_from) from ul.member_state where tenant_id = ul.t()),
+    -- decision 198: the approver signs every item, of every kind
+    (select string_agg(concat_ws(',', i.item_no, i.kind, i.op, i.object_key::text, i.after::text, i.base_tx), ';' order by i.item_no)
+     from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs)), 'utf8')) $$;
 
 create function ul.cs_submit(p_cs uuid) returns void language plpgsql as $$
 begin
@@ -240,12 +245,15 @@ begin
 end $$;
 
 create function ul.cs_apply(p_cs uuid, p_actor uuid) returns bigint language plpgsql as $$
-declare c ul.change_set; t bigint; e record; o ul.link; ak text;
+declare c ul.change_set; t bigint; e record; o ul.link; ak text; ci ul.change_item;
 begin
   select * into c from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs for update;
   if c.status <> 'approved' then raise exception 'change set % is %, not approved', c.title, c.status; end if;
   select kind into ak from ul.principal where tenant_id = ul.t() and principal_id = p_actor;
   if ak = 'agent' then raise exception 'an AI agent cannot apply a structure change'; end if;
+  -- decision 199: an item whose object changed after it was staged is refused first, naming it (UL409)
+  for ci in select * from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs order by i.item_no loop
+    perform ul.ci_check(ci); end loop;
   if ul.cs_fingerprint(p_cs) is distinct from c.preview_hash then
     raise exception 'structure or data changed since change set % was approved; preview and approve again', c.title; end if;
   t := ul.begin_commit(p_actor, 'structure', c.preview_hash);
@@ -268,6 +276,9 @@ begin
   select tenant_id, link_type_id, from_member_id, from_definition_id, qualifier_member_id, to_member_id, to_principal_id,
          to_definition_id, weight, props, sort, valid, t
   from ul.link where tenant_id = ul.t() and change_set_id = p_cs and cs_op = 'add' order by link_id;
+  -- decision 198: every other item, in item order (links were written above from their staged rows)
+  for ci in select * from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs and i.kind <> 'link' order by i.item_no loop
+    perform ul.ci_apply(ci, t); end loop;
   update ul.change_set set status = 'applied', applied_tx = t where tenant_id = ul.t() and change_set_id = p_cs;
   perform set_config('ul.cs_applying', '', true);
   return t;
