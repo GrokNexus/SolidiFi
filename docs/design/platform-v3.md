@@ -1133,6 +1133,166 @@ labelled) and as_was stays for consolidation and reports; and before a million-m
 of 1M customers with 2 trees and 3 attributes is timed (load, closure, grid), else such a dimension keeps no stored
 tree, only attributes and derived trees (182).
 
+### Master data: what-if structure, one property framework and bulk change (decisions 207 to 226)
+
+Pentatope's ask (2026-12-28 10:25 UTC): preview reorgs, acquisitions and disposals before they happen, with actual,
+budget and forecast shown as they are today and as they would be after the change; a built-in, AI-native master data
+layer with a platform minimum of properties that each organisation extends; and bulk edits with little effort (set
+Revenue on 25,000 of 50,000 accounts and Expense on the rest by condition, formula or property), with the same for
+hierarchies. Then a study of an Informatica MDM user guide (132 pages, read in full) and the full Oracle EDM guide
+(1,186 pages, read in full by chapter), and "Core and differentiators" (11:48 UTC). Research, the gap list, the
+capability inventories with page references, worked examples and ratings are in
+`solidifi/reports/SolidiFi what-if master data, properties and bulk edits.md` and `solidifi/research_notes/EDM full
+guide/` in the project folder; this subsection is the part that binds the build. Rated 3/10 today against EDM's 7.5;
+8.5/10 designed with all the tiers, about 8 with the 20 chosen here. Three later tiers are not decided: certification,
+a consumer registry with outbound extracts, freeze windows (controls), and domain packs and the further screens
+(later), plus decision 80's promotion as a diff between catalogue commits.
+
+Why: checked at branch head 2855b15, a structure preview reads one basis, one period and one node
+(`Engine.preview`); merges and splits hand history on only in Python (`Engine.by_derived_range`); attributes have six
+types, no inheritance, no rule and an unenforced `required`; there is no way to select members by condition and change
+them together; a change set has one approver column and six fixed kinds; there is no crosswalk to source systems, no
+matching and no inbound feed. EDM and Informatica have most of the governance and none of the money: nothing in either
+guide shows what a change does to actuals, plan or consolidation.
+
+```
+ READ      ledger.* / grid / report  ──  lens { structure (175) · with [unapplied change sets] · perimeter }   207, 210
+             └─ Today │ After │ change columns per basis                                                      208
+             └─ After for property changes: preview image + calc worker on the compared slice               209
+ DEALS     Projected › Deals leaves for pre-deal history and plan; facts on proposed members only there       211
+ HISTORY   merge and split read through lineage in SQL; split by shares or a driver                          212
+ DEFINE    property definition: type · source (value, inherit along a named tree, rule) · checks · minimum   213
+ RESOLVE   values resolved at apply with an origin; follow-on items for every dependant                      214
+ CHANGE    select (expression) → act → preview → stage as one change_op of many change items                 215, 216
+ SOURCES   crosswalk (source system, key) · owner per property · match before add · inbound feeds            218 to 220
+ GOVERN    domains, roles, policies by method · approval by money · assertions · validation by stage        221 to 223, 226
+ WATCH     reconciliation with the numbers, drift by source, health and governance measures                 224
+ LANGUAGE  one expression language for all of it: the rule language with member fields                     225
+ AI        through the catalogue API: plain words to a shown expression, classify, crosswalk, explain, lint  217
+```
+
+**The lens (207, 210).** Every read already takes a structure argument (175). It also takes an ordered list of
+unapplied change sets and a perimeter, so the same leaf facts are read through another closure and other properties;
+nothing is copied. A lens is a saved definition (kind `lens`) or an argument, and the context bar says it in words
+("Structure as of 1 Apr 2027 · with Americas reorg (draft) · as reported"). Sets apply to the overlay in order; two
+sets touching one object are shown both and marked, and at apply decision 199 refuses the later. Perimeter is derived
+from ownership links, live or in the lens, never typed: as reported; continuing (drops entities whose disposal is in
+the lens or that are held for sale from a date); like-for-like (only entities in scope through both compared periods);
+pro forma (acquired entities for the whole period, their pre-deal months read from the deal leaf). A lens reads with
+the reader's access before the change (118); a change that brings in an entity they cannot read withholds the
+consolidated figure and says why. Decision 183's pin is a saved lens.
+
+**Compare (208, 209).** Any grid or report can turn on Compare structure: each basis column becomes Today, After and
+change. Every change set's preview gains "before and after by basis": the last closed year of actuals restated, the
+current budget and the latest forecast, at the top two levels of every tree the set touches. A structure-only set
+costs one more closure per epoch touched (176). A set that changes properties (statement class, rate type, time
+balance, a rule) compiles a preview image (200) and the calc worker (158) evaluates only the compared slice against
+it, cached by (set fingerprint, slice) and dropped when the set changes or applies. Gate: 3 bases x 12 months x 5,000
+rows with a property-changing set reads in at most 2x the live read; if not, After shows structure moves at once and
+property effects at the top two levels only, with a line saying so.
+
+**Deals and history (211, 212).** An acquisition before close gets a deal room: the proposed entity and ownership in
+the change set, the acquisition record drafted in the set, the target's history and its own budget loaded through the
+crosswalk into Projected › Deals › <target> leaves (138), never into Observed, and lenses as reported, pro forma and
+like-for-like. Facts on proposed members are allowed only in a projected leaf whose lens includes the set that proposes
+them; everywhere else decision 180's lifecycle keeps refusing them. At close the set applies and actuals load from the
+close date; the deal leaves stay as the source of pro forma comparatives. A disposal ends the ownership link from the
+sale date. Merge and split hand history to successors in the SQL read path, not only in Python: a merge reads the
+merged members' facts under the survivor in as_is reads; a split divides by fixed shares or by a driver measure per
+period, declared on the lineage link. IFRS 5 presentation stays a later statement definition.
+
+**One property framework (213, 214).** Every property of every member, platform or customer, is one kind in the
+registry (197), a property definition: code, label, meaning card (202); applies to a dimension role or one dimension,
+on members or on links; type text, decimal number with unit (never float), percent, date, bool, list, multi-list or
+member; source value, inherit along one named primary tree, or rule; checks (allowed values, live allowed lists from a
+member set, range, required when, unique within, code format, set only at creation, cross-checks); contextual
+properties (a controlling value decides which apply). The platform minimum is marked platform: a customer may tighten
+it (narrow the values, make it required, add checks) and never loosen, rename or remove it, as profiles do (188).
+
+| Role | Platform minimum (stored where it is fast, named through the catalogue) |
+|---|---|
+| Account | statement class, time balance, time skip, rate type, cash-flow category, consolidation role, intercompany flag, normal sign (`account_class`); measure type, unit, rollup (195); plug account, CTA target, default movement, translation override, upper-level input, value kind, postable, reconcile, subledger control |
+| Entity | functional currency, country, consolidation method, legal or management, intercompany partner, held for sale from |
+| Cost centre | owner (a responsibility link), active from and to, entity |
+| Any dimension | labels (184), meaning card, state |
+
+Time balance and normal sign default from the statement class, so they cannot disagree unless typed. Values resolve
+at apply, not on read: typed value, then the source (inherit or rule), then the default; `ul.cs_apply` writes a dated
+row with its origin (typed, inherited from <ancestor>, rule <version>, default, source system, proposed) and adds a
+follow-on item in the same set for every member whose result changes because an ancestor moved, an ancestor's value
+changed, a rule changed or its inputs did. So every SQL read keeps reading plain dated rows (196), history as of any
+date is exact, and a value cannot go stale, because the only way to change its inputs is the pipeline that recomputes
+it. A live rule reads member fields (code, name, labels, level, leaf, parent, ancestors) and other properties, never
+facts. A typed value that disagrees with its tree is a health finding (204), not an error.
+
+**Select, act, preview, stage (215, 216, 225).** One grammar for every bulk change. Select with an expression in the
+one expression language (225): the rule language's member sets (147, 161) plus member fields and, in one-time
+selectors only, data conditions ("has data in Actual FY2026"); or a pasted list, or a clipboard of members. Act: set
+a value, set by formula (case, a lookup through a pasted two-column table), clear to inherited, copy from another
+property, or make it the rule (writes the property's source, so future members follow); on trees, move under,
+reparent by rule or table, insert or remove a level, merge into, split into, sort, copy a subtree to another tree,
+rebuild from attributes, retire, rename by pattern, add like (a new member copied from an existing one). Preview:
+counts, a sample, follow-ons, checks, assertions and the lens compare. Stage: one `change_op` (kind, selector, action,
+matched count and matched-set hash, author, actor kind, evidence if an agent drafted it) holding one change item per
+member (198). At apply the selector runs again; if it matches a different set, the apply is refused with UL409 naming
+the difference. A load file uses the same items, with keywords for "clear to inherited" and "defined blank", and
+returns a status per row. Targets, proposed, not measured: select over 50,000 members in 300 ms, preview 50,000 items
+in 3 s, apply in 10 s.
+
+```
+ 50,000 accounts, one operation:
+   SELECT  leaf and code between '40000' and '49999' and not name matches 'intercompany'      → 25,000
+   ACT     set statement_class = 'revenue'   (or: make it the rule, so a new 4xxxx account follows)
+   SELECT  leaf and code between '50000' and '89999'                                          → 25,000
+   ACT     set statement_class = 'expense'
+   PREVIEW 50,000 items · 50,000 follow-ons (time balance, normal sign) · 0 assertion failures ·
+           Budget 2027 Operating profit unchanged; 3 accounts typed differently from their tree (findings)
+   STAGE   2 operations in CS-2027-07; the approver sees two lines and can open the items
+```
+
+**Sources (218 to 220).** Each member keeps dated (source system, source key) rows and the source's golden id;
+each property names its owner system; a value from a source that does not own the property is a finding and a
+source label, never an item. Before an add and before an import, candidates are found by source key, code pattern and
+normalised name, ranked with AI; a person accepts, rejects or skips, and auto-accept or auto-exclude scores still land
+as items a person approves. Merge, map and deduplicate are three uses of the same match; a duplicate found later is
+merged by a lineage link, so unmerge ends one link. An inbound feed (a file, a pull from a hub's API, pushed change
+events) runs land, map, identify, diff, authority, policy into one change set per run: hub merges become lineage, end
+dates and deletes become retirements (delete handling off, safe or forced), unknown columns are reported, a feed may be
+scoped to one branch, and pending hub records are never taken. New members from an owning source arrive active under
+Unassigned (179) so actuals keep loading, and placing them is a task.
+
+**Governance (221 to 223, 226).** A domain (accounts, entities, cost centres or any set of dimensions) has an owner
+and stewards; function roles (request, steward, approve, audit) are separate from data access. A change set gains
+collaborators, send back, reject with reason, recall, withdraw approval and per-item accept or reject; any edit after
+an approval clears it; a set is frozen after final approval. Policies name a method (parallel, serial, ownership from
+responsibility links, old and new owner on a move, management chain), filters (action, property, condition, origin),
+reminders, escalation on timeout and on deadlock (found at submit), and delegation; the submitter sees the policy plan
+before submitting. The author and agents never count as approvers (27), and turning a policy off never approves what
+waits on it. Approval by money (222): because the lens prices every change, a policy can read "a change that moves more
+than 500k of budget or reported EBITDA between segments needs the segment controller; more than 5m, the CFO", using
+the `materiality` definition (73); the subtree owner's approval stays the floor. Structure assertions (223) are tests
+in the rule language's test form (161), such as "every leaf under Ops-US has country US" or "a reorg never changes the
+group total of any basis"; they run on every preview and nightly. Validation by stage (226): each check and assertion
+has a severity per stage (warn at submit, error at approve), warnings acknowledged are recorded, "my issues" lists
+them, and duplicate codes are checked across all open change sets.
+
+**Watch (224).** Every night the numbers check the master data: codes a load booked that SolidiFi does not know (79's
+mapping table), members with no data for 18 months, actuals booked to a member a source retired, members with data
+still under Unassigned; each feed's last state is compared with SolidiFi's trees (drift by source, with take theirs,
+keep ours or map). The health board (204) shows these with a fix action that becomes an operation, plus open requests
+by owner and age and governance measures (cycle time, time per stage, aging, exceptions, automation rate).
+
+**AI (217).** Through the catalogue API's read, draft and preview routes only (203): plain words to an expression shown
+in the editor with a test on ten sample members, so the person approves the expression and not the sentence; classify
+a new member with evidence and a confidence, acceptance measured per kind (70, 71); draft a deal's crosswalk as items;
+explain a lens compare citing only the table (24); lint; a read-only explorer over metadata and impacts; plain-language
+guidelines as advisory findings. The actor kind (person, agent, feed, rule) stays on every item even after a person
+edits an agent's draft. No AI or email approval: agents never approve (27).
+
+What stays out: a separate MDM application, locks on pending records (stale items are refused at apply instead, 199),
+shared members (178), reset and replace imports that bypass validation, trust scores (one owner per property instead),
+the customer portal and party data of a customer hub. Build order and open points: section 12 item 93.
+
 ### One consolidation engine (decision 19)
 
 ```
@@ -1387,11 +1547,11 @@ Status words: **Done** (built and tested), **Partial** (built, part not tested o
 | 178 | No shared members inside one tree. One parent per tree per date stays (the hierarchy semantic's exclusion constraint); a member shown in a second place belongs to a second tree over the same dimension, so nothing is counted twice and no "shared" flag is needed | `link` exclusion (exists) | t04 two parents in one tree at one date are refused (exists) | Done as designed (decision recorded 2026-12-27; no code change) |
 | 179 | Each tree declares its coverage. `link_type.coverage` complete: every active bookable member reaches a root on every date; one that doesn't is read under a generated "Unassigned (tree)" node and returned as a finding. Partial (presentation trees): data outside the tree reads as one "outside this tree" line. Default complete for a model's named tree, partial for the rest. Totals never drop data silently | planned: `link_type.coverage`, `ul.closure` and the reads | planned: t25 a leaf left out of a complete tree totals under Unassigned with a finding; a partial tree shows the outside line | Not yet. Section 12 item 92 (DH0) |
 | 180 | Facts are booked only on leaves of the dimension's primary tree (the model's named tree) at the fact's date; a dimension with no tree has only leaves. A parent number is a spread (165). A change that gives a booked member its first child must add a "direct" child and move the member's history to it by lineage, and its preview says so. `attr_definition.required` is enforced when a member becomes ready | planned: `ul.claim_member_check`, `ul.set_state`, change set checks | planned: t20 a fact on a parent is refused with UL422; a member missing a required attribute cannot become ready | Not yet. Section 12 item 92 (DH0) |
-| 181 | One change request for all master data (extends the change set). A change set holds change items, one per member touched (add member, label, attribute, state, link add, link end, move, reorder), each validated as it is staged; members insert as proposed with the request and attribute and label values stage in `member_attr` with a `change_set_id`, as links do. A policy definition per dimension or link type names who may request (a responsibility link with the capability request_structure), who approves (a role, or the owner of the touched subtree) and keeps four eyes and agent-drafts-only; a dimension may stay 'free' until the application goes live. Any hierarchy change adds a preview part: totals as booked and as restated for the last closed year | planned: `change_item`, `member_attr.change_set_id`, policy definition, `ul.cs_*` | planned: t03 a reorg with a new member, a rename and a move is one request; its author and an agent cannot approve it; the subtree owner can | Not yet. Section 12 item 92 (DH2) |
+| 181 | One change request for all master data (extends the change set). A change set holds change items, one per member touched (add member, label, attribute, state, link add, link end, move, reorder), each validated as it is staged; members insert as proposed with the request and attribute and label values stage in `member_attr` with a `change_set_id`, as links do. A policy definition per dimension or link type names who may request (a responsibility link with the capability request_structure), who approves (a role, or the owner of the touched subtree) and keeps four eyes and agent-drafts-only (extended by domains, roles and policy methods in 221); a dimension may stay 'free' until the application goes live. Any hierarchy change adds a preview part: totals as booked and as restated for the last closed year | planned: `change_item`, `member_attr.change_set_id`, policy definition, `ul.cs_*` | planned: t03 a reorg with a new member, a rename and a move is one request; its author and an agent cannot approve it; the subtree owner can | Not yet. Section 12 item 92 (DH2) |
 | 182 | Derived trees are declared and computed on read. A tree over a dimension can be a path of list attributes or mapping links (Entity: country, region, world); it rolls up through the values in force on the structure date, stores no links and so never drifts from the attributes | planned: link type kind derived, the reads | planned: t25 changing an entity's country moves it in the Geography tree from that date and not before | Not yet. Section 12 item 92 (DH4) |
-| 183 | A plan can be built on a proposed reorg. A projected leaf may pin an unapplied change set and reads through it (`ul.links_at` with the set, as the preview does); the leaf cannot be approved until the set is applied or the pin removed and the leaf read again | planned: basis leaf setting, the reads, decision 170's approval | planned: t26 a budget pinned to a draft reorg reads the new parents; its approval is refused until the set applies | Not yet. Section 12 item 92 (DH4) |
+| 183 | A plan can be built on a proposed reorg. A projected leaf may pin an unapplied change set and reads through it (`ul.links_at` with the set, as the preview does); the leaf cannot be approved until the set is applied or the pin removed and the leaf read again. The pin is a saved lens (207), which may also hold a perimeter and more than one set | planned: basis leaf setting, the reads, decision 170's approval | planned: t26 a budget pinned to a draft reorg reads the new parents; its approval is refused until the set applies | Not yet. Section 12 item 92 (DH4) |
 | 184 | Members have labels. A code never changes; label sets (name, short name, one per language, one per source system) are dated attributes with the role label, unique within a set and dimension on any date; screens show the reader's set and search every set; a source-system label is the 1:1 crosswalk a load uses (many-to-one mapping stays with data loads) | planned: `attr_definition` role label, uniqueness check, `ledger.members` | planned: t25 a renamed member reads its old name before the date and the new one after; two members cannot share a name in one set | Not yet. Section 12 item 92 (DH2) |
-| 185 | Any tree imports and exports through a diff. A file (parent-child or one column per level, CSV or XLSX) is matched through the label sets and diffed against the structure as of its date into a change request with one item per changed member; any tree, derived ones included, exports as of any date and tx in the same layouts | planned: `ledger.structure_import`, `ledger.structure_export`, Structure screen | planned: t03 a 5,000-member file with three changes yields a request of three items; export as of a past date equals the tree then | Not yet. Section 12 item 92 (DH3) |
+| 185 | Any tree imports and exports through a diff. A file (parent-child or one column per level, CSV or XLSX) is matched through the label sets and diffed against the structure as of its date into a change request with one item per changed member; any tree, derived ones included, exports as of any date and tx in the same layouts. The import maps columns with a confidence per column, takes defaults and row filters, matches before adding (219) and returns a rejected-rows file (220) | planned: `ledger.structure_import`, `ledger.structure_export`, Structure screen | planned: t03 a 5,000-member file with three changes yields a request of three items; export as of a past date equals the tree then | Not yet. Section 12 item 92 (DH3) |
 | 186 | Security and workflow read a fixed structure. Access through hierarchies reads as_is (whoever owns a cost centre now sees its history); planning units (166) are fixed when a cycle opens, and a reorg moves them only when its change request says so, shown in the workflow preview part | planned: `Engine.access`, unit derivation (166) | planned: t04 after a move the new owner reads the moved member's history and the old one does not; t26 an applied reorg leaves an open cycle's units unchanged unless the request says so | Not yet. Section 12 item 92 (DH1) |
 | 187 | A qualifier always points to a member of one dimension (Pentatope's "All as suggested", 2026-12-27 21:37, qualifier decision 1; section 2 "Qualifiers"). A fact carries no free text or number in a qualifier; a yes/no flag is a dimension with two members. Free values on facts would break totals and the member check | section 2 "Qualifiers"; `ul.dim`, `ul.member`, `ul.claim_member_check` (decision 109) | t20 (decision 109: a claim naming a member of another dimension refused UL422); planned: an application whose only qualifiers are member-valued books, totals and refuses a non-member | Partial: every claim column already holds a member id checked against its dimension; nothing else to stop, since a claim has no free-value column. Section 12 item 90 |
 | 188 | Per measure, each qualifier is required, optional or not allowed; a qualifier a measure does not list is not allowed (qualifier decision 2). The profile (decision 137, pack data) sets the floor and a customer can only tighten it: an optional qualifier may become required or not allowed; a required or not-allowed one set by the profile stays. Checked on every write, once per statement over the distinct combinations, refused UL422 naming the measure, the qualifier and the member | section 2 "Qualifiers"; planned: `measure_qualifier` (measure, qualifier, requirement, input level, from the profile or the customer) written by the model definition's apply (decision 151's shape), the profile check beside `ul.claim_member_check` and in `ledger.submit`, `ledger.submit_grid` and the loader | planned: GPU hours without cluster refused UL422 naming cluster; Opex with position refused; a customer tightening region on Revenue to required is accepted, loosening finance's entity on Revenue refused; a 100,000-row load with 300 combinations checked 300 times | Not yet. Section 12 item 90 |
@@ -1413,6 +1573,26 @@ Status words: **Done** (built and tested), **Partial** (built, part not tested o
 | 204 | Model health: lint findings compiled with the image (no meaning, nothing reads a measure, a rule nobody reads, a member in no tree, a required attribute missing), shown in Build with a fix action each; errors block go-live (extends decision 83) | section 2 "The metadata catalogue"; planned: lint in the catalogue service, go-live check | planned: a measure nobody reads is flagged; go-live refused on an error | Not yet. Section 12 item 91 |
 | 205 | One Build workspace: explorer, editors (metadata in the same grid component as numbers, writing change items), an inspector generated from the kind's schema, the change tray always open, health and As of; Explain cites the change item behind a structure step | section 2 "The metadata catalogue"; section 19.17; planned: `web/app` Build workspace | planned: browser test: paste three measures, move a cost centre, preview, submit, approve as another person, Explain cites the item | Not yet. Section 12 item 91 |
 | 206 | A vendor upgrade of the default or a pack is a three-way change set (old default, new default, the customer's extensions), previewed like any other change set, so a default extended and never edited survives an upgrade | section 2 "The metadata catalogue"; planned: upgrade builder over `vendor_pack_release` emitting a change set | planned: an upgrade that changes a measure the customer extended shows the conflict item and applies without losing the extension | Not yet. Section 12 item 91 |
+| 207 | A lens on every read: the structure argument (175), an ordered list of unapplied change sets and a perimeter, so the same leaf facts read through another closure and other properties with nothing copied (Pentatope's "Core and differentiators", 2026-12-28 11:48 UTC; section 2 "Master data"). A lens is a saved definition (kind `lens`) or an argument, shown in words in the context bar; sets apply to the overlay in order and two touching one object are both shown and marked; it reads with the reader's access before the change (118). Decision 183's pin is a saved lens | section 2 "Master data"; planned: `lens` kind, `ul.links_at` and the closure cache taking change sets, a lens argument on `ledger.grid_view`, `ledger.pivot` and reports | planned: t27 a lens with two draft sets reads CC-4100 under Ops-US and the group total unchanged; a reader without Ops-US access gets the consolidated figure withheld with a reason | Not yet. Section 12 item 93 (MD2) |
+| 208 | Compare structure: any grid or report shows Today, After and change per basis, and every change set's preview gains "before and after by basis" (the last closed year of actuals restated, the current budget, the latest forecast) at the top two levels of each tree the set touches, so the approver sees business totals and not only link changes | section 2 "Master data"; planned: compare columns in the grid definition, a preview part in `ul.cs_preview` | planned: t27 the Americas reorg shows Ops-EU 1,740 / 1,836 / 1,900 after against today's figures, Ops-US and Ops-LATAM likewise, group totals 5,000 / 5,280 / 5,340 unchanged | Not yet. Section 12 item 93 (MD2) |
+| 209 | A change set that changes properties (statement class, rate type, time balance, a rule) is previewed through a preview image (200) and the calc worker (158) on the compared slice only, cached by (set fingerprint, slice) and dropped when the set changes or applies. Gate: 3 bases x 12 months x 5,000 rows read in at most 2x the live read; if not, After shows structure moves at once and property effects at the top two levels, saying so | section 2 "Master data"; planned: preview image by fingerprint, calc worker slice request | planned: t27 a reclass of one account from expense to revenue moves operating profit in After only; benchmark of the gate | Not yet. Section 12 item 93 (MD3) |
+| 210 | Perimeter is derived from ownership links, live or in the lens, never typed: as reported, continuing (drops entities whose disposal is in the lens or held for sale from a date), like-for-like (only entities in scope through both compared periods), pro forma (acquired entities for the whole period, pre-deal months from the deal leaf, 211) | section 2 "Master data"; planned: perimeter on the lens, entity scope per date from ownership | planned: t27 the Brasil disposal reads 3,900 as reported and 3,600 against 3,420 continuing; the Gulf acquisition reads pro forma growth from the deal leaf | Not yet. Section 12 item 93 (MD2) |
+| 211 | Deals before close: the target's history and its own budget load through the crosswalk into Projected › Deals › <target> leaves (138), never Observed; facts on proposed members are allowed only in a projected leaf whose lens includes the set that proposes them, and decision 180's lifecycle refuses them everywhere else; the acquisition record is drafted in the set; at close the set applies and actuals load from the close date | section 2 "Master data"; planned: deal leaves under Projected, the proposed-member check reading the leaf's lens, Deal room page | planned: t27 Gulf Offshore's 2026 P&L loads into its deal leaf and is refused in Actual; at close goodwill 400 + 76 - 380 = 96 matches the drafted record | Not yet. Section 12 item 93 (MD3) |
+| 212 | Merge and split hand history to successors in the SQL read path, not only in Python (`Engine.by_derived_range`): a merge reads the merged members' facts under the survivor in as_is reads; a split divides by fixed shares or a driver measure per period declared on the lineage link (largest remainder); a plan on successors is built in a lensed leaf | section 2 "Master data"; planned: lineage reads in `ul.links_at` and the closure, split shares on the lineage link | planned: t27 CC-4200 split 60/40 reads its 900 of FY2026 actual as 540 under CC-4210 and 360 under CC-4220 as_is, and 900 as_was; cents split by largest remainder | Not yet. Section 12 item 93 (MD3) |
+| 213 | One property definition for every property of every member or link, a kind in the registry (197): applies to a role or a dimension; type text, decimal with unit (never float), percent, date, bool, list, multi-list or member; source value, inherit along one named primary tree, or rule; checks (allowed values, live lists from a member set, range, required when, unique within, code format, set only at creation, cross-checks); contextual properties. A platform minimum per role (account, entity, cost centre, any dimension) is marked platform and may be tightened, never loosened, renamed or removed; `account_class` stays where it is and is named through it; time balance and normal sign default from the statement class | section 2 "Master data"; planned: `property_definition` kind, `attr_definition` gaining source, checks and the platform flag, `required` enforced at apply | planned: t27 a customer's working interest (percent, range 0 to 1, dated) refuses 1.2; a customer narrowing a platform list is accepted and widening it refused | Not yet. Section 12 item 93 (MD0) |
+| 214 | Values resolve at apply, never on read: typed, then the source (inherit or rule), then the default; `ul.cs_apply` writes a dated row with its origin (typed, inherited from an ancestor, rule version, default, source system, proposed) and adds follow-on items in the same set for every member whose result changes. A live rule reads member fields and properties, never facts; a typed value that disagrees with its tree is a health finding (204) | section 2 "Master data"; planned: origin on `member_attr`, the follow-on step in `ul.cs_apply` | planned: t27 moving a parent on 1 Apr changes 1,204 inherited statement classes from 1 Apr and not before, all listed in the preview | Not yet. Section 12 item 93 (MD0) |
+| 215 | Select, act, preview, stage: a selector in the one expression language (225) or a pasted list or clipboard, an action (set, set by formula with case and a lookup table, clear to inherited, copy, make it the rule), a preview (counts, sample, follow-ons, checks, lens compare) and one `change_op` holding one change item per member (198); the selector runs again at apply and a different match is refused with UL409 naming the difference; load files use the same items with keywords and a status per row. Targets, not measured: select 50,000 in 300 ms, preview in 3 s, apply in 10 s | section 2 "Master data"; planned: `change_op`, `change_item.change_op_id`, selector evaluation, `ledger.cs_stage_op` | planned: t27 50,000 accounts get statement class by two operations; a new account added before apply makes it refuse with the difference | Not yet. Section 12 item 93 (MD1) |
+| 216 | Hierarchy operations are the same operations on trees: move under, reparent by rule or table, insert or remove a level, merge into, split into, sort, copy a subtree to another tree, rebuild from attributes, retire, rename by pattern, add like (a new member copied with its properties and placement) | section 2 "Master data"; planned: tree actions in the selector grammar, emitting link items (181) | planned: t27 1,200 cost centres reparented to three regions by a table in one operation; insert a level and remove it again leaves the tree as it was | Not yet. Section 12 item 93 (MD1) |
+| 217 | AI in master data goes through the catalogue API's read, draft and preview routes only (203): plain words to an expression shown and tested on sample members, classifying new members with evidence and confidence (70, 71), drafting a deal's crosswalk as items, explaining a lens compare citing only the table (24), lint, a read-only explorer, plain-language guidelines as advisory findings. The actor kind stays on every item after a person edits an agent's draft; no AI or email approval (27) | section 2 "Master data"; planned: agent tools on the catalogue routes, actor kind on `change_item` | planned: t27 an agent's selector draft is shown with its test; the agent's approve call is refused; an edited draft keeps actor kind agent | Not yet. Section 12 item 93 (MD5) |
+| 218 | Source systems and the crosswalk: each member keeps dated (source system, source key) rows and the source's golden id; each property names its owner system; a value from a source that does not own the property is a finding and a source label, never an item; accepted matches are remembered per source | section 2 "Master data"; planned: `source_system` kind, crosswalk rows, owner system on the property definition | planned: t27 an ERP name for a cost centre HR owns lands as an ERP label and a finding, not a change | Not yet. Section 12 item 93 (MD4) |
+| 219 | Match before add and before import: candidates by source key, code pattern and normalised name, ranked with AI; accept, reject or skip; auto-accept and auto-exclude scores still land as items a person approves; merge, map and deduplicate are three uses; a duplicate found later is merged by a lineage link, so unmerge ends one link | section 2 "Master data"; planned: match step in the change set, lineage kind merge | planned: t27 adding "Freight & Haulage" finds "Freight and haulage" as a candidate; a merge and its unmerge leave the facts where they were | Not yet. Section 12 item 93 (MD4) |
+| 220 | Inbound master data feeds: a registered source (file, pull from a hub's API, pushed change events) runs land, map, identify, diff, authority and policy into one change set per run; hub merges become lineage, end dates and deletes become retirements (delete handling off, safe or forced); unknown columns are reported; a feed may be scoped to one branch; pending hub records are never taken; new members from an owning source arrive active under Unassigned (179) with a placing task. Decision 185's import gains column mapping with a confidence per column, defaults, row filters and a rejected-rows file | section 2 "Master data"; planned: feed definition over staging (79), mapping definition, `ledger.feed_run` | planned: t27 a daily HR feed with 14 differences yields one set: 3 new under Unassigned and 2 renames auto-applied by policy, 7 owner moves and 1 tree move waiting | Not yet. Section 12 item 93 (MD4) |
+| 221 | Domains, roles and workflow: a domain has an owner and stewards; function roles (request, steward, approve, audit) are separate from data access; a change set gains collaborators, send back, reject with reason, recall, withdraw approval and per-item accept or reject; an edit after approval clears it; frozen after final approval. Policies name a method (parallel, serial, ownership with old and new owner on a move, management chain), filters, reminders, escalation on timeout and deadlock (found at submit) and delegation, with the policy plan shown before submit; the author and agents never count; turning a policy off never approves what waits. Replaces the single `approved_by` | section 2 "Master data"; planned: `domain` kind, policy definition extending 181's, `change_set_approval` rows | planned: t27 a move needs the old and new owners in parallel; an edit after one approval clears it; a policy turned off leaves the set waiting | Not yet. Section 12 item 93 (MD5) |
+| 222 | Approval by money: a policy may route on the lens's priced effect, such as a change moving more than 500k of budget or reported EBITDA between segments needing the segment controller and more than 5m the CFO, with thresholds from the `materiality` definition (73); the owner of the touched subtree stays the floor | section 2 "Master data"; planned: money conditions in policy filters reading the preview's compare | planned: t27 the Americas reorg (1,044k out of Ops-EU) routes to the subtree owner and the EU segment controller and not the CFO | Not yet. Section 12 item 93 (MD5) |
+| 223 | Structure assertions: master data rules written as tests in the rule language's test form (161), such as every leaf under Ops-US has country US, or a reorg never changes the group total of any basis; they run on every preview and nightly, with a severity per stage (226) | section 2 "Master data"; planned: `assertion` kind, run in `ul.cs_preview` and the nightly job | planned: t27 moving CC-4100 (country DE) under Ops-US fails the country assertion with its fix action; the group-total assertion passes on three bases | Not yet. Section 12 item 93 (MD5) |
+| 224 | Master data reconciled with the numbers and the sources, nightly: codes a load booked that SolidiFi does not know (79), members with no data for 18 months, actuals on a member a source retired, members with data under Unassigned, and drift between each feed's last state and SolidiFi's trees; shown on the health board (204) with a fix action that becomes an operation, plus open requests by owner and age and governance measures (cycle time, stage time, aging, exceptions, automation rate) | section 2 "Master data"; planned: nightly reconciliation job, findings with fix actions | planned: t27 a load booking CC-4999 yields a finding whose fix stages an add | Not yet. Section 12 item 93 (MD5) |
+| 225 | One expression language: the rule language (161) extended with member fields (code, name, labels, level, leaf, parent, ancestors, origin, state, changed since) is the only language for selectors, property rules, checks, assertions, policy conditions, feed filters, survivorship and naming; data conditions only in one-time selectors | section 2 "Master data"; planned: member-field functions in the rule compiler, one evaluator for member sets | planned: t22 member-field expressions compile and test; t27 the same expression selects in a bulk edit and filters a feed | Not yet. Section 12 item 93 (MD0) |
+| 226 | Validation by stage: each check and assertion has a severity per stage (warn at submit, error at approve), acknowledged warnings are recorded with who and when, "my issues" lists a person's open findings, and duplicate codes are checked across all open change sets | section 2 "Master data"; planned: severity per stage on checks, acknowledgement rows | planned: t27 a warning acknowledged at submit is recorded; the same check as an error blocks approval; a code staged in two open sets is found | Not yet. Section 12 item 93 (MD1) |
 
 ---
 
@@ -2415,6 +2595,23 @@ the Python path; the SQL product above reads 18M claims in 0.14 s but does not s
     after a reorg, which is the point, but screens must show the structure line before it ships; (e) OneStream's
     pages refused automated reading, so its rows in the report are from product knowledge; (f) decision numbers 175
     to 186 were taken from branch head 257f7ce; another thread's unpushed decisions above 174 would need renumbering.
+93. **Planned: master data** (decisions 207 to 226, Pentatope's "Core and differentiators", 2026-12-28 11:48 UTC, not
+    built). Order, recommended, after the save fix, the working grid, the dimensions build (item 92, DH2 change
+    requests) and the catalogue's change items (item 91, C1), because the lens extends 175's structure argument and
+    176's closure cache and every operation is change items: MD0 property definitions, resolve at apply and the
+    expression language (213, 214, 225; 1.5 to 2 weeks); MD1 select, act, preview, stage, tree operations and
+    validation by stage (215, 216, 226; about 2 weeks); MD2 the lens, compare and perimeter with structure-only sets
+    (207, 208, 210; about a week); MD3 property previews behind their gate, deals, merge and split in SQL (209, 211, 212;
+    2 to 3 weeks); MD4 crosswalk, match and feeds (218 to 220; about 2 weeks); MD5 domains, roles and policies, approval
+    by money, assertions, reconciliation and the AI tools (217, 221 to 224; about 2 weeks). Screens come with each step
+    in the Build workspace (205). Sizes are estimates, about 10 to 12 weeks for one person with AI help, not confident.
+    Gates: (a) 209's 2x read; (b) 215's targets at 50,000 members. Open: (c) not decided: certification, a consumer
+    registry with outbound extracts, freeze windows, domain packs, the Deal room and health board screens beyond the
+    core, and decision 80's promotion as a diff between catalogue commits; (d) money-based approval and propagation at
+    apply are untested ideas, and auditors may want an object-based floor, which 222 keeps; (e) EDM's capabilities
+    were read by eight readers whose notes I checked against official pages, not by using EDM; (f) decision numbers
+    207 to 226 were taken after 175 to 186 were replayed onto 2855b15 in this commit's parent; the report's draft
+    numbers 219, 220, 221, 224, 225, 226, 227, 232 and 233 became 218 to 226.
 
 ---
 
