@@ -6,12 +6,12 @@ export type GridPage = { "columns": string[]; "grid": string; "rows": Record<str
 export type GridPageV2 = { "as_of_tx"?: number | null; "axes": Record<string, string[]>; "columns": Record<string, unknown>[]; "context": Record<string, unknown>[]; "empty_rows"?: string | null; "grid": string; "hidden_as_of"?: Record<string, unknown> | null; "model"?: string | null; "page": number; "page_size": number; "read_from"?: string | null; "rows": Record<string, unknown>[]; "scenarios"?: string[]; "source": string; "states": Record<string, unknown>[][]; "title"?: string | null; "total_rows": number; "units": Record<string, Record<string, unknown>>; "values": ((string | null)[])[]; "version": number; "writable": boolean };
 export type GridView = { "columns"?: string[] | null; "context"?: Record<string, string>; "cut"?: number | null; "expanded"?: Record<string, string[]>; "from"?: string | null; "page"?: number; "page_size"?: number | null; "rows"?: string[] | null; "suppress"?: string | null; "to"?: string | null };
 export type Person = { "people": string[]; "person": string | null };
-export type Problem = { "code"?: string | null; "line"?: number | null; "message": string; "request_id": string };
+export type Problem = { "code"?: string | null; "detail"?: Record<string, unknown> | null; "line"?: number | null; "message": string; "request_id": string };
 export type Rows = { "columns": string[]; "rows": Record<string, unknown>[] };
 export type SignIn = { "person": string };
 export type Spread = { "cell": Record<string, unknown>; "profile"?: string | null; "request_id": string; "total": string };
-export type SubmitCells = { "cells": GridCell[]; "context"?: Record<string, string>; "read_at"?: number | null; "request_id": string };
-export type SubmitForm = { "cells": Record<string, unknown>[]; "read_at"?: number | null; "request_id": string };
+export type SubmitCells = { "cells": GridCell[]; "context"?: Record<string, string>; "read_at": number; "request_id": string };
+export type SubmitForm = { "cells": Record<string, unknown>[]; "read_at": number; "request_id": string };
 
 export class GatewayError extends Error {
   constructor(public status: number, public problem: Problem) { super(problem.message); }

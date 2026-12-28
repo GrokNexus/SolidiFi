@@ -8,7 +8,7 @@ what it needs to build a grid for any application; ledger.submit_grid saves the 
 works the change). Checked on the Meridian-style tenant the gateway test seeds, and on the Anthropic-style company (GPU
 hours by model family and cluster) built from the default plus its pack, with no platform code for it. Every expected
 value is summed here from the claims themselves. Synthetic data only."""
-import sys, os, json, uuid, time
+import sys, os, json, uuid, time, threading
 sys.path.insert(0, os.environ.get('UL_ROOT', '.'))
 from tests.common import *
 from tests.t14_ledger_api import su, login
@@ -231,6 +231,65 @@ def meridian(R):
                                                               'not writable')
     # an earlier commit still reads as it was (decision 95 through the view)
     W['a_read_at_an_earlier_commit_is_unchanged'] = table(view(ap, 'opex_tree', {'expanded': {'CostCentre': ['CCG_OpsUS']}, 'cut': at})) == t1
+
+    # ---------------------------------------------------------------- 163, 164: one door; a conflict shows both numbers
+    D = R['one_door'] = {}
+    me = pl.execute('select current_user').fetchone()[0]; pl.commit()
+    pl2 = login(me)                        # the same person on a second screen: the edit keys do not care who
+    dm = months[2]
+    dcell = lambda v: cell(cc_leaves[-1], 'Rent', dm, v)
+    dval = lambda: claims_sum(s, 'Plan', ['OpsUS'], ['Rent'], [dm], {'CostCentre': [cc_leaves[-1]]})
+
+    def second(c_, cells, read_at, out):
+        """A save on another connection, run in a thread: it either lands (commit) or is refused (SQLSTATE and DETAIL)."""
+        try:
+            out['tx'] = sub(c_, cells, read_at); c_.commit()
+        except Exception as x:
+            c_.rollback()
+            d_ = getattr(x, 'diag', None)
+            out['error'] = str(x).splitlines()[0][:200]
+            out['code'] = d_.sqlstate if d_ else None
+            out['detail'] = json.loads(d_.message_detail) if d_ and d_.message_detail else None
+
+    def interleaved(first_value, second_value, read_at):
+        """The first save holds its transaction open; the second starts and must wait for it; then the first commits."""
+        out = {}
+        sub(pl, [dcell(first_value)], read_at)                  # booked, not committed: holds the edit key
+        th = threading.Thread(target=second, args=(pl2, [dcell(second_value)], read_at, out)); th.start()
+        th.join(1.0)
+        waited = th.is_alive()
+        pl.commit(); th.join(30)
+        return out, waited
+
+    sub(pl, [dcell('1000000')], None); pl.commit()
+    # decision 163: two saves of one cell with no read_at, interleaved: the second works its change from what the first
+    # left, so the cell ends at the value the second typed (20,000.00), never the sum of the two changes (25,000.00)
+    o1, waited = interleaved('1500000', '2000000', None)
+    D['two_saves_without_read_at_end_at_one_typed_value'] = dict(got=dval(), second=o1, waited=waited,
+                                                              ok=dval() == '2000000' and waited and 'tx' in o1)
+    # with read_at, the second save read before the first landed: a conflict, nothing saved, both numbers shown
+    r0 = view(pl, 'opex_tree', {'expanded': {'CostCentre': ['CCG_OpsUS']}})['as_of_tx']
+    o2, waited2 = interleaved('3000000', '4000000', r0)
+    k2 = ((o2.get('detail') or {}).get('conflicts') or [{}])[0]
+    D['two_saves_read_at_one_commit_the_second_is_a_conflict'] = dict(got=dval(), second=o2.get('error'), code=o2.get('code'), waited=waited2,
+                                                                     ok=dval() == '3000000' and o2.get('code') == 'UL409' and waited2)
+    D['the_conflict_shows_read_now_yours_and_who'] = dict(got=k2, ok=k2.get('cell') == 1 and k2.get('read') == '2000000' and k2.get('now') == '3000000'
+                                                          and k2.get('yours') == '4000000' and k2.get('changed_by') == 'Planner' and 'hidden' not in k2
+                                                          and k2.get('row', {}).get('CostCentre') == cc_leaves[-1] and k2.get('column') == {'Period': dm})
+    # Keep mine: the same value sent again at the commit the dialog showed as now; it lands
+    now_at = (o2.get('detail') or {}).get('now_at')
+    km = {}
+    second(pl2, [dcell('4000000')], now_at, km)
+    D['keep_mine_saves_at_the_commit_shown'] = dict(now_at=now_at, got=dval(), ok=bool(now_at) and 'tx' in km and dval() == '4000000')
+    # a cell typed and a cell cleared in one save are both locked and both checked (decision 154 with 163, 164)
+    r1 = view(pl, 'opex_tree', {'expanded': {'CostCentre': ['CCG_OpsUS']}})['as_of_tx']
+    sub(ap, [cell(cc_leaves[0], 'Rent', dm, '55')], None); ap.commit()
+    D['a_clear_and_a_typed_cell_both_checked'] = refused(pl, 'select ledger.submit_grid(%s, %s, %s, %s, %s)',
+        (str(uuid.uuid4()), 'opex_tree', json.dumps([dcell(None), cell(cc_leaves[0], 'Rent', dm, '66')]), r1, json.dumps(ctx)), 'conflict: cell 2')
+    D['nothing_was_saved'] = dval() == '4000000'
+    D['a_read_at_beyond_the_last_commit_is_refused'] = refused(pl, 'select ledger.submit_grid(%s, %s, %s, %s, %s)',
+        (str(uuid.uuid4()), 'opex_tree', json.dumps([dcell('1')]), 10 ** 12, json.dumps(ctx)), 'no such commit')
+    pl2.close()
 
     # ---------------------------------------------------------------- 155: a form shows the rows a person could fill
     E = R['empty_rows'] = {}

@@ -104,13 +104,13 @@ def main():
     r2 = pl.post('/v1/grids/opex_form/submit', json=dict(request_id=rq, cells=[line('Rent', ccs[1], 321_00)], read_at=read_at))
     G['retry_same_commit'] = r2.status_code == 200 and r2.json()['commit'] == c1
     # someone else changes the second cell; a submit read before that is refused and names the cell
-    r3 = ap.post('/v1/grids/opex_form/submit', json=dict(request_id=str(uuid.uuid4()), cells=[line('Rent', ccs[0], 7_00)]))
+    r3 = ap.post('/v1/grids/opex_form/submit', json=dict(request_id=str(uuid.uuid4()), read_at=c1, cells=[line('Rent', ccs[0], 7_00)]))
     r4 = pl.post('/v1/grids/opex_form/submit', json=dict(request_id=str(uuid.uuid4()), read_at=c1,
                                                         cells=[line('Other_Opex', ccs[0], 1_00), line('Rent', ccs[0], 9_00)]))
     p4 = r4.json()
     G['stale_refused_names_cell'] = dict(other=r3.status_code, status=r4.status_code, problem=p4,
                                          ok=r3.status_code == 200 and r4.status_code == 409 and 'conflict' in p4['message'] and p4['line'] == 2)
-    r5 = pl.post('/v1/grids/opex_form/submit', json=dict(request_id=str(uuid.uuid4()), cells=[line('Travel_Expense', ccs[0], 5_00)]))
+    r5 = pl.post('/v1/grids/opex_form/submit', json=dict(request_id=str(uuid.uuid4()), read_at=c1, cells=[line('Travel_Expense', ccs[0], 5_00)]))
     G['not_writable_refused'] = dict(status=r5.status_code, problem=r5.json(), ok=r5.status_code in (403, 409, 422) and bool(r5.json().get('message')))
     G['bad_request_validated'] = pl.post('/v1/grids/opex_form/submit', json=dict(request_id='not-a-uuid', cells=[])).status_code == 422
     ex = pl.get('/v1/explain', params=dict(scenario='Plan', period='FY2026 P07',
@@ -141,6 +141,16 @@ def main():
     G['save_by_value'] = dict(status=r6.status_code, got=got, ok=r6.status_code == 200 and got == '4444400')
     r7 = pl.post('/v1/grids/opex_tree/cells', json=dict(request_id=str(uuid.uuid4()), read_at=at, context=ctx, cells=[cell(ccs[3], '1'), cell(ccs[2], '5')]))
     G['save_by_value_stale_names_cell'] = dict(status=r7.status_code, problem=r7.json(), ok=r7.status_code == 409 and r7.json()['line'] == 2)
+    # decision 164: the conflict carries, per cell, what was read, what is there now, the value sent and who changed it
+    k7 = (r7.json().get('detail') or {}).get('conflicts') or [{}]
+    G['conflict_shows_both_numbers'] = dict(got=k7, ok=len(k7) == 1 and k7[0].get('cell') == 2 and k7[0].get('now') == '4444400'
+                                        and k7[0].get('yours') == '5' and k7[0].get('changed_by') == 'Planner' and 'hidden' not in k7[0]
+                                        and k7[0].get('row', {}).get('CostCentre') == ccs[2] and r7.json()['detail'].get('now_at', 0) >= at)
+    # decision 163: every write route that takes values names the commit it was read at
+    G['write_routes_name_a_read_commit'] = dict(
+        cells=pl.post('/v1/grids/opex_tree/cells', json=dict(request_id=str(uuid.uuid4()), context=ctx, cells=[cell(ccs[3], '1')])).status_code,
+        submit=pl.post('/v1/grids/opex_form/submit', json=dict(request_id=str(uuid.uuid4()), cells=[line('Rent', ccs[0], 1_00)])).status_code)
+    G['write_routes_name_a_read_commit']['ok'] = set(G['write_routes_name_a_read_commit'].values()) == {422}
     # decision 154: a cell sent empty reads missing again, never 0
     r9 = pl.post('/v1/grids/opex_tree/cells', json=dict(request_id=str(uuid.uuid4()), read_at=v2['as_of_tx'], context=ctx, cells=[cell(ccs[2], None)]))
     v4 = pl.post('/v1/grids/opex_tree/view', json={'expanded': {'CostCentre': ['CCG_OpsUS']}}).json()

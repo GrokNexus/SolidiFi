@@ -175,6 +175,45 @@ export function previewTotals(p: Page, edits: Edits): Record<string, string> {
   return out;
 }
 
+// ------------------------------------------------------------------ decisions 163 and 164: a save names its read; a conflict shows both numbers
+// A save sends the commit its edits were read at: the page's commit when the first edit was made, not the commit of a page
+// read again later, so a cell someone else changed meanwhile is always a conflict and never overwritten unseen. A refused
+// save (409) lists each conflicting cell: what the person read, what is there now, who changed it and what they typed.
+// Keep mine sends the edit again at now_at, the commit the dialog showed; Take now drops it from the buffer.
+export type Conflict = {
+  cell: number; row?: Record<string, string>; column?: Record<string, string>; yours?: string | null;
+  read: string | null; now: string | null; changed_by: string | null; commit: number; hidden?: boolean;
+};
+export type ConflictDetail = { read_at: number; now_at: number; newest_tx: number; conflicts: Conflict[] };
+export type Choice = 'mine' | 'now';
+export type Clash = Conflict & { id: string };
+
+// The conflicts of a refused save, each with the id of the edit it names (the n-th cell sent is the n-th id sent); null
+// when the refusal is not a conflict the dialog can show
+export function conflictsOf(sent: string[], detail: unknown): { now_at: number; items: Clash[] } | null {
+  const d = detail as Partial<ConflictDetail> | null | undefined;
+  if (!d || !Array.isArray(d.conflicts) || typeof d.now_at !== 'number') return null;
+  const items: Clash[] = [];
+  for (const c of d.conflicts) {
+    const id = sent[c.cell - 1];
+    if (id === undefined) return null;
+    items.push({ ...c, id });
+  }
+  return items.length ? { now_at: d.now_at, items } : null;
+}
+
+// The buffer after the person chose for every conflicting cell: Keep mine keeps the edit, Take now drops it. undefined
+// while a cell has no choice yet (nothing is sent until every cell has one)
+export function resolve(edits: Edits, items: Clash[], choices: Record<string, Choice>): Edits | undefined {
+  if (items.some((c) => !choices[c.id])) return undefined;
+  const out: Edits = { ...edits };
+  for (const c of items) if (choices[c.id] === 'now') delete out[c.id];
+  return out;
+}
+
+// The words for one conflicting cell's place: its row and column members
+export const placeOf = (c: Conflict) => [...Object.entries(c.row ?? {}), ...Object.entries(c.column ?? {})].filter(([d]) => d !== 'Unit').map(([, m]) => m).join(' · ');
+
 // The words shown for why a cell is closed (ledger.pivot's and ledger.grid_view's reasons)
 export const WHY: Record<string, string> = {
   not_at_write_grain: 'A total: type it on a member below, or spread it',

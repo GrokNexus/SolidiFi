@@ -50,15 +50,18 @@ class Settings:
 
 
 class Refusal(Exception):
-    def __init__(self, status, message, code=None, line=None):
+    def __init__(self, status, message, code=None, line=None, detail=None):
         super().__init__(message)
-        self.status, self.message, self.code, self.line = status, message, code, line
+        self.status, self.message, self.code, self.line, self.detail = status, message, code, line, detail
 
 
 class Problem(BaseModel):
     message: str = Field(description="the database's message, as written")
     code: Optional[str] = Field(None, description='SQLSTATE or the ledger error code')
     line: Optional[int] = Field(None, description='the line or cell of the request the message names, counted from 1')
+    detail: Optional[dict[str, Any]] = Field(None, description="the refusal's DETAIL as the database wrote it, when it is JSON. For a "
+                                             "conflict (409, decision 164): read_at, now_at, newest_tx and conflicts, one per cell: cell, "
+                                             "row, column, yours, read, now, changed_by, commit, and hidden: true when a change is one the caller may not read")
     request_id: str
 
 
@@ -80,7 +83,8 @@ class GridPage(BaseModel):
 class SubmitForm(BaseModel):
     request_id: uuid.UUID = Field(description='made once per batch by the client; a retry sends the same id and gets the same commit')
     cells: list[dict[str, Any]] = Field(min_length=1, max_length=5000)
-    read_at: Optional[int] = Field(None, description='the commit the grid was read at (as_of_tx); a cell changed since is refused')
+    read_at: int = Field(ge=0, description='the commit the grid was read at (as_of_tx); a cell changed since is refused. Required: '
+                                          'every write names the commit it was read at (decision 163)')
 
 
 class Commit(BaseModel):
@@ -139,7 +143,8 @@ class GridCell(BaseModel):
 class SubmitCells(BaseModel):
     """Decision 149: a save by new values; the database works the change from what the cell held at read_at."""
     request_id: uuid.UUID = Field(description='made once per batch by the client; a retry sends the same id and gets the same commit')
-    read_at: Optional[int] = Field(None, description='the commit the page was read at (as_of_tx); a cell changed since is refused')
+    read_at: int = Field(ge=0, description='the commit the page was read at (as_of_tx). Required (decision 163): a cell changed '
+                                          'since is refused with both numbers (decision 164); Keep mine sends again with read_at = now_at')
     context: dict[str, str] = Field(default_factory=dict, description="the page's context members")
     cells: list[GridCell] = Field(min_length=1, max_length=5000)
 
@@ -224,9 +229,13 @@ def create_app(settings: Settings) -> FastAPI:
             msg = (d.message_primary if d and d.message_primary else str(x)).strip()
             m = LINE.search(msg)
             code = d.sqlstate if d else None
-            status = 409 if 'conflict' in msg or (code or '').startswith('40') else 403 if code == '42501' else 422
+            status = 409 if code == 'UL409' or 'conflict' in msg or (code or '').startswith('40') else 403 if code == '42501' else 422
+            try:
+                detail = json.loads(d.message_detail) if d and d.message_detail else None
+            except ValueError:
+                detail = None
             log.info(json.dumps(dict(request_id=rid, refused=True, code=code)))
-            raise Refusal(status, msg, code, int(m.group(1)) if m else None)
+            raise Refusal(status, msg, code, int(m.group(1)) if m else None, detail if isinstance(detail, dict) else None)
 
     @app.middleware('http')
     async def request_id(request: Request, call_next):
@@ -241,7 +250,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.exception_handler(Refusal)
     async def refusal(request: Request, x: Refusal):
-        return JSONResponse(status_code=x.status, content=Problem(message=x.message, code=x.code, line=x.line,
+        return JSONResponse(status_code=x.status, content=Problem(message=x.message, code=x.code, line=x.line, detail=x.detail,
                                                                   request_id=request.state.rid).model_dump())
 
     # descriptions written out: Python's own phrase for 422 differs between versions, and the contract must not
@@ -329,7 +338,8 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.post('/v1/grids/{grid}/spread', tags=['grid'], response_model=Commit, responses=R)
     def spread(request: Request, grid: str, body: Spread = Body(...), login: str = Depends(who)):
-        """Type a total on a parent: the database spreads it to the children (ledger.spread_to_children)."""
+        """Type a total on a parent: the database spreads it to the children (ledger.spread_to_children). It books at once
+        and names no read commit; decision 165 (section 12 item 89, WP1) replaces it with a preview saved through /cells."""
         if not re.fullmatch(r'-?\d+', body.total):
             raise Refusal(422, 'total is text of a whole number in minor units')
         _, rows = call(request, login, 'select ledger.spread_to_children(%s, %s, %s, %s) as commit',

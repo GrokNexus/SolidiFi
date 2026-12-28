@@ -1,5 +1,5 @@
 // The grid's own logic, checked without a browser: node --experimental-strip-types tests/grid_unit.ts
-import { format, parse, move, planPaste, cellsToSend, copyText, fillDown, scaleAt, contextOf, previewTotals, type Page } from '../src/grid.ts';
+import { format, parse, move, planPaste, cellsToSend, copyText, fillDown, scaleAt, contextOf, previewTotals, conflictsOf, resolve, placeOf, type Page } from '../src/grid.ts';
 
 // a small page as ledger.grid_view returns it: a group row and two cost centres, two months; cell [0][*] is a total
 const page: Page = {
@@ -62,6 +62,20 @@ const checks: Record<string, boolean> = {
   preview_a_weight_that_is_not_whole_is_left_to_the_save: JSON.stringify(previewTotals(contra, { [cid(2, 0)]: '30' })) === '{}',
   preview_exact_beyond_2_53: previewTotals(page, { [id(1, 0)]: '90071992547409930' })['0|0'] === '90071992547410130',
 };
+// decisions 163 and 164: a refused save's conflicts map to the edits sent; Keep mine keeps an edit, Take now drops it
+const sent = [id(1, 0), id(1, 1)];
+const detail = { read_at: 9, now_at: 12, newest_tx: 11, cells: ['cell 2 (commit 11)'],
+  conflicts: [{ cell: 2, row: { CostCentre: 'CC1', Account: 'Rent', Unit: 'USD' }, column: { Period: 'P02' }, yours: '500', read: null, now: '450', changed_by: 'Dana', commit: 11, hidden: false }] };
+const found = conflictsOf(sent, detail);
+const buf = { [id(1, 0)]: '150', [id(1, 1)]: '500' };
+checks.conflict_names_the_edit_it_refused = !!found && found.now_at === 12 && found.items.length === 1 && found.items[0].id === id(1, 1);
+checks.conflict_not_a_dialog_without_detail = conflictsOf(sent, null) === null && conflictsOf(sent, { message: 'x' }) === null
+  && conflictsOf(['only one'], detail) === null;
+checks.nothing_sent_until_every_cell_has_a_choice = resolve(buf, found!.items, {}) === undefined;
+checks.keep_mine_keeps_the_edit = JSON.stringify(resolve(buf, found!.items, { [id(1, 1)]: 'mine' })) === JSON.stringify(buf);
+checks.take_now_drops_the_edit = JSON.stringify(resolve(buf, found!.items, { [id(1, 1)]: 'now' })) === JSON.stringify({ [id(1, 0)]: '150' });
+checks.take_now_leaves_the_buffer_unchanged_until_applied = JSON.stringify(buf) === JSON.stringify({ [id(1, 0)]: '150', [id(1, 1)]: '500' });
+checks.place_names_members_not_units = placeOf(found!.items[0]) === 'CC1 · Rent · P02';
 const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
 console.log(JSON.stringify({ checks, failed }));
 process.exit(failed.length ? 1 : 0);

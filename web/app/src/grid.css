@@ -27,3 +27,8 @@ main { padding: 12px 16px; }
 .layout summary { cursor: pointer; }
 .layout { font-size: 12px; }
 [role=alert] { color: var(--accent); }
+.conflict { position: fixed; top: 10%; left: 50%; transform: translateX(-50%); z-index: 10; background: #fff; border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,.15); padding: 12px 16px; max-height: 70vh; overflow: auto; font-size: 13px; }
+.conflict table { border-collapse: collapse; margin: 8px 0; }
+.conflict th, .conflict td { padding: 3px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.conflict th:first-child, .conflict td:first-child { text-align: left; }
+.conflict button[aria-pressed=true] { background: var(--accent); color: #fff; }

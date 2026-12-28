@@ -6,7 +6,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import * as api from './api.gen';
 import {
-  Edits, Page, Pos, WHY, cellId, cellsToSend, contextOf, copyText, editable, fillDown, format, move, parse, planPaste, previewTotals, range, scaleAt,
+  Choice, Clash, Edits, Page, Pos, WHY, cellId, cellsToSend, conflictsOf, contextOf, copyText, editable, fillDown, format, move, parse, placeOf, planPaste,
+  previewTotals, range, resolve, scaleAt,
 } from './grid';
 
 type View = { context: Record<string, string>; rows?: string[]; columns?: string[]; expanded: Record<string, string[]>; page: number; page_size: number };
@@ -24,8 +25,13 @@ export function Grid({ grid }: { grid: string }) {
   const [cur, setCur] = useState<Pos>({ r: 0, c: 0 }); const [anchor, setAnchor] = useState<Pos>({ r: 0, c: 0 });
   const [editing, setEditing] = useState<string | null>(null);
   const [spreadTo, setSpreadTo] = useState('');
+  // decision 163: the commit the buffer's edits were read at, sent with the save (never a later page's commit)
+  const [base, setBase] = useState<number | null>(null);
+  // decision 164: a refused save's conflicting cells, and what the person chose for each
+  const [clash, setClash] = useState<{ now_at: number; items: Clash[] } | null>(null);
+  const [choices, setChoices] = useState<Record<string, Choice>>({});
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { setEdits({}); setUndo([]); setBad({}); setCur({ r: 0, c: 0 }); setAnchor({ r: 0, c: 0 }); }, [grid]);
+  useEffect(() => { setEdits({}); setUndo([]); setBad({}); setBase(null); setClash(null); setCur({ r: 0, c: 0 }); setAnchor({ r: 0, c: 0 }); }, [grid]);
 
   const rowDims = p?.axes.rows ?? [], colDims = p?.axes.columns ?? [];
   const nRows = p?.rows.length ?? 0, nCols = p?.columns.length ?? 0;
@@ -36,22 +42,45 @@ export function Grid({ grid }: { grid: string }) {
   const preview = useMemo(() => (p ? previewTotals(p, edits) : {}), [p, edits]);   // decision 156: totals before the save
   const sel = range(anchor, cur);
 
-  const apply = (set: Edits) => { if (Object.keys(set).length) { setUndo((u) => [...u, edits]); setEdits({ ...edits, ...set }); } };
+  const apply = (set: Edits) => {
+    if (!Object.keys(set).length) return;
+    if (!Object.keys(edits).length) setBase(p?.as_of_tx ?? null);   // the first edit of a buffer: the page it was typed on
+    setUndo((u) => [...u, edits]); setEdits({ ...edits, ...set });
+  };
   const scrollTo = (x: Pos) => { rv.scrollToIndex(x.r); cv.scrollToIndex(x.c); };
 
-  const submit = async () => {
+  const submit = async (buf: Edits = edits, readAt: number | null = base ?? p?.as_of_tx ?? null) => {
     if (!p) return;
-    const cells = cellsToSend(p, edits);
+    if (readAt === null) { setAlert('The page has no commit to save against; read it again.'); return; }
+    const cells = cellsToSend(p, buf), sent = Object.keys(buf);
     setStatus('Saving…'); setAlert('');
     try {
-      const r = await api.submitCells(grid, { request_id: crypto.randomUUID(), read_at: p.as_of_tx ?? null, context: contextOf(p), cells });
-      setEdits({}); setUndo([]); setBad({}); setStatus(`Saved at commit ${r.commit}`);
+      const r = await api.submitCells(grid, { request_id: crypto.randomUUID(), read_at: readAt, context: contextOf(p), cells });
+      setEdits({}); setUndo([]); setBad({}); setBase(null); setClash(null); setStatus(`Saved at commit ${r.commit}`);
     } catch (e) {
-      const x = e as api.GatewayError, n = x.problem?.line;
-      setStatus(''); setAlert(x.message);
-      if (n && cells[n - 1]) setBad({ [JSON.stringify([cells[n - 1].row, cells[n - 1].column])]: x.message });
+      const x = e as api.GatewayError, n = x.problem?.line, found = x.status === 409 ? conflictsOf(sent, x.problem?.detail) : null;
+      setStatus('');
+      if (found) {
+        // decision 164: nothing was saved; the person sees both numbers per cell and chooses, never an overwrite unseen
+        setClash(found); setChoices({});
+        setBad(Object.fromEntries(found.items.map((c) => [c.id, c.hidden ? 'Changed since you read it' : `Changed by ${c.changed_by ?? 'someone'} since you read it`])));
+        setAlert(`${found.items.length} cell${found.items.length === 1 ? '' : 's'} changed since you read the page. Nothing was saved.`);
+      } else {
+        setAlert(x.message);
+        if (n && sent[n - 1]) setBad({ [sent[n - 1]]: x.message });
+      }
     }
     await qc.invalidateQueries({ queryKey: ['view', grid] });   // the edits stay; the page shows what is there now
+  };
+
+  // decision 164: Keep mine sends the edit again at the commit the dialog showed; Take now drops it
+  const settle = async () => {
+    if (!clash) return;
+    const next = resolve(edits, clash.items, choices);
+    if (!next) return;
+    setEdits(next); setBase(clash.now_at); setClash(null); setBad({});
+    if (Object.keys(next).length) await submit(next, clash.now_at);
+    else { setBase(null); setStatus('Nothing left to save: every change was dropped'); setAlert(''); }
   };
 
   // a total typed on a parent: the database spreads it to the parent's children (decision 90)
@@ -195,16 +224,54 @@ export function Grid({ grid }: { grid: string }) {
         </div>
       </div>
       <footer className="actions">
-        <button disabled={!pending} onClick={submit}>Submit {pending} change{pending === 1 ? '' : 's'}</button>
-        <button disabled={!pending} onClick={() => { setUndo([...undo, edits]); setEdits({}); setBad({}); }}>Discard</button>
+        <button disabled={!pending || !!clash} onClick={() => submit()}>Submit {pending} change{pending === 1 ? '' : 's'}</button>
+        <button disabled={!pending} onClick={() => { setUndo([...undo, edits]); setEdits({}); setBad({}); setBase(null); setClash(null); }}>Discard</button>
         {p.writable && <span className="spread">
           <label>Spread a total <input aria-label="Total to spread" value={spreadTo} onChange={(e) => setSpreadTo(e.target.value)} size={12} /></label>
           <button onClick={spread} disabled={!spreadTo}>Spread to children</button></span>}
         <span role="status">{status}</span>
         {alert && <p role="alert">{alert}</p>}
       </footer>
+      {clash && <ConflictDialog p={p} items={clash.items} choices={choices} onChoose={setChoices} onSave={settle}
+        onCancel={() => setClash(null)} />}
     </section>
   );
+}
+
+// Decision 164: the cells someone changed since the page was read. Each shows what you read, what is there now and who
+// changed it, and yours; you keep yours or take theirs, cell by cell or all at once. Nothing is sent until every cell has
+// a choice. Cancel keeps your edits and sends nothing; the next Submit, still against the page you read, asks again.
+function ConflictDialog({ p, items, choices, onChoose, onSave, onCancel }: {
+  p: Page; items: Clash[]; choices: Record<string, Choice>; onChoose: (c: Record<string, Choice>) => void; onSave: () => void; onCancel: () => void;
+}) {
+  const scale = (c: Clash) => { const u = c.row?.Unit ?? c.column?.Unit; return (u ? p.units[u]?.scale : undefined) ?? 2; };
+  const all = (v: Choice) => onChoose(Object.fromEntries(items.map((c) => [c.id, v])));
+  const ready = items.every((c) => choices[c.id]);
+  return <div role="dialog" aria-modal="true" aria-labelledby="conflict-title" className="conflict">
+    <h3 id="conflict-title">Changed since you read it</h3>
+    <p>Nothing was saved. Choose for each cell: keep your number, or take the one there now.</p>
+    <table>
+      <thead><tr><th>Cell</th><th>You read</th><th>Now</th><th>Yours</th><th>Changed by</th><th>Choose</th></tr></thead>
+      <tbody>{items.map((c) => <tr key={c.id} aria-label={placeOf(c)}>
+        <td>{placeOf(c)}</td>
+        {c.hidden
+          ? <td colSpan={2}>changed, detail you're not cleared for</td>
+          : <><td>{format(c.read, scale(c)) || 'empty'}</td><td>{format(c.now, scale(c)) || 'empty'}</td></>}
+        <td>{format(c.yours ?? null, scale(c)) || 'empty'}</td>
+        <td>{c.hidden ? '' : c.changed_by ?? ''} (commit {c.commit})</td>
+        <td>
+          <button aria-pressed={choices[c.id] === 'mine'} onClick={() => onChoose({ ...choices, [c.id]: 'mine' })}>Keep mine</button>
+          <button aria-pressed={choices[c.id] === 'now'} onClick={() => onChoose({ ...choices, [c.id]: 'now' })}>Take now</button>
+        </td>
+      </tr>)}</tbody>
+    </table>
+    <footer>
+      <button onClick={() => all('mine')}>Keep all mine</button>
+      <button onClick={() => all('now')}>Take all now</button>
+      <button disabled={!ready} onClick={onSave}>Save my choices</button>
+      <button onClick={onCancel}>Cancel</button>
+    </footer>
+  </div>;
 }
 
 // A context picker: the members of the dimension's hierarchy, read from the gateway (a scenario from the grid's list)

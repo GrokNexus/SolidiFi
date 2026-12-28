@@ -446,6 +446,19 @@
       "description": "SQLSTATE or the ledger error code",
       "title": "Code"
      },
+     "detail": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the refusal's DETAIL as the database wrote it, when it is JSON. For a conflict (409, decision 164): read_at, now_at, newest_tx and conflicts, one per cell: cell, row, column, yours, read, now, changed_by, commit, and hidden: true when a change is one the caller may not read",
+      "title": "Detail"
+     },
      "line": {
       "anyOf": [
        {
@@ -574,16 +587,10 @@
       "type": "object"
      },
      "read_at": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "the commit the page was read at (as_of_tx); a cell changed since is refused",
-      "title": "Read At"
+      "description": "the commit the page was read at (as_of_tx). Required (decision 163): a cell changed since is refused with both numbers (decision 164); Keep mine sends again with read_at = now_at",
+      "minimum": 0.0,
+      "title": "Read At",
+      "type": "integer"
      },
      "request_id": {
       "description": "made once per batch by the client; a retry sends the same id and gets the same commit",
@@ -594,6 +601,7 @@
     },
     "required": [
      "request_id",
+     "read_at",
      "cells"
     ],
     "title": "SubmitCells",
@@ -612,16 +620,10 @@
       "type": "array"
      },
      "read_at": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "the commit the grid was read at (as_of_tx); a cell changed since is refused",
-      "title": "Read At"
+      "description": "the commit the grid was read at (as_of_tx); a cell changed since is refused. Required: every write names the commit it was read at (decision 163)",
+      "minimum": 0.0,
+      "title": "Read At",
+      "type": "integer"
      },
      "request_id": {
       "description": "made once per batch by the client; a retry sends the same id and gets the same commit",
@@ -632,7 +634,8 @@
     },
     "required": [
      "request_id",
-     "cells"
+     "cells",
+     "read_at"
     ],
     "title": "SubmitForm",
     "type": "object"
@@ -1134,7 +1137,7 @@
   },
   "/v1/grids/{grid}/spread": {
    "post": {
-    "description": "Type a total on a parent: the database spreads it to the children (ledger.spread_to_children).",
+    "description": "Type a total on a parent: the database spreads it to the children (ledger.spread_to_children). It books at once\nand names no read commit; decision 165 (section 12 item 89, WP1) replaces it with a preview saved through /cells.",
     "operationId": "spread_v1_grids__grid__spread_post",
     "parameters": [
      {
