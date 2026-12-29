@@ -176,6 +176,54 @@ def meridian(R):
     N['a_model_names_its_tree'] = s.one("""select lt.code from ul.model_dimension x join ul.model m on m.tenant_id = x.tenant_id and m.model_id = x.model_id
         join ul.dim d on d.tenant_id = x.tenant_id and d.dim_id = x.dim_id join ul.link_type lt on lt.tenant_id = x.tenant_id and lt.link_type_id = x.link_type_id
         where x.tenant_id = ul.t() and m.code = 'Opex' and d.code = 'Entity' and x.tx_to is null""") == 'entity_rollup'
+    # ---------------------------------------------------------------- 179: each tree's coverage, totals drop nothing
+    K = R['coverage'] = {}
+    cov = lambda code: s.one("select ul.tree_coverage(link_type_id) from ul.link_type where tenant_id = ul.t() and code = %s", (code,))
+    K['named_tree_complete_other_tree_partial'] = dict(entity_rollup=cov('entity_rollup'), legal=cov('entity_legal_rollup'), cc=cov('cc_rollup'),
+                                                       ok=cov('entity_rollup') == 'complete' and cov('entity_legal_rollup') == 'partial'
+                                                          and cov('cc_rollup') == 'partial')
+    cc_root = s.one("""select m.code from ul.member m join ul.link l on l.tenant_id = m.tenant_id and l.to_member_id = m.member_id and l.tx_to is null
+        where m.tenant_id = ul.t() and l.link_type_id = ul.lt(1, 'cc_rollup')
+          and not exists (select 1 from ul.link p where p.tenant_id = m.tenant_id and p.from_member_id = m.member_id and p.tx_to is null
+                          and p.link_type_id = l.link_type_id) order by m.code limit 1""")
+    span = {'from': 'FY2026 P01', 'to': 'FY2026 P01'}
+    # the Opex model names the cost-centre tree, which makes it complete (decision 179)
+    Ln.apply({'members': {'CostCentre': [{'code': 'CC_ORPHAN'}]}, 'model_trees': [{'model': 'Opex', 'dim': 'CostCentre', 'tree': 'cc_rollup'}],
+              'definitions': [dict(kind='grid', code='cc_all', source='ledger', scenarios=['Plan'], **span,
+                                   context=[{'dim': 'Account', 'select': 'Rent'}, {'dim': 'Scenario', 'select': 'Plan'}],
+                                   rows=[{'dim': 'CostCentre', 'set': f'idescendants({cc_root})', 'expand': '1', 'hierarchy': 'cc_rollup'}],
+                                   columns=[{'dim': 'Period'}]),
+                              dict(kind='grid', code='ent_legal_sa', source='ledger', scenarios=['Plan'], **span,
+                                   context=[{'dim': 'Account', 'select': 'Rent'}, {'dim': 'Scenario', 'select': 'Plan'}],
+                                   rows=[{'dim': 'Entity', 'set': 'idescendants(S_Americas)', 'expand': 'all', 'hierarchy': 'entity_legal_rollup'}],
+                                   columns=[{'dim': 'Period'}])],
+              'links': [{'type': 'entity_legal_rollup', 'from': 'OpsUS', 'to': 'S_Americas'}]}, 'coverage')
+    s.commit()
+    # a grid page leaves out rows with no numbers, so the tree the page reads is checked as ul.grid_tree builds it
+    K['a_model_naming_a_tree_makes_it_complete'] = cov('cc_rollup') == 'complete'
+    gt = lambda exp: s.q("""select code, depth, parent, leaves from ul.grid_tree(1, 'CostCentre', %s, %s, '2026-01-31', null)""",
+                         (json.dumps({'set': f'idescendants({cc_root})', 'expand': '1', 'hierarchy': 'cc_rollup'}), json.dumps(exp)))
+    g0 = gt([]); s.commit()
+    un = [x for x in g0 if x[0] == 'Unassigned (cc_rollup)']
+    K['complete_tree_reads_an_unassigned_node'] = dict(root=cc_root, node=list(un[0][:3]) if un else None,
+                                                       ok=bool(un) and un[0][1] == 1 and un[0][2] == cc_root and un[0][3] == ['CC_ORPHAN']
+                                                          and 'CC_ORPHAN' in [x for x in g0 if x[0] == cc_root][0][3])
+    g1 = gt(['Unassigned (cc_rollup)']); s.commit()
+    K['unassigned_node_opens_to_its_members'] = [list(x[:3]) for x in g1][-1:] == [['CC_ORPHAN', 2, 'Unassigned (cc_rollup)']]
+    pc = view(ap, 'cc_all')
+    K['the_page_reads_with_an_unassigned_member'] = dict(rows=len(pc['rows']), ok=len(pc['rows']) > 0)
+    K['unassigned_member_is_a_finding'] = bool(s.one("""select count(*) from ul.run_checks(1, '2026-01-31') where check_code = 'coverage'
+                                                       and link_type = 'cc_rollup' and subject = 'CC_ORPHAN'"""))
+    s.commit()
+    pl_ = view(ap, 'ent_legal_sa')
+    out = [r for r in pl_['rows'] if r['key']['Entity'] == 'Outside (entity_legal_rollup)']
+    outside = [x[0] for x in s.q("""select ul.member_code(x) from ul.tree_outside(ul.lt(1, 'entity_legal_rollup'), '2026-01-31') x""")]
+    s.commit()
+    want = claims_sum(s, 'Plan', outside, ['Rent'], ['FY2026 P01'])
+    # one line per unit (the outside entities book in more than one currency); the claims are summed the same way
+    got = str(sum(int(v[0]) for r, v in zip(pl_['rows'], pl_['values']) if r['key']['Entity'] == 'Outside (entity_legal_rollup)' and v[0] is not None))
+    K['partial_tree_reads_one_outside_line'] = dict(rows=[r['key']['Entity'] for r in pl_['rows']], members=len(outside), got=got, want=want,
+                                                    ok=len(out) >= 1 and 'OpsUS' not in outside and len(outside) > 0 and got == want)
     old = view(ap, 'opex_form')
     V['a_plain_definition_reads_as_before'] = dict(rows=len(old['rows']), ok=len(old['rows']) > 0 and old['axes']['rows'] == ['Entity', 'CostCentre', 'Account'])
 

@@ -373,8 +373,9 @@ begin
 
   for t in select * from ul.link_type where tenant_id = ul.t() and application_id = p_app
            and (v_only is null or link_type_id = any (v_only)) loop
-    -- coverage: every active member of the from-dimension has the required link
-    if t.min_per_from = 1 then
+    -- coverage: every active member of the from-dimension has the required link; a complete tree (decision 179: the
+    -- one a model names, or the dimension's only tree) requires it as min_per_from 1 does
+    if t.min_per_from = 1 or (t.semantic = 'hierarchy' and ul.tree_coverage(t.link_type_id) = 'complete') then
       return query
       select 'coverage', t.code, m.code, 'no ' || t.semantic || ' link on ' || p_date
       from ul.member m where m.tenant_id = ul.t() and m.dim_id = t.from_dim_id and ul.state_at(m.member_id, p_date) = 'active'

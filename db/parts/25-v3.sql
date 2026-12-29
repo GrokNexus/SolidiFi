@@ -4727,6 +4727,29 @@ begin
   return v;
 end $$;
 
+-- Decision 179: each tree's coverage. Complete when its link type requires a parent for every active member
+-- (min_per_from 1, the declaration ul.run_checks already reads) or when a model names it (decision 177); partial
+-- otherwise (a presentation tree, as the default's book tree is).
+create function ul.tree_coverage(p_lt int) returns text language plpgsql stable as $$
+begin
+  return (select case when lt.min_per_from = 1
+                or exists (select 1 from ul.model_dimension x where x.tenant_id = lt.tenant_id and x.link_type_id = lt.link_type_id and x.tx_to is null)
+              then 'complete' else 'partial' end
+  from ul.link_type lt where lt.tenant_id = ul.t() and lt.link_type_id = p_lt);
+end $$;
+
+-- Decision 179: the active members of a tree's dimension that are not in the tree at a date: no parent in it, and no
+-- children in any tree of the dimension (a rollup node elsewhere is not a bookable member). In a complete tree these
+-- are the unassigned members; in a partial tree, the members outside it.
+create function ul.tree_outside(p_lt int, p_date date, p_tx bigint default null) returns setof int language sql stable as $$
+  with lt as (select * from ul.link_type where tenant_id = ul.t() and link_type_id = p_lt),
+       l as (select x.* from ul.links_at(p_date, p_tx) x join ul.link_type h on h.tenant_id = ul.t() and h.link_type_id = x.link_type_id
+             join lt on h.semantic = 'hierarchy' and h.from_dim_id = lt.from_dim_id)
+  select m.member_id from ul.member m join lt on m.dim_id = lt.from_dim_id
+  where m.tenant_id = ul.t() and ul.state_at(m.member_id, p_date) = 'active'
+    and not exists (select 1 from l where l.link_type_id = p_lt and l.from_member_id = m.member_id)
+    and not exists (select 1 from l where l.to_member_id = m.member_id) $$;
+
 create function ul.grid_tree(p_app int, p_dim text, p_spec jsonb, p_expanded jsonb, p_date date, p_tx bigint)
 returns table (code text, ord int, depth int, is_leaf bool, has_children bool, expanded bool, parent text, leaves text[])
 language plpgsql as $$
@@ -4787,7 +4810,10 @@ begin
     from dn where not exists (select 1 from _gt_edge e where e.parent = dn.id) and cardinality(dn.path) > 0;
     return;
   end if;
-  return query
+  create temp table if not exists _gt_out (code text, path text[], depth int, is_leaf bool, has_children bool, expanded bool, parent text, leaves text[])
+    on commit drop;
+  truncate _gt_out;
+  insert into _gt_out
   with recursive top as (select t.c, t.o from unnest(v_top) with ordinality t(c, o)),
   w(id, path, depth, par) as (
     select mm.member_id, array[lpad(top.o::text, 6, '0')], 0, null::text from top join ul.member mm on mm.tenant_id = ul.t() and mm.dim_id = v_dim and mm.code = top.c
@@ -4798,13 +4824,58 @@ begin
   lf as (select c.ancestor_id, array_agg(ul.member_code(c.descendant_id) order by ul.member_code(c.descendant_id)) l
          from ul.closure(coalesce(v_lt, -1), p_date, p_tx) c where not exists (select 1 from _gt_edge e where e.parent = c.descendant_id)
          group by c.ancestor_id)
-  select ul.member_code(w.id), (row_number() over (order by w.path))::int, w.depth,
+  select ul.member_code(w.id), w.path, w.depth,
          not exists (select 1 from _gt_edge e where e.parent = w.id),
          exists (select 1 from _gt_edge e where e.parent = w.id),
          exists (select 1 from _gt_edge e where e.parent = w.id) and (v_exp = 'all' or (v_exp = 'levels' and w.depth < v_lv) or coalesce(p_expanded, '[]') ? ul.member_code(w.id)),
          w.par,
          coalesce((select lf.l from lf where lf.ancestor_id = w.id), array[ul.member_code(w.id)])
   from w;
+  -- decision 179: totals never drop data. A complete tree reads its unassigned members under a generated
+  -- "Unassigned (tree)" node below its first root, which also counts them; a partial tree reads the members outside it
+  -- as one "Outside (tree)" line after the rows. Only where the read starts at a root of the tree. Accounts keep their
+  -- weighted rollup and ul.run_checks' coverage finding.
+  if v_lt is not null and (select d.role from ul.dim d where d.tenant_id = ul.t() and d.dim_id = v_dim) <> 'account' then
+    perform ul.grid_tree_coverage(v_lt, v_dim, fn, arg, v_exp, v_lv, p_expanded, p_date, p_tx);
+  end if;
+  return query select o.code, (row_number() over (order by o.path))::int, o.depth, o.is_leaf, o.has_children, o.expanded, o.parent, o.leaves
+    from _gt_out o order by o.path;
+end $$;
+
+create function ul.grid_tree_coverage(v_lt int, v_dim int, fn text, arg text, v_exp text, v_lv int, p_expanded jsonb, p_date date, p_tx bigint)
+returns void language plpgsql as $$
+declare v_out text[]; v_name text; r record; v_node text; v_dep int; v_open bool; v_path text[];
+begin
+  v_out := array(select ul.member_code(x) from ul.tree_outside(v_lt, p_date, p_tx) x order by 1);
+  if cardinality(v_out) = 0 then return; end if;
+  v_name := (select code from ul.link_type where tenant_id = ul.t() and link_type_id = v_lt);
+  -- the tree's first root among the rows read, or the member a children(X) or descendants(X) read starts at
+  select o.code, o.path, o.depth, o.expanded into r from _gt_out o
+  where not exists (select 1 from _gt_edge e join ul.member mm on mm.tenant_id = ul.t() and mm.member_id = e.child and mm.dim_id = v_dim where mm.code = o.code)
+    and exists (select 1 from _gt_edge e join ul.member mm on mm.tenant_id = ul.t() and mm.member_id = e.parent and mm.dim_id = v_dim where mm.code = o.code)
+  order by o.path limit 1;
+  if r.code is null and fn in ('children', 'descendants')
+     and not exists (select 1 from _gt_edge e join ul.member mm on mm.tenant_id = ul.t() and mm.member_id = e.child and mm.dim_id = v_dim where mm.code = arg) then
+    select arg as code, array[]::text[] as path, -1 as depth, true as expanded into r;
+  end if;
+  if r.code is null then return; end if;
+  if ul.tree_coverage(v_lt) = 'complete' then
+    v_node := 'Unassigned (' || v_name || ')'; v_dep := r.depth + 1;
+    update _gt_out set leaves = leaves || v_out where code = r.code;
+    if not r.expanded then return; end if;
+    v_open := v_exp = 'all' or (v_exp = 'levels' and v_dep < v_lv) or coalesce(p_expanded, '[]') ? v_node;
+    v_path := r.path::text[] || '999999~'::text;
+    insert into _gt_out values (v_node, v_path, v_dep, false, true, v_open, case when r.depth >= 0 then r.code end, v_out);
+  else
+    if r.depth > 0 then return; end if;
+    v_node := 'Outside (' || v_name || ')'; v_dep := 0;
+    v_open := coalesce(p_expanded, '[]') ? v_node;
+    v_path := array['999999~'];
+    insert into _gt_out values (v_node, v_path, 0, false, true, v_open, null, v_out);
+  end if;
+  if v_open then
+    insert into _gt_out select c, v_path || c, v_dep + 1, true, false, false, v_node, array[c] from unnest(v_out) c;
+  end if;
 end $$;
 
 -- Decision 147: one grid page for any application, from its definition and the person's view of it. The definition
