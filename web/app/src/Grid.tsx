@@ -13,6 +13,9 @@ import {
 type View = { context: Record<string, string>; rows?: string[]; columns?: string[]; expanded: Record<string, string[]>; page: number; page_size: number };
 const ROW_H = 28, COL_W = 120, LABEL_W = 180, HEAD_H = 30;
 
+type Received = { account: string; received_through: { contract: string; title: string; from_model: string; timing: string;
+  sources: { period: string; account: string; member?: string; amount?: string; link_weight?: string | null; timing_share: string; hidden?: boolean; members?: number }[] }[] };
+
 export function Grid({ grid }: { grid: string }) {
   const qc = useQueryClient();
   const [view, setView] = useState<View>({ context: {}, expanded: {}, page: 1, page_size: 200 });
@@ -25,6 +28,7 @@ export function Grid({ grid }: { grid: string }) {
   const [cur, setCur] = useState<Pos>({ r: 0, c: 0 }); const [anchor, setAnchor] = useState<Pos>({ r: 0, c: 0 });
   const [editing, setEditing] = useState<string | null>(null);
   const [spreadTo, setSpreadTo] = useState('');
+  const [received, setReceived] = useState<Received | null>(null);
   const [adjOp, setAdjOp] = useState<'percent' | 'amount' | 'set'>('percent'); const [adjBy, setAdjBy] = useState('');
   // decision 163: the commit the buffer's edits were read at, sent with the save (never a later page's commit)
   const [base, setBase] = useState<number | null>(null);
@@ -184,7 +188,16 @@ export function Grid({ grid }: { grid: string }) {
 
   if (!p) return <p role="status">{q.error ? (q.error as Error).message : 'Loading…'}</p>;
   const active = `cell-${cur.r}-${cur.c}`;
-  const why = (() => { const s = p.states[cur.r]?.[cur.c]; return s?.editable ? 'Open for input' : WHY[s?.why ?? ''] ?? (s?.via === 'rollup' ? 'A total' : s?.via ?? ''); })();
+  const st = p.states[cur.r]?.[cur.c];
+  const why = (() => { const s = st; return s?.editable ? 'Open for input' : WHY[s?.why ?? ''] ?? (s?.via === 'rollup' ? 'A total' : s?.via === 'contract' ? 'Received from another model, read-only' : s?.via ?? ''); })();
+  // milestone M1.6: a received cell explained by the contracts that move into it and the source cells behind them
+  const explainReceived = async () => {
+    const k = { ...contextOf(p), ...p.rows[cur.r]?.key, ...p.columns[cur.c]?.key } as Record<string, string | null>;
+    const cell = Object.fromEntries(Object.entries(k).filter(([d, v]) => v !== null && !['Scenario', 'Period', 'Unit'].includes(d))) as Record<string, string>;
+    try {
+      setReceived(await api.explainReceived({ scenario: k.Scenario ?? p.scenarios?.[0] ?? '', period: k.Period ?? '', cell: JSON.stringify(cell) }) as Received);
+    } catch (e) { setAlert((e as Error).message); }
+  };
   return (
     <section className="grid-screen">
       <header className="toolbar">
@@ -200,7 +213,20 @@ export function Grid({ grid }: { grid: string }) {
         {p.page > 1 && <button onClick={() => setView({ ...view, page: view.page - 1 })}>Previous</button>}
         {p.page * p.page_size < p.total_rows && <button onClick={() => setView({ ...view, page: view.page + 1 })}>Next</button>}
         <span className="why"> · {why}</span>
+        {st?.via === 'contract' && <button onClick={explainReceived}>Explain</button>}
       </div>
+      {received && (
+        <aside aria-label="Received through" className="panel">
+          <button onClick={() => setReceived(null)}>Close</button>
+          {received.received_through.length === 0 ? <p>No contract moves into {received.account}.</p> :
+            received.received_through.map((c) => (
+              <div key={c.contract}>
+                <p><b>{c.contract}</b> {c.title} · from {c.from_model}, {c.timing.replace('_', ' ')}</p>
+                <ul>{c.sources.map((x, i) => <li key={i}>{x.hidden ? `${x.members} source member(s) you are not cleared to see, ${x.period}` :
+                  `${x.member} ${x.account} ${x.period}: ${x.amount}${x.link_weight ? ` × ${x.link_weight}` : ''}${x.timing_share !== '1/1' ? ` × ${x.timing_share}` : ''}`}</li>)}</ul>
+              </div>))}
+        </aside>
+      )}
       <div ref={box} className="scroller" role="grid" aria-label={p.title ?? p.grid} aria-rowcount={nRows + 1} aria-colcount={nCols + rowDims.length}
         tabIndex={0} aria-activedescendant={active} onKeyDown={onKey} onCopy={onCopy} onPaste={onPaste}
         style={{ height: 520, overflow: 'auto', position: 'relative' }}>

@@ -406,6 +406,13 @@ def create_app(settings: Settings) -> FastAPI:
                           (scenario, period, json.dumps(_cell(cell)), cut, limit))
         return Rows(columns=cols, rows=rows)
 
+    # milestone M1.6: a received cell explained by the contracts that move into it and the source cells behind them
+    @app.get('/v1/explain-received', tags=['grid'], responses=R)
+    def explain_received(request: Request, scenario: str, period: str, cell: str = Query(..., description='JSON object'),
+                         login: str = Depends(who)) -> dict[str, Any]:
+        _, rows = call(request, login, 'select ledger.explain_received(%s, %s, %s) x', (scenario, period, json.dumps(_cell(cell))))
+        return rows[0]['x']
+
     @app.get('/v1/changes', tags=['feed'], response_model=Rows, responses=R)
     def changes(request: Request, after: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=1000), login: str = Depends(who)):
         cols, rows = call(request, login, 'select * from ledger.changes(%s, %s)', (after, limit))

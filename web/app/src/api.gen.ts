@@ -97,6 +97,10 @@ export const devSignIn = (body: SignIn) =>
 export const explain = (query: { scenario: string; period: string; cell: string; cut?: number | null; limit?: number }) =>
   call<Rows>('GET', `/v1/explain`, query);
 
+/** Explain Received */
+export const explainReceived = (query: { scenario: string; period: string; cell: string }) =>
+  call<Record<string, unknown>>('GET', `/v1/explain-received`, query);
+
 /** Read Grid */
 export const readGrid = (grid: string, query: { params?: string; sort?: string; page?: number; page_size?: number | null } = {}) =>
   call<GridPage>('GET', `/v1/grids/${encodeURIComponent(grid)}`, query);

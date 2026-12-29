@@ -232,6 +232,26 @@ def main():
     tray = ap.get('/v1/change-sets').json().get('rows', [])
     G['change_tray_lists_open_sets'] = dict(n=len(tray), ok=any(r['change_set'] == mcs and r['status'] == 'draft' for r in tray)
                                             and not any(r['change_set'] == cs for r in tray))
+    # milestone M1.6: Salaries in Opex is received from Workforce; Explain names the contract and the positions behind it
+    xr = pl.get('/v1/explain-received', params=dict(scenario='Plan', period='FY2026 P01',
+                cell=json.dumps({'Entity': 'OpsUS', 'Account': 'Salaries', 'CostCentre': ccs[0]})))
+    xj = xr.json(); thr = xj.get('received_through', [])
+    pwf = next((c for c in thr if c['contract'] == 'wf_to_opex'), {})
+    # the planner is not cleared for Position (personal data): the positions are kept hidden, counted, never named
+    G['received_sources_hidden_from_the_uncleared'] = dict(sources=pwf.get('sources'), ok=bool(pwf.get('sources'))
+        and all(x.get('hidden') and 'member' not in x and x['members'] > 0 for x in pwf['sources']))
+    xr = ap.get('/v1/explain-received', params=dict(scenario='Plan', period='FY2026 P01',
+                cell=json.dumps({'Entity': 'OpsUS', 'Account': 'Salaries', 'CostCentre': ccs[0]})))
+    xj = xr.json(); thr = xj.get('received_through', [])
+    wf = next((c for c in thr if c['contract'] == 'wf_to_opex'), {})
+    G['received_cell_explained'] = dict(status=xr.status_code, message=xj.get('message'), contracts=[c['contract'] for c in thr], sources=len(wf.get('sources', [])),
+        ok=xr.status_code == 200 and bool(wf) and wf.get('from_model') == 'Workforce' and len(wf.get('sources', [])) > 0
+           and all(x['member'].startswith('POS_') and x['account'] == 'Salaries' and x['link_weight'] is not None for x in wf['sources']))
+    xd = pl.get('/v1/explain-received', params=dict(scenario='Plan', period='FY2026 P06', cell=json.dumps({'Entity': 'OpsUS', 'Account': 'Depreciation'}))).json()
+    cx = next((c for c in xd.get('received_through', []) if c['contract'] == 'capex_to_opex'), {})
+    # Depreciation is received from Capex over 36 months; this tenant books no Capex, so it names the contract and no source
+    G['depreciation_names_its_contract'] = dict(timing=cx.get('timing'), sources=len(cx.get('sources', [])),
+        ok=cx.get('timing') == 'straight_line' and cx.get('from_model') == 'Capex' and all(x['timing_share'] == '1/36' for x in cx.get('sources', [])))
     G['change_set_bad_kind_refused'] = pl.post('/v1/change-sets', json=dict(kind='onboarding', title='x')).status_code == 422
     bad = TestClient(app); bad.cookies.set('solidifi_session', 'eyJsb2dpbiI6ICJ4In0=.00')
     G['forged_session_refused'] = bad.get('/v1/me').json()['person'] is None and bad.get('/v1/changes').status_code == 401

@@ -2049,6 +2049,100 @@
     ]
    }
   },
+  "/v1/explain-received": {
+   "get": {
+    "operationId": "explain_received_v1_explain_received_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "scenario",
+      "required": true,
+      "schema": {
+       "title": "Scenario",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "period",
+      "required": true,
+      "schema": {
+       "title": "Period",
+       "type": "string"
+      }
+     },
+     {
+      "description": "JSON object",
+      "in": "query",
+      "name": "cell",
+      "required": true,
+      "schema": {
+       "description": "JSON object",
+       "title": "Cell",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Explain Received V1 Explain Received Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Explain Received",
+    "tags": [
+     "grid"
+    ]
+   }
+  },
   "/v1/grids/{grid}": {
    "get": {
     "operationId": "read_grid_v1_grids__grid__get",
