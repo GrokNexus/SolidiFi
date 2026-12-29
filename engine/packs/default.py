@@ -317,6 +317,8 @@ PACK = {
         # reads comes from its own body (definition_ref), so it never needs a link
         {'code': 'rule_after', 'semantic': 'dependency', 'from_kind': 'definition', 'to_kind': 'definition'},
     ],
+    # decision 177: Entity has two trees (management and legal), so every model names the one it reads through
+    'model_trees': [{'model': m, 'dim': 'Entity', 'tree': 'entity_rollup'} for m in ('Close', 'Plan', 'Workforce', 'Revenue', 'Opex', 'Capex', 'CashFlow')],
     'trees': [
         {'type': 'account_rollup', 'tree': {'TB': {
             'BS': {'Assets': ['Cash', 'Receivables', 'IC_Receivable', 'Inventory', 'IC_Inventory', 'PPE', 'Accumulated_Depreciation', 'Investment', 'Goodwill',

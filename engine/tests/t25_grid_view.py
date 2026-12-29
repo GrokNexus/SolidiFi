@@ -159,6 +159,23 @@ def meridian(R):
                                                          'is not a member of Entity')
     V['a_scenario_not_in_the_grid_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('opex_tree', json.dumps({'context': {'Scenario': 'Actual'}})),
                                                       'is not in grid')
+    # ---------------------------------------------------------------- 177: a dimension with two trees names one
+    N = R['named_tree'] = {}
+    adm = s.one("select principal_id from ul.principal where tenant_id = ul.t() and display_name = 'Admin'")
+    Ln = Loader(s, actor=adm); Ln.app = 1
+    ent = lambda code, **h: dict(kind='grid', code=code, source='ledger', scenarios=['Plan'], **{'from': 'FY2026 P01', 'to': 'FY2026 P01'},
+                                 context=[{'dim': 'Account', 'select': 'Rent'}, {'dim': 'Scenario', 'select': 'Plan'}],
+                                 rows=[dict({'dim': 'Entity', 'set': 'idescendants(TOTAL)', 'expand': 'all'}, **h)], columns=[{'dim': 'Period'}])
+    Ln.apply({'definitions': [ent('ent_unnamed'), ent('ent_mgmt', hierarchy='entity_rollup'), ent('ent_legal', hierarchy='entity_legal_rollup')]}, 'trees')
+    s.commit()
+    N['two_trees_and_none_named_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('ent_unnamed', '{}'), 'has 2 trees (entity_legal_rollup, entity_rollup)')
+    pm, pg = view(ap, 'ent_mgmt'), view(ap, 'ent_legal')
+    # the legal tree holds no links in the default, so it reads with nothing under TOTAL and no rows to show
+    N['naming_either_tree_reads_it'] = dict(mgmt=len(pm['rows']), legal=len(pg['rows']), ok=len(pm['rows']) > 1 and 'rows' in pg and len(pg['rows']) < len(pm['rows']))
+    N['a_leaf_needs_no_tree'] = dict(rows=len(view(ap, 'opex_tree', {'context': {'Entity': 'OpsUS'}})['rows']), ok=True)
+    N['a_model_names_its_tree'] = s.one("""select lt.code from ul.model_dimension x join ul.model m on m.tenant_id = x.tenant_id and m.model_id = x.model_id
+        join ul.dim d on d.tenant_id = x.tenant_id and d.dim_id = x.dim_id join ul.link_type lt on lt.tenant_id = x.tenant_id and lt.link_type_id = x.link_type_id
+        where x.tenant_id = ul.t() and m.code = 'Opex' and d.code = 'Entity' and x.tx_to is null""") == 'entity_rollup'
     old = view(ap, 'opex_form')
     V['a_plain_definition_reads_as_before'] = dict(rows=len(old['rows']), ok=len(old['rows']) > 0 and old['axes']['rows'] == ['Entity', 'CostCentre', 'Account'])
 

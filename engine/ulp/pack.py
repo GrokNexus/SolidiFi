@@ -168,6 +168,17 @@ class Loader:
             self._n('link_type_updates')
         for tr in pack.get('trees', []):
             self._tree(tr['type'], tr['tree'], None)
+        # decision 177: the tree each model reads a dimension through, needed once a dimension has two or more trees
+        for x in pack.get('model_trees', []):
+            mid = s.one("select model_id from ul.model where tenant_id = ul.t() and application_id = %s and code = %s", (self.app, x['model']))
+            did = s.one("select dim_id from ul.dim where tenant_id = ul.t() and application_id = %s and code = %s", (self.app, x['dim']))
+            if mid is None or did is None:
+                raise ValueError(f"model_trees: no model {x['model']} or dimension {x['dim']}")
+            if s.one("select 1 from ul.model_dimension where tenant_id = ul.t() and model_id = %s and dim_id = %s and tx_to is null", (mid, did)):
+                continue
+            s.q("""insert into ul.model_dimension (tenant_id, model_id, application_id, dim_id, link_type_id, valid, tx_from)
+                   values (ul.t(), %s, %s, %s, ul.lt(%s, %s), '(,)', %s)""", (mid, self.app, did, self.app, x['tree'], self.tx))
+            self._n('model_trees')
         for l in pack.get('links', []):
             self.link(l)
         # decision 75: what each component model holds (input, calc, receives); declared once, closed and re-declared to change

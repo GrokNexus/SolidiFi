@@ -169,9 +169,9 @@ def main():
         where l.tenant_id = ul.t() and l.link_type_id = ul.lt(1, 'cc_rollup') and l.from_member_id = %s and l.tx_to is null and l.change_set_id is null
           and l.valid @> date '2027-02-01'""", (mid('CostCentre', child),)) == grand
     # the model's tree, as at last month and as known before the change, reads back unchanged
-    R['model_tree_before_change_date'] = s.q("select default_member from ul.model_dimensions_at(%s, '2026-12-15', null)", (opex,)) == [(ccs[0],)]
-    R['model_tree_after_change_date'] = s.q("select default_member from ul.model_dimensions_at(%s, '2027-01-15', null)", (opex,)) == [('CC_NEW',)]
-    R['model_tree_as_known_before'] = s.q("select default_member from ul.model_dimensions_at(%s, '2027-01-15', %s)", (opex, t_cs - 1)) == [(ccs[0],)]
+    R['model_tree_before_change_date'] = s.q("select default_member from ul.model_dimensions_at(%s, '2026-12-15', null) where dim = 'CostCentre'", (opex,)) == [(ccs[0],)]
+    R['model_tree_after_change_date'] = s.q("select default_member from ul.model_dimensions_at(%s, '2027-01-15', null) where dim = 'CostCentre'", (opex,)) == [('CC_NEW',)]
+    R['model_tree_as_known_before'] = s.q("select default_member from ul.model_dimensions_at(%s, '2027-01-15', %s) where dim = 'CostCentre'", (opex, t_cs - 1)) == [(ccs[0],)]
 
     # ------------------------------------------------------------------ C2: the catalogue image (decision 200)
     img = s.q("select meta_tx, encode(hash, 'hex'), body from ul.catalogue_image where tenant_id = ul.t() and application_id = 1 and meta_tx = %s", (t_cs,))

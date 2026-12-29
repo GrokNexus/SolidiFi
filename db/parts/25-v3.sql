@@ -432,6 +432,7 @@ end $$;
 create trigger claim_member_check after insert on claim referencing new table as new_rows
   for each statement execute function ul.claim_member_check();
 
+
 create function ul.claim_after_insert() returns trigger language plpgsql as $$
 declare bad int;
 begin
@@ -4600,6 +4601,35 @@ end $$;
 -- tree of that commit. A set is a member code, an array of codes, or member(X), children(X), descendants(X) (the tree
 -- under X), idescendants(X) (X and the tree under it) or leaves(X) (the leaves under X, flat). Expanded: "all", a number
 -- of levels, or the codes in p_expanded; descendants and idescendants open fully unless the entry says otherwise
+-- Decision 177 (DH0): which tree a read of a dimension goes through. The one named (by the grid or the caller); else the
+-- tree the model names for the dimension (model_dimension.link_type_id, as in force today); else the dimension's only
+-- tree. A dimension with two or more trees and none named is refused (UL422, naming the trees): no read picks one by
+-- how many links it has. Null when the dimension has no tree.
+create function ul.named_tree(p_app int, p_dim int, p_model text, p_name text) returns int language plpgsql stable as $$
+declare v int; n int; names text;
+begin
+  if p_name is not null then
+    select lt.link_type_id into v from ul.link_type lt where lt.tenant_id = ul.t() and lt.semantic = 'hierarchy' and lt.from_dim_id = p_dim
+      and lt.to_dim_id = p_dim and (lt.application_id is null or lt.application_id = p_app) and lt.code = p_name;
+    if v is null then raise exception 'dimension % has no hierarchy %', (select code from ul.dim where tenant_id = ul.t() and dim_id = p_dim), p_name
+      using errcode = 'UL422'; end if;
+    return v;
+  end if;
+  if p_model is not null then
+    select x.link_type_id into v from ul.model_dimension x join ul.model m on m.tenant_id = x.tenant_id and m.model_id = x.model_id
+    where x.tenant_id = ul.t() and m.application_id = p_app and m.code = p_model and x.dim_id = p_dim and x.tx_to is null
+      and x.valid @> current_date and x.link_type_id is not null;
+    if v is not null then return v; end if;
+  end if;
+  select min(lt.link_type_id), count(*), string_agg(lt.code, ', ' order by lt.code) into v, n, names from ul.link_type lt
+  where lt.tenant_id = ul.t() and lt.semantic = 'hierarchy' and lt.from_dim_id = p_dim and lt.to_dim_id = p_dim
+    and (lt.application_id is null or lt.application_id = p_app);
+  if n > 1 then
+    raise exception 'dimension % has % trees (%): name one in the grid, or on the model''s dimension',
+      (select code from ul.dim where tenant_id = ul.t() and dim_id = p_dim), n, names using errcode = 'UL422'; end if;
+  return v;
+end $$;
+
 create function ul.grid_tree(p_app int, p_dim text, p_spec jsonb, p_expanded jsonb, p_date date, p_tx bigint)
 returns table (code text, ord int, depth int, is_leaf bool, has_children bool, expanded bool, parent text, leaves text[])
 language plpgsql as $$
@@ -4607,12 +4637,21 @@ declare v_dim int; v_lt int; s text; fn text; arg text; v_top text[]; v_exp text
 begin
   select d.dim_id into v_dim from ul.dim d where d.tenant_id = ul.t() and d.application_id = p_app and d.code = p_dim;
   if v_dim is null then raise exception 'no dimension %', p_dim; end if;
-  select lt.link_type_id into v_lt from ul.link_type lt
-   where lt.tenant_id = ul.t() and lt.semantic = 'hierarchy' and lt.from_dim_id = v_dim and lt.to_dim_id = v_dim
-     and (lt.application_id is null or lt.application_id = p_app) and (p_spec->>'hierarchy' is null or lt.code = p_spec->>'hierarchy')
-   -- with several hierarchies on one dimension and none named: the one with the most links in force, then by code
-   order by (select count(*) from ul.link l where l.tenant_id = lt.tenant_id and l.link_type_id = lt.link_type_id and l.tx_to is null) desc, lt.code limit 1;
-  if p_spec->>'hierarchy' is not null and v_lt is null then raise exception 'dimension % has no hierarchy %', p_dim, p_spec->>'hierarchy'; end if;
+  -- decision 177: the named tree. Members read one by one that are leaves in every tree need none, so a dimension with
+  -- two trees and none named is refused only when the read goes through a tree (a set below a member, or a parent)
+  begin
+    v_lt := ul.named_tree(p_app, v_dim, p_spec->>'model', p_spec->>'hierarchy');
+  exception when sqlstate 'UL422' then
+    if p_spec->>'hierarchy' is not null then raise; end if;
+    if not (jsonb_typeof(p_spec->'set') = 'array' or coalesce(p_spec->>'set', '') ~ '^\s*(member\s*\(\s*[^)]+?\s*\)|[^()\s]+)\s*$')
+       or exists (select 1 from ul.member mm join ul.link l on l.tenant_id = mm.tenant_id and l.to_member_id = mm.member_id
+                  join ul.link_type lt on lt.tenant_id = l.tenant_id and lt.link_type_id = l.link_type_id and lt.semantic = 'hierarchy'
+                  where mm.tenant_id = ul.t() and mm.dim_id = v_dim and l.tx_to is null and l.change_set_id is null
+                    and mm.code in (select jsonb_array_elements_text(case when jsonb_typeof(p_spec->'set') = 'array' then p_spec->'set'
+                                    else jsonb_build_array(regexp_replace(p_spec->>'set', '^\s*(member\s*\(\s*)?([^()\s]+?)\s*\)?\s*$', '\2')) end))) then
+      raise; end if;
+    v_lt := null;
+  end;
   create temp table if not exists _gt_edge (child int, parent int, sort int) on commit drop;
   truncate _gt_edge;
   if v_lt is not null then
@@ -4728,7 +4767,8 @@ begin
         if not (g->'scenarios') ? v_sel then raise exception 'scenario % is not in grid %', v_sel, p_grid; end if;
         v_flt := v_flt || jsonb_build_object('Scenario', jsonb_build_array(v_sel));
       else
-        select t.leaves into v_lv from ul.grid_tree(b.application_id, d, jsonb_build_object('set', v_sel) || coalesce((spec->d) - 'set' - 'expand', '{}'), null, v_date, v_cut) t limit 1;
+        select t.leaves into v_lv from ul.grid_tree(b.application_id, d, jsonb_build_object('set', v_sel) || coalesce((spec->d) - 'set' - 'expand', '{}')
+          || coalesce(jsonb_build_object('model', coalesce(g->>'model', g->'writable'->>'model')), '{}'), null, v_date, v_cut) t limit 1;
         v_flt := v_flt || jsonb_build_object(d, to_jsonb(v_lv));
       end if;
       ctxsel := ctxsel || jsonb_build_object(d, v_sel);
@@ -4740,15 +4780,14 @@ begin
   truncate _gv_node; truncate _gv_cell;
   foreach d in array v_rows || v_cols loop
     if d in ('Period', 'Scenario', 'Unit') or not spec ? d or not spec->d ? 'set' then continue; end if;
-    insert into _gv_node select d, t.* from ul.grid_tree(b.application_id, d, spec->d, p_view->'expanded'->d, v_date, v_cut) t;
+    insert into _gv_node select d, t.* from ul.grid_tree(b.application_id, d, spec->d || coalesce(jsonb_build_object('model', coalesce(g->>'model', g->'writable'->>'model')), '{}'),
+                                                         p_view->'expanded'->d, v_date, v_cut) t;
     v_tree := v_tree || d;
   end loop;
   v_acc_tree := 'Account' = any (v_tree) and exists (select 1 from _gv_node n where n.dim = 'Account' and not n.is_leaf);
   if 'Account' = any (v_tree) then
-    select lt.link_type_id into v_lt from ul.link_type lt join ul.dim dd on dd.tenant_id = lt.tenant_id and dd.dim_id = lt.from_dim_id
-     where lt.tenant_id = b.tenant_id and lt.semantic = 'hierarchy' and lt.to_dim_id = lt.from_dim_id and dd.application_id = b.application_id and dd.code = 'Account'
-       and (spec->'Account'->>'hierarchy' is null or lt.code = spec->'Account'->>'hierarchy')
-     order by (select count(*) from ul.link l where l.tenant_id = lt.tenant_id and l.link_type_id = lt.link_type_id and l.tx_to is null) desc, lt.code limit 1;
+    v_lt := ul.named_tree(b.application_id, (select dim_id from ul.dim where tenant_id = b.tenant_id and application_id = b.application_id and code = 'Account'),
+                          coalesce(g->>'model', g->'writable'->>'model'), spec->'Account'->>'hierarchy');   -- decision 177
   end if;
   -- decision 156: every visible member's visible ancestors, each with the weight it adds into it (an account's sign in
   -- its parent; 1 for every other dimension), so the screen can show what a total will be before a save
@@ -5009,9 +5048,7 @@ begin
   select d.dim_id, d.sensitivity into v_dim, v_sens from ul.dim d where d.tenant_id = b.tenant_id and d.application_id = b.application_id and d.code = p_dim;
   if v_dim is null then raise exception 'no dimension %', p_dim; end if;
   if not ul.cleared(v_sens) then raise exception 'dimension % is % data; this caller may not list its members', p_dim, v_sens; end if;
-  select lt.link_type_id into v_lt from ul.link_type lt where lt.tenant_id = b.tenant_id and lt.semantic = 'hierarchy' and lt.from_dim_id = v_dim and lt.to_dim_id = v_dim
-     and (p_hierarchy is null or lt.code = p_hierarchy)
-   order by (select count(*) from ul.link l where l.tenant_id = lt.tenant_id and l.link_type_id = lt.link_type_id and l.tx_to is null) desc, lt.code limit 1;
+  v_lt := ul.named_tree(b.application_id, v_dim, null, p_hierarchy);   -- decision 177
   return query
   with e as (select l.from_member_id child, l.to_member_id par, l.sort from ul.link l
              where l.tenant_id = b.tenant_id and l.link_type_id = v_lt and l.tx_to is null and l.change_set_id is null and l.valid @> current_date),
