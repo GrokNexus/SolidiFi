@@ -139,7 +139,8 @@ def main():
     a.execute("select set_config('ul.tenant', %s, false)", (s.tenant,))
     a.execute("set role ledger_owner")
     for name, sql in (('update_claim', "update ul.claim set amount = 1 where false"), ('delete_claim', "delete from ul.claim where false"),
-                      ('insert_member', "insert into ul.member (tenant_id, member_id, dim_id, code, created_tx) select tenant_id, -1, -1, 'x', 0 from ul.tenant where false"),
+                      # decision 63 widened (C4): ledger_owner may write the catalogue tables, guarded once live (t17); a unit is not one of them
+                      ('insert_unit', "insert into ul.unit (tenant_id, unit_id, code, kind, scale) select tenant_id, -1, 'x', 'count', 0 from ul.tenant where false"),
                       ('update_principal', "update ul.principal set clearance = 'restricted' where false"),
                       ('write_binding', "insert into ul.login_binding select * from ul.login_binding where false")):
         try:

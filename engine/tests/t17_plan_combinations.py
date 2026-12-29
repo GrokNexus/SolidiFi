@@ -233,6 +233,14 @@ def default_model():
     st = ap.execute("select ledger.cs_preview(%s)->>'status'", (cs,)).fetchone()[0]; ap.rollback()
     v['applied_on_live_tenant'] = st == 'applied'
     v['direct_write_still_refused'] = refused(pl, "insert into ul.meaning (tenant_id) values (ul.t())", (), 'permission denied')
+    # decision 63 widened: the API role writes the catalogue, but once live only inside an approved change set
+    a.execute("select set_config('ul.tenant', %s, false)", (s.tenant,)); a.execute("set role ledger_owner")
+    try:
+        a.execute("insert into ul.member (tenant_id, member_id, dim_id, code, created_tx) select tenant_id, -5, (select min(dim_id) from ul.dim), 'X_DIRECT', 1 from ul.tenant")
+        v['api_role_direct_write_guarded'] = dict(refused=False)
+    except Exception as x:
+        v['api_role_direct_write_guarded'] = dict(refused='approved change set' in str(x), message=str(x).split('\n')[0])
+    a.execute("reset role")
 
     # a pack narrows a rule (input_check off) and can put it back
     v = R['narrow'] = {}
