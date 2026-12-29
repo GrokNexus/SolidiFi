@@ -28,6 +28,7 @@ from decimal import Decimal, ROUND_HALF_EVEN
 from fractions import Fraction as F
 import psycopg
 from tests.common import build, node, finish, verify
+from ulp.pack import Loader
 from ulp.db import Session, connect, PG
 from ulp.engine import Engine, split_exact, to_minor, rnd
 from ulp.rules import Calc
@@ -334,6 +335,61 @@ lines = [json.loads(x) for x in buf.getvalue().splitlines()]
 st['logs_are_json_with_request'] = (len(lines) == 2 and lines[0]['event'] == 'probe' and lines[0]['rows'] == 3 and lines[0]['ok'] is True
                                     and lines[0]['request'] == 'req-t20' and lines[1]['ok'] is False and lines[1]['sqlstate'] == '22012')
 R['statistics_and_logs'] = st
+
+# ---------------------------------------------------------------------------------------- 180 (DH0) leaf-only booking
+lf = {}
+mclose = s.one("select model_id from ul.model where tenant_id = ul.t() and code = 'Close'")
+def book(entity_code, account='Travel_Expense'):
+    tx_ = s.begin(actor, 'load', 'leaf check')
+    s.q("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id,
+             account_id, flow_id, origin_id, unit_id, amount, kind)
+             values (ul.t(), 'actual', 2026, %s, 1, %s, %s, %s, %s, %s, %s, %s, %s, 100, 'fact')""",
+        (tx_, mclose, sc, p, node(e, entity_code), s.one("""select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id
+             and d.dim_id = m.dim_id where m.tenant_id = ul.t() and d.code = 'Account' and m.code = %s""", (account,)),
+         e.flow['F_MVT'], e.origin['O_LEDGER'], usd))
+lf['fact_on_a_parent_entity_refused'] = raised(lambda: book('S_Americas'), 'parent in its primary tree')
+s.rollback()
+lf['fact_on_a_parent_account_refused'] = raised(lambda: book('OpsUS', 'Operating_Expense'), 'parent in its primary tree')
+s.rollback()
+try:
+    book('OpsUS'); s.rollback(); lf['fact_on_a_leaf_booked'] = True
+except Exception as x:
+    s.rollback(); lf['fact_on_a_leaf_booked'] = dict(ok=False, got=str(x)[:200])
+# a required attribute: a proposed member cannot become ready without its value
+cc_dim = s.one("select dim_id from ul.dim where tenant_id = ul.t() and code = 'CostCentre'")
+tx_ = s.begin(actor, 'structure', 'required attribute')
+aid = s.one("select coalesce(max(attr_id), 0) + 1 from ul.attr_definition where tenant_id = ul.t()")
+s.q("insert into ul.attr_definition (tenant_id, attr_id, dim_id, code, data_type, required) values (ul.t(), %s, %s, 'budget_owner', 'text', true)", (aid, cc_dim))
+mid = s.one("select coalesce(max(member_id), 0) + 1 from ul.member where tenant_id = ul.t()")
+s.q("insert into ul.member (tenant_id, member_id, dim_id, code, created_tx) values (ul.t(), %s, %s, 'CC_REQ', %s)", (mid, cc_dim, tx_))
+s.q("insert into ul.member_state (tenant_id, member_id, state, valid, tx_from) values (ul.t(), %s, 'proposed', daterange(current_date, null), %s)", (mid, tx_))
+s.commit()
+tx_ = s.begin(actor, 'structure', 'ready without the attribute')
+lf['ready_without_a_required_attribute_refused'] = raised(lambda: s.q(
+    "insert into ul.member_state (tenant_id, member_id, state, valid, tx_from) values (ul.t(), %s, 'ready', daterange(current_date + 1, null), %s)", (mid, tx_)),
+    'required attribute budget_owner')
+s.rollback()
+# Pentatope's "Allow plan grain" (decisions 180 and 194): a plan may stand on a parent up to the measure's input level
+mopex, plan_sc = s.one("select model_id from ul.model where tenant_id = ul.t() and code = 'Opex'"), e.scenario['Plan']
+def plan_on(entity_code):
+    tx_ = s.begin(actor, 'input', 'plan grain')
+    s.q("""insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id,
+             account_id, flow_id, origin_id, unit_id, amount, kind)
+             values (ul.t(), 'plan', 2026, %s, 1, %s, %s, %s, %s, %s, %s, %s, %s, 100, 'input')""",
+        (tx_, mopex, plan_sc, p, node(e, entity_code), e.acc['Rent'], e.flow['F_MVT'], e.origin['O_LEDGER'], usd))
+lf['plan_on_a_parent_without_an_input_level_refused'] = raised(lambda: plan_on('S_Americas'), 'parent in its primary tree')
+s.rollback()
+Lq = Loader(s, actor=actor); Lq.app = 1
+Lq.apply({'measure_qualifiers': [{'measure': 'Rent', 'dim': 'Entity', 'input_level': 1}]}, 'rent plans by segment'); s.commit()
+try:
+    plan_on('S_Americas'); s.rollback(); lf['plan_at_its_input_level_booked'] = True
+except Exception as x:
+    s.rollback(); lf['plan_at_its_input_level_booked'] = dict(ok=False, got=str(x)[:200])
+lf['plan_above_its_input_level_refused'] = raised(lambda: plan_on('TOTAL'), 'parent in its primary tree')
+s.rollback()
+lf['actuals_on_a_parent_still_refused'] = raised(lambda: book('S_Americas', 'Rent'), 'parent in its primary tree')
+s.rollback()
+R['leaf_only_booking'] = lf
 
 # ---------------------------------------------------------------------------------------- 115 (Phase 1) migrations
 import subprocess

@@ -121,7 +121,10 @@ def default_model():
                         {'type': 'entity_controller', 'from': 'TOTAL', 'to': 'Approver'},
                         {'type': 'entity_controller', 'from': 'TOTAL', 'to': 'Assistant',
                          'props': {'access': 'read', 'capabilities': ['explain', 'propose_input', 'propose_journal']}}],
-              'members': {'CostCentre': [{'code': 'CC_LATE', 'state': 'proposed'}]}}, 'combinations'); s.commit()
+              'members': {'CostCentre': [{'code': 'CC_LATE', 'state': 'proposed'}]},
+              # decisions 180 and 194: salaries are planned at a cost-centre group and rent at a segment, so they say so
+              'measure_qualifiers': [{'measure': 'Salaries', 'dim': 'CostCentre', 'input_level': 3},
+                                     {'measure': 'Rent', 'dim': 'Entity', 'input_level': 3}]}, 'combinations'); s.commit()
     s.q("select ul.derive_security(1, %s)", (e.pend[e.pid['FY2026 P06']],)); s.commit()
     a = su()
     C = {}

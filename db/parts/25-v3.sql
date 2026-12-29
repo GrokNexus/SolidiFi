@@ -432,6 +432,103 @@ end $$;
 create trigger claim_member_check after insert on claim referencing new table as new_rows
   for each statement execute function ul.claim_member_check();
 
+-- Decisions 188 and 194 (the input level part): per measure and qualifier, the level a projected fact may be entered at,
+-- 0 (a leaf) unless a pack or the customer sets a higher one: how many levels above the leaves of the qualifier's
+-- primary tree. Requirement (required, optional, not allowed) is kept here for decision 188's check, not built yet.
+create table measure_qualifier (
+  tenant_id uuid not null, measure_id int not null, dim_id int not null,
+  requirement text not null default 'optional' check (requirement in ('required', 'optional', 'not_allowed')),
+  input_level smallint not null default 0 check (input_level between 0 and 20),
+  source text not null default 'customer' check (source in ('profile', 'customer')),
+  tx_from bigint not null, tx_to bigint,
+  tx int8range generated always as (int8range(tx_from, tx_to)) stored,
+  foreign key (tenant_id, measure_id) references member, foreign key (tenant_id, dim_id) references dim,
+  foreign key (tenant_id, tx_from) references commit_log,
+  exclude using gist (tenant_id with =, measure_id with =, dim_id with =, tx with &&));
+create trigger measure_qualifier_close before update or delete on measure_qualifier for each row execute function ul.close_only();
+
+-- how many levels a member stands above the leaves under it in a tree at a date (0 for a leaf)
+create function ul.member_height(p_lt int, p_member int, p_date date) returns int language sql stable as $$
+  with recursive d(id, h) as (
+    select p_member, 0
+    union all
+    select l.from_member_id, d.h + 1 from d join ul.link l on l.tenant_id = ul.t() and l.to_member_id = d.id and l.link_type_id = p_lt
+      and l.tx_to is null and l.change_set_id is null and l.valid @> p_date
+    where d.h < 64)
+  select max(h) from d $$;
+
+-- Decision 180 (DH0): a fact is booked only on a leaf of its dimension's primary tree at the fact's month (the model's
+-- named tree, decision 177, or the only tree; see ul.claim_primary_trees); a dimension with no tree has only leaves.
+-- Pentatope's "Allow plan grain" (2026-12-29): a projected fact (any scenario but actuals) may stand on a parent up to
+-- the input level its measure sets for that qualifier (194). Consolidation entries the engine writes at a parent (its
+-- engine origins, decision 2) are not facts typed or loaded, and are not checked here. A number on a parent is a spread (165). Set-based per insert statement over the distinct combinations.
+create function ul.claim_leaf_check() returns trigger language plpgsql as $$
+declare bad record;
+begin
+  with c as (select distinct n.tenant_id, n.application_id, n.model_id, n.period_id, n.scenario_class, n.account_id, x.col, x.mid
+             from new_rows n cross join lateral (values ('entity', n.entity_id), ('account', n.account_id), ('flow', n.flow_id),
+               ('origin', n.origin_id), ('counterparty', n.counterparty_id), ('book', n.book_id), ('1', n.d1), ('2', n.d2), ('3', n.d3),
+               ('4', n.d4), ('5', n.d5), ('6', n.d6), ('7', n.d7), ('8', n.d8), ('9', n.d9), ('10', n.d10)) x(col, mid)
+             where x.mid is not null
+               and not exists (select 1 from ul.engine_origin eo where eo.tenant_id = n.tenant_id and eo.origin_id = n.origin_id)),
+  k as (select c.*, m.dim_id, p.ends, (select mo.code from ul.model mo where mo.tenant_id = c.tenant_id and mo.model_id = c.model_id) model
+        from c join ul.member m on m.tenant_id = c.tenant_id and m.member_id = c.mid
+        join ul.period p on p.tenant_id = c.tenant_id and p.period_id = c.period_id
+        where exists (select 1 from ul.link l join ul.link_type lt on lt.tenant_id = l.tenant_id and lt.link_type_id = l.link_type_id
+                      where l.tenant_id = c.tenant_id and l.to_member_id = c.mid and lt.semantic = 'hierarchy' and lt.from_dim_id = m.dim_id
+                        and l.tx_to is null and l.change_set_id is null and l.valid @> p.ends))
+  select k.mid, k.col, k.dim_id, k.model, k.application_id, k.ends into bad from k
+  cross join lateral (select pt from ul.claim_primary_trees(k.application_id, k.dim_id, k.model) pt) t
+  where exists (select 1 from ul.link l where l.tenant_id = k.tenant_id and l.to_member_id = k.mid and l.tx_to is null and l.change_set_id is null
+                  and l.valid @> k.ends and l.link_type_id = t.pt)
+    and not (k.scenario_class <> 'actual' and k.col <> 'account' and ul.member_height(t.pt, k.mid, k.ends) <= coalesce(
+             (select q.input_level from ul.measure_qualifier q where q.tenant_id = k.tenant_id and q.measure_id = k.account_id
+                and q.dim_id = k.dim_id and q.tx_to is null), 0))
+  limit 1;
+  if found then
+    raise exception 'a fact names % as its %, which is a parent in its primary tree on % (decision 180): book on a leaf, or spread the total',
+      ul.member_code(bad.mid), case when bad.col ~ '^[0-9]+$' then 'd' || bad.col else bad.col end, bad.ends
+      using errcode = 'UL422', detail = jsonb_build_object('member', ul.member_code(bad.mid))::text,
+            hint = 'a plan may stand on a parent only up to the input level its measure sets for that dimension (decision 194)';
+  end if;
+  return null;
+end $$;
+-- Decision 180 (DH0): a member becomes ready or active only with every attribute its dimension requires
+-- (attr_definition.required) holding a value on the day it does, whichever path sets the state (ul.set_state, a
+-- change item, a pack).
+create function ul.member_state_required() returns trigger language plpgsql as $$
+declare miss text;
+begin
+  if new.state not in ('ready', 'active') or new.tx_to is not null then return new; end if;
+  select string_agg(a.code, ', ' order by a.code) into miss
+  from ul.member m join ul.attr_definition a on a.tenant_id = m.tenant_id and a.dim_id = m.dim_id and a.required
+  where m.tenant_id = new.tenant_id and m.member_id = new.member_id
+    and not exists (select 1 from ul.member_attr v where v.tenant_id = m.tenant_id and v.member_id = m.member_id and v.attr_id = a.attr_id
+                      and v.tx_to is null and v.valid @> coalesce(lower(new.valid), '-infinity'::date)
+                      and (v.value is not null or v.value_member_id is not null));
+  if miss is not null then
+    raise exception 'member % cannot be %: required attribute % has no value (decision 180)', ul.member_code(new.member_id), new.state, miss
+      using errcode = 'UL422'; end if;
+  return new;
+end $$;
+create trigger member_state_required before insert on member_state for each row execute function ul.member_state_required();
+
+-- the primary tree of a dimension for a model's facts: the model's named tree, or the only tree; with several trees and
+-- none named for this model, the trees other models of the application name for the dimension; none named anywhere:
+-- no primary tree, so nothing to check (alternate and presentation trees never decide where a fact may go)
+create function ul.claim_primary_trees(p_app int, p_dim int, p_model text) returns setof int language plpgsql stable as $$
+begin
+  begin
+    return next ul.named_tree(p_app, p_dim, p_model, null);
+  exception when sqlstate 'UL422' then
+    return query select distinct x.link_type_id from ul.model_dimension x join ul.model m on m.tenant_id = x.tenant_id and m.model_id = x.model_id
+      where x.tenant_id = ul.t() and m.application_id = p_app and x.dim_id = p_dim and x.tx_to is null and x.valid @> current_date
+        and x.link_type_id is not null;
+  end;
+end $$;
+create trigger claim_leaf_check after insert on claim referencing new table as new_rows
+  for each statement execute function ul.claim_leaf_check();
+
 
 create function ul.claim_after_insert() returns trigger language plpgsql as $$
 declare bad int;

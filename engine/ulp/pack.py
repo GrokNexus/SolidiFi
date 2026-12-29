@@ -179,6 +179,18 @@ class Loader:
             s.q("""insert into ul.model_dimension (tenant_id, model_id, application_id, dim_id, link_type_id, valid, tx_from)
                    values (ul.t(), %s, %s, %s, ul.lt(%s, %s), '(,)', %s)""", (mid, self.app, did, self.app, x['tree'], self.tx))
             self._n('model_trees')
+        # decisions 188 and 194: per measure and qualifier, its requirement and the level a plan may be entered at
+        for x in pack.get('measure_qualifiers', []):
+            aid = self.member('Account', x['measure'])
+            did = s.one("select dim_id from ul.dim where tenant_id = ul.t() and application_id = %s and code = %s", (self.app, x['dim']))
+            if did is None:
+                raise ValueError(f"measure_qualifiers: no dimension {x['dim']}")
+            s.q("update ul.measure_qualifier set tx_to = %s where tenant_id = ul.t() and measure_id = %s and dim_id = %s and tx_to is null",
+                (self.tx, aid, did))
+            s.q("""insert into ul.measure_qualifier (tenant_id, measure_id, dim_id, requirement, input_level, source, tx_from)
+                   values (ul.t(), %s, %s, %s, %s, %s, %s)""", (aid, did, x.get('requirement', 'optional'), x.get('input_level', 0),
+                                                       x.get('source', 'customer'), self.tx))
+            self._n('measure_qualifiers')
         for l in pack.get('links', []):
             self.link(l)
         # decision 75: what each component model holds (input, calc, receives); declared once, closed and re-declared to change

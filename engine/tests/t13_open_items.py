@@ -554,6 +554,13 @@ def plan_grain_one(name):
     plan = e.scenario['Plan']
     pg = sorted(m for m in e.members_of('Product') if e.code[m].startswith('PG_'))
     ents = [x[0] for x in COMPANIES[name]['outline']['entities']]
+    # decisions 180 and 194 (Pentatope's "Allow plan grain"): revenue is planned at product group and Other_Opex at a
+    # cost-centre group, so those measures declare an input level above the leaves for those qualifiers
+    from ulp.pack import Loader
+    adm = s.one("select principal_id from ul.principal where tenant_id = ul.t() and kind = 'person' order by display_name limit 1")
+    Lq = Loader(s, actor=adm); Lq.app = 1
+    Lq.apply({'measure_qualifiers': [{'measure': 'Revenue', 'dim': 'Product', 'input_level': 3},
+                                     {'measure': 'Other_Opex', 'dim': 'CostCentre', 'input_level': 3}]}, 'plan grain'); s.commit()
     for i, en in enumerate(ents):
         if pg:
             g.post(en, 'Revenue', -(1 + i) * 1_000_000_00, p6, dims={'Product': e.code[pg[i % len(pg)]]}, scen='Plan')
