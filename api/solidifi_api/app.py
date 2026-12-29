@@ -149,12 +149,13 @@ class SubmitCells(BaseModel):
     cells: list[GridCell] = Field(min_length=1, max_length=5000)
 
 
-class Spread(BaseModel):
-    request_id: uuid.UUID
-    cell: dict[str, Any] = Field(description='the parent cell as ledger.spread_to_children takes it: scenario, period, entity, '
-                                             'account, dims (the parent member among them) and over, the dimension spread across')
-    total: str = Field(description='the new total as text of a whole number in minor units')
+class SpreadPreview(BaseModel):
+    """Decision 165: a total typed on a parent, previewed. Nothing is booked; the values are saved through /cells."""
+    cell: dict[str, Any] = Field(description='the parent cell: scenario, period, entity, account, dims (the parent member among '
+                                             'them) and over, the dimension spread across')
+    total: str = Field(pattern=r'^-?\d+$', description='the new total as text of a whole number in minor units')
     profile: Optional[str] = Field(None, description='a spread profile; without one, in proportion to what the children hold')
+    holds: list[str] = Field(default_factory=list, max_length=5000, description='members under the parent that keep their value')
 
 
 class ChangeSetOpen(BaseModel):
@@ -375,15 +376,13 @@ def create_app(settings: Settings) -> FastAPI:
                        (str(body.request_id), grid, json.dumps([c.model_dump() for c in body.cells]), body.read_at, json.dumps(body.context)))
         return Commit(commit=rows[0]['commit'])
 
-    @app.post('/v1/grids/{grid}/spread', tags=['grid'], response_model=Commit, responses=R)
-    def spread(request: Request, grid: str, body: Spread = Body(...), login: str = Depends(who)):
-        """Type a total on a parent: the database spreads it to the children (ledger.spread_to_children). It books at once
-        and names no read commit; decision 165 (section 12 item 89, WP1) replaces it with a preview saved through /cells."""
-        if not re.fullmatch(r'-?\d+', body.total):
-            raise Refusal(422, 'total is text of a whole number in minor units')
-        _, rows = call(request, login, 'select ledger.spread_to_children(%s, %s, %s, %s) as commit',
-                       (str(body.request_id), json.dumps(body.cell), int(body.total), body.profile))
-        return Commit(commit=rows[0]['commit'])
+    @app.post('/v1/grids/{grid}/spread-preview', tags=['grid'], responses=R)
+    def spread_preview(request: Request, grid: str, body: SpreadPreview = Body(...), login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 165 (WP1): the new value of each leaf under the parent, and each kept leaf with its reason. It books
+        nothing; the screen puts the values in its buffer and saves them through /cells with the page's read commit."""
+        _, rows = call(request, login, 'select ledger.spread_preview(%s, %s, %s, %s) p',
+                       (json.dumps(body.cell), int(body.total), body.profile, json.dumps(body.holds)))
+        return rows[0]['p']
 
     @app.get('/v1/explain', tags=['grid'], response_model=Rows, responses=R)
     def explain(request: Request, scenario: str, period: str, cell: str = Query(..., description='JSON object'),

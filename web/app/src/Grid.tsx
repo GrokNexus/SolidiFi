@@ -83,7 +83,9 @@ export function Grid({ grid }: { grid: string }) {
     else { setBase(null); setStatus('Nothing left to save: every change was dropped'); setAlert(''); }
   };
 
-  // a total typed on a parent: the database spreads it to the parent's children (decision 90)
+  // decision 165 (WP1): a total typed on a parent is previewed by the database, which books nothing; the leaves' new
+  // values land in the buffer and are saved through the one door with the page's read commit, so a leaf changed since
+  // is a conflict at the save, never a silent rescale
   const spread = async () => {
     if (!p) return;
     const rk = p.rows[cur.r]?.key ?? {}, ck = p.columns[cur.c]?.key ?? {}, k = { ...contextOf(p), ...rk, ...ck } as Record<string, string | null>;
@@ -93,11 +95,16 @@ export function Grid({ grid }: { grid: string }) {
     if (!over || typeof total !== 'string') { setAlert('Choose a total of a parent member and type a number to spread.'); return; }
     const dims = Object.fromEntries(Object.entries(k).filter(([d, v]) => v !== null && !['Scenario', 'Period', 'Entity', 'Account', 'Unit'].includes(d)));
     try {
-      const r = await api.spread(grid, { request_id: crypto.randomUUID(), total, cell: {
-        scenario: k.Scenario ?? p.scenarios?.[0], period: k.Period, entity: k.Entity, account: k.Account, dims, over } });
-      setStatus(`Spread at commit ${r.commit}`); setAlert(''); setSpreadTo('');
+      const r = await api.spreadPreview(grid, { total, cell: {
+        scenario: k.Scenario ?? p.scenarios?.[0], period: k.Period, entity: k.Entity, account: k.Account, dims, over } }) as
+        { leaves: { member: string; now: string; new: string; kept: string | null }[] };
+      const inRows = over in rk, set: Edits = {};
+      for (const l of r.leaves) if (!l.kept && l.new !== l.now)
+        set[JSON.stringify(inRows ? [{ ...rk, [over]: l.member }, ck] : [rk, { ...ck, [over]: l.member }])] = l.new;
+      const kept = r.leaves.filter((l) => l.kept).map((l) => `${l.member} (${l.kept})`);
+      apply(set); setSpreadTo('');
+      setStatus(`Spread ready: ${Object.keys(set).length} cell(s) in your changes, not saved yet${kept.length ? `; kept ${kept.join(', ')}` : ''}`); setAlert('');
     } catch (e) { setAlert((e as Error).message); }
-    await qc.invalidateQueries({ queryKey: ['view', grid] });
   };
 
   const commitEdit = (text: string) => {

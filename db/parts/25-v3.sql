@@ -5320,25 +5320,20 @@ end $$;
 -- to what the leaves hold now; evenly when that is zero), "even", or the code of a spread_profile definition:
 -- {"basis": "existing" | "even" | "reference" | "weights", "scenario", "years_back" (reference), "weights": {member: w}}.
 -- An AI agent's spread is a proposal (propose_input), as its allocations are.
-create function ledger.spread_to_children(p_request uuid, p_cell jsonb, p_total bigint, p_spread_profile text default null, p_evidence jsonb default null)
-returns bigint language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
-declare b ul.login_binding := ul.bind_login(); v_over text := p_cell->>'over'; dv ul.dim; v_lt int; v_par int; v_pend date; v_per ul.period;
+-- Decision 165 (WP1): the plan of a spread, shared by the preview and the booking. It fills the temporary table _sp with
+-- the leaves under the cell's parent over one dimension: what each holds now (cur), whether the links allow it (ok),
+-- whether the request holds it (held), its weight and its new value. Kept leaves (held, or not allowed) keep what
+-- they hold; the rest share the total less what the kept leaves hold, by ul.spread. With p_lock it locks the edit keys
+-- before anything is read (decision 107), as the booking needs; the preview books nothing and locks nothing.
+create function ul.spread_plan(b ul.login_binding, p_cell jsonb, p_total bigint, p_spread_profile text, p_holds jsonb, p_lock bool)
+returns jsonb language plpgsql as $$
+declare v_over text := p_cell->>'over'; dv ul.dim; v_lt int; v_par int; v_pend date; v_per ul.period;
         prof jsonb; basis text; v_ref text; v_yb int; k text; filt jsonb := '{}'; cellmap jsonb := '{}'; v_rest bigint := 0;
-        v_lines jsonb; v_w numeric[]; v_ids text[]; v_cur bigint[]; n int; v_entd text; v_accd text; v_ask jsonb; prev record;
-        is_agent bool := exists (select 1 from ul.principal p where p.tenant_id = b.tenant_id and p.principal_id = b.principal_id and p.kind = 'agent');
+        v_w numeric[]; v_ids text[]; n int; v_entd text; v_accd text;
 begin
-  if p_request is null or p_total is null or jsonb_typeof(p_cell) is distinct from 'object' or v_over is null then
-    raise exception 'a spread needs a request id, a cell with "over" (the dimension to spread across) and a total'; end if;
-  -- a retry: the lines depend on what the leaves hold, which the first call changed, so the request is matched on what
-  -- was asked (kept in the receipt's evidence), not on the lines
-  v_ask := jsonb_build_object('spread', jsonb_build_object('cell', p_cell, 'total', p_total, 'profile', p_spread_profile));
-  select r.body, r.tx, l.actor_id into prev from ul.receipt r join ul.commit_log l on l.tenant_id = r.tenant_id and l.tx = r.tx
-   where r.tenant_id = b.tenant_id and r.request_id = p_request;
-  if found then
-    if prev.body->'evidence'->'spread' is distinct from v_ask->'spread' or prev.actor_id <> b.principal_id then
-      raise exception 'request % was already used for another submission', p_request using errcode = 'UL422'; end if;
-    return prev.tx;
-  end if;
+  if p_total is null or jsonb_typeof(p_cell) is distinct from 'object' or v_over is null then
+    raise exception 'a spread needs a cell with "over" (the dimension to spread across) and a total'; end if;
+  if p_holds is not null and jsonb_typeof(p_holds) <> 'array' then raise exception 'holds are a list of member codes'; end if;
   select code into v_entd from ul.dim where tenant_id = b.tenant_id and application_id = b.application_id and role = 'entity';
   select code into v_accd from ul.dim where tenant_id = b.tenant_id and application_id = b.application_id and role = 'account';
   select * into v_per from ul.period where tenant_id = b.tenant_id and label = p_cell->>'period' order by (grain = 'period') limit 1;
@@ -5346,7 +5341,7 @@ begin
   v_pend := v_per.ends;
   -- decision 107: lock the cell's edit key before anything is read, so a second spread of the same parent (or any write
   -- to its account) waits and then reads what the first wrote. Spread over Account: the leaf accounts, locked below
-  if v_over not in (v_accd, v_entd) then
+  if p_lock and v_over not in (v_accd, v_entd) then
     perform ul.lock_edit_keys(array[ul.edit_key(b.tenant_id,
       (select scenario_id from ul.scenario where tenant_id = b.tenant_id and application_id = b.application_id and code = p_cell->>'scenario'),
       ul.role_member(b.application_id, 'entity', p_cell->>'entity'), ul.role_member(b.application_id, 'account', p_cell->>'account'))]);
@@ -5361,7 +5356,7 @@ begin
   basis := coalesce(prof->>'basis', 'existing');
   if basis not in ('existing', 'even', 'reference', 'weights') then raise exception 'a spread profile''s basis is existing, even, reference or weights'; end if;
   v_ref := coalesce(prof->>'scenario', p_cell->>'scenario'); v_yb := coalesce((prof->>'years_back')::int, 0);
-  create temp table if not exists _sp (id text, per text, ok bool, cur bigint, w numeric, ref_per text) on commit drop;
+  create temp table if not exists _sp (id text, per text, ok bool, cur bigint, w numeric, ref_per text, held bool, new bigint) on commit drop;
   truncate _sp;
   -- the fixed part of the cell, as filters (for reading) and as a cell (for valid_members)
   filt := jsonb_build_object(v_entd, jsonb_build_array(p_cell->>'entity'), v_accd, jsonb_build_array(p_cell->>'account'));
@@ -5393,7 +5388,7 @@ begin
     from ul.closure(v_lt, v_pend) c
     where c.ancestor_id = v_par and not exists (select 1 from ul.closure(v_lt, v_pend) d where d.ancestor_id = c.descendant_id);
     if not exists (select 1 from _sp) then raise exception '% has no members under it in %', ul.member_code(v_par), v_over; end if;
-    if v_over in (v_accd, v_entd) then          -- the leaves are accounts or entities: one key each
+    if p_lock and v_over in (v_accd, v_entd) then          -- the leaves are accounts or entities: one key each
       perform ul.lock_edit_keys(array(select ul.edit_key(b.tenant_id, (select scenario_id from ul.scenario where tenant_id = b.tenant_id
                                         and application_id = b.application_id and code = p_cell->>'scenario'),
                                         case when v_over = v_entd then m.member_id else ul.role_member(b.application_id, 'entity', p_cell->>'entity') end,
@@ -5406,8 +5401,10 @@ begin
       from ledger.grid(p_cell->>'scenario', v_per.label, v_per.label,
                        filt || jsonb_build_object(v_over, (select jsonb_agg(id) from _sp))) x group by 1) g where g.id = s.id;
   end if;
+  update _sp set held = id in (select jsonb_array_elements_text(coalesce(p_holds, '[]')));
   if not exists (select 1 from _sp where ok) then raise exception 'the links allow none of the members under the parent with the rest of the cell'; end if;
-  select coalesce(sum(cur), 0) into v_rest from _sp where not ok;
+  if not exists (select 1 from _sp where ok and not held) then raise exception 'every member under the parent is held: nothing takes the total'; end if;
+  select coalesce(sum(cur), 0) into v_rest from _sp where not ok or held;
   -- weights
   if basis = 'even' then update _sp set w = 1;
   elsif basis = 'weights' then update _sp s set w = coalesce((prof->'weights'->>s.id)::numeric, 0);
@@ -5426,27 +5423,62 @@ begin
     end if;
   end if;
   -- a credit account (revenue) holds negative amounts: its proportions are those of the amounts' size
-  if basis in ('existing', 'reference') and not exists (select 1 from _sp where ok and w > 0) then update _sp set w = -w where ok; end if;
-  if exists (select 1 from _sp where ok and w < 0) then
+  if basis in ('existing', 'reference') and not exists (select 1 from _sp where ok and not held and w > 0) then update _sp set w = -w where ok and not held; end if;
+  if exists (select 1 from _sp where ok and not held and w < 0) then
     raise exception 'the weights mix signs (profile basis %): spread with an even or weights profile', basis; end if;
-  if (select coalesce(sum(w), 0) from _sp where ok) = 0 then
+  if (select coalesce(sum(w), 0) from _sp where ok and not held) = 0 then
     if basis in ('weights', 'reference') then raise exception 'the profile''s weights for these members add up to zero'; end if;
     update _sp set w = 1;                     -- nothing there yet: evenly
   end if;
-  select array_agg(id order by id), array_agg(w order by id), array_agg(cur order by id) into v_ids, v_w, v_cur from _sp where ok;
-  select jsonb_agg(l order by i) into v_lines from (
-    select s.position_no i,
-           jsonb_build_object('scenario', p_cell->>'scenario',
-                              'period', case when v_over = 'Period' then v_ids[s.position_no] else v_per.label end,
-                              'entity', case when v_over = v_entd then v_ids[s.position_no] else p_cell->>'entity' end,
-                              'account', case when v_over = v_accd then v_ids[s.position_no] else p_cell->>'account' end,
-                              'dims', coalesce(p_cell->'dims', '{}') || case when v_over in ('Period', v_entd, v_accd) then '{}'::jsonb
-                                                                             else jsonb_build_object(v_over, v_ids[s.position_no]) end,
-                              'amount', s.amount - v_cur[s.position_no], 'kind', 'spread')
-           || case when p_cell ? 'model' then jsonb_build_object('model', p_cell->>'model') else '{}' end l
-    from ul.spread(p_total - v_rest, v_w, v_ids) s where s.amount - v_cur[s.position_no] <> 0) q;
+  select array_agg(id order by id), array_agg(w order by id) into v_ids, v_w from _sp where ok and not held;
+  update _sp set new = cur;
+  update _sp x set new = s.amount from ul.spread(p_total - v_rest, v_w, v_ids) s where x.id = v_ids[s.position_no];
+  return jsonb_build_object('period', v_per.label, 'over', v_over, 'entity_dim', v_entd, 'account_dim', v_accd);
+end $$;
+
+create function ledger.spread_to_children(p_request uuid, p_cell jsonb, p_total bigint, p_spread_profile text default null, p_evidence jsonb default null)
+returns bigint language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login(); v_over text := p_cell->>'over'; v_lines jsonb; v_ask jsonb; prev record; m jsonb;
+        is_agent bool := exists (select 1 from ul.principal p where p.tenant_id = b.tenant_id and p.principal_id = b.principal_id and p.kind = 'agent');
+begin
+  if p_request is null or p_total is null or jsonb_typeof(p_cell) is distinct from 'object' or v_over is null then
+    raise exception 'a spread needs a request id, a cell with "over" (the dimension to spread across) and a total'; end if;
+  -- a retry: the lines depend on what the leaves hold, which the first call changed, so the request is matched on what
+  -- was asked (kept in the receipt's evidence), not on the lines
+  v_ask := jsonb_build_object('spread', jsonb_build_object('cell', p_cell, 'total', p_total, 'profile', p_spread_profile));
+  select r.body, r.tx, l.actor_id into prev from ul.receipt r join ul.commit_log l on l.tenant_id = r.tenant_id and l.tx = r.tx
+   where r.tenant_id = b.tenant_id and r.request_id = p_request;
+  if found then
+    if prev.body->'evidence'->'spread' is distinct from v_ask->'spread' or prev.actor_id <> b.principal_id then
+      raise exception 'request % was already used for another submission', p_request using errcode = 'UL422'; end if;
+    return prev.tx;
+  end if;
+  m := ul.spread_plan(b, p_cell, p_total, p_spread_profile, null, true);
+  select jsonb_agg(jsonb_build_object('scenario', p_cell->>'scenario',
+                              'period', case when v_over = 'Period' then s.id else m->>'period' end,
+                              'entity', case when v_over = m->>'entity_dim' then s.id else p_cell->>'entity' end,
+                              'account', case when v_over = m->>'account_dim' then s.id else p_cell->>'account' end,
+                              'dims', coalesce(p_cell->'dims', '{}') || case when v_over in ('Period', m->>'entity_dim', m->>'account_dim') then '{}'::jsonb
+                                                                             else jsonb_build_object(v_over, s.id) end,
+                              'amount', s.new - s.cur, 'kind', 'spread')
+           || case when p_cell ? 'model' then jsonb_build_object('model', p_cell->>'model') else '{}' end order by s.id) into v_lines
+  from _sp s where s.ok and not s.held and s.new <> s.cur;
   if v_lines is null then raise exception 'the members under the parent already hold this spread: nothing to write'; end if;
   return ledger.submit(p_request, case when is_agent then 'propose_input' else 'input' end, v_lines, coalesce(p_evidence, '{}') || v_ask);
+end $$;
+
+-- Decision 165 (WP1): a spread is a preview. It books and locks nothing and returns each leaf's new value, and each kept
+-- leaf with its reason (held in the request, or not allowed by the links); the screen puts the values in its buffer and
+-- saves them through the one door (decision 163) with the page's read commit, so a leaf changed since is a conflict.
+create function ledger.spread_preview(p_cell jsonb, p_total bigint, p_spread_profile text default null, p_holds jsonb default null)
+returns jsonb language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login(); m jsonb; v_over text := p_cell->>'over';
+begin
+  m := ul.spread_plan(b, p_cell, p_total, p_spread_profile, p_holds, false);
+  return jsonb_build_object('total', p_total, 'over', v_over, 'period', m->>'period',
+    'as_of_tx', (select max(l.tx) from ul.commit_log l where l.tenant_id = b.tenant_id),
+    'leaves', (select jsonb_agg(jsonb_build_object('member', s.id, 'now', s.cur::text, 'new', s.new::text,
+                 'kept', case when not s.ok then 'not allowed by the links' when s.held then 'held' end) order by s.id) from _sp s));
 end $$;
 
 -- Decision 91: text, date and list cells (cell_value) through the ledger API. One call writes a set of cells under a

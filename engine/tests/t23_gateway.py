@@ -159,14 +159,31 @@ def main():
     # decisions 155 and 156: a form lists the rows it can take; each member names the totals it adds into
     G['view_lists_empty_rows_and_ancestors'] = dict(empty_rows=v4.get('empty_rows'),
         ok=v4.get('empty_rows') == 'shown' and any(r['nodes'].get('CostCentre', {}).get('up') == {'CCG_OpsUS': 1} for r in v4['rows']))
-    r8 = pl.post('/v1/grids/opex_tree/spread', json=dict(request_id=str(uuid.uuid4()), total='1000000',
-                                                         cell=dict(scenario='Plan', period='FY2026 P02', entity='OpsUS', account='Rent',
-                                                                   dims={'CostCentre': 'CCG_OpsUS'}, over='CostCentre')))
+    # decision 165 (WP1): a spread is a preview that books nothing; the values go through the one door with the read commit
+    v0 = pl.post('/v1/grids/opex_tree/view', json={}).json()
+    pcell = dict(scenario='Plan', period='FY2026 P02', entity='OpsUS', account='Rent', dims={'CostCentre': 'CCG_OpsUS'}, over='CostCentre')
+    r8 = pl.post('/v1/grids/opex_tree/spread-preview', json=dict(total='1000000', cell=pcell, holds=[ccs[0]]))
+    pv = r8.json()
+    v1b = pl.post('/v1/grids/opex_tree/view', json={}).json()
+    leaves = pv.get('leaves', [])
+    held = [x for x in leaves if x.get('kept') == 'held']
+    G['spread_preview_books_nothing'] = dict(status=r8.status_code, held=held, ok=r8.status_code == 200 and v1b.get('as_of_tx') == v0.get('as_of_tx')
+        and len(held) == 1 and held[0]['member'] == ccs[0] and held[0]['new'] == held[0]['now']
+        and sum(int(x['new']) for x in leaves) == 1000000)
+    moved = [x for x in leaves if not x.get('kept') and x['new'] != x['now']]
+    spread_cells = [{'row': {'CostCentre': x['member'], 'Account': 'Rent', 'Unit': 'USD'}, 'column': {'Period': 'FY2026 P02'}, 'value': x['new']} for x in moved]
+    # a leaf another save changed after the preview was read is a conflict at the spread's save (decision 165), not a rescale
+    other = pl.post('/v1/grids/opex_tree/cells', json=dict(request_id=str(uuid.uuid4()), read_at=v1b['as_of_tx'], context=ctx,
+                    cells=[dict(spread_cells[0], value='777')]))
+    stale = pl.post('/v1/grids/opex_tree/cells', json=dict(request_id=str(uuid.uuid4()), read_at=v0['as_of_tx'], context=ctx, cells=spread_cells))
+    G['spread_after_a_child_changed_is_a_conflict'] = dict(other=other.status_code, stale=stale.status_code, ok=other.status_code == 200 and stale.status_code == 409)
+    now_at = pl.post('/v1/grids/opex_tree/view', json={}).json()['as_of_tx']
+    sv = pl.post('/v1/grids/opex_tree/cells', json=dict(request_id=str(uuid.uuid4()), read_at=now_at, context=ctx, cells=spread_cells))
     v3 = pl.post('/v1/grids/opex_tree/view', json={}).json()
     grp = {(r['key']['CostCentre'], r['key']['Account']): dict(zip([c['key']['Period'] for c in v3['columns']], vals)) for r, vals in zip(v3['rows'], v3['values'])}
-    G['spread_from_the_group'] = dict(status=r8.status_code, got=grp.get(('CCG_OpsUS', 'Rent'), {}).get('FY2026 P02'),
-                                      ok=r8.status_code == 200 and grp.get(('CCG_OpsUS', 'Rent'), {}).get('FY2026 P02') == '1000000')
-    G['spread_total_must_be_whole'] = pl.post('/v1/grids/opex_tree/spread', json=dict(request_id=str(uuid.uuid4()), total='1.5', cell={})).status_code == 422
+    G['spread_from_the_group'] = dict(status=sv.status_code, got=grp.get(('CCG_OpsUS', 'Rent'), {}).get('FY2026 P02'),
+                                      ok=sv.status_code == 200 and grp.get(('CCG_OpsUS', 'Rent'), {}).get('FY2026 P02') == '1000000')
+    G['spread_total_must_be_whole'] = pl.post('/v1/grids/opex_tree/spread-preview', json=dict(total='1.5', cell={})).status_code == 422
     G['no_float_leaves'] = floats([page, page2, vm, ex, ch, md, mb, v1, v2, v3, v4]) == 0
     # decision 201: the catalogue routes (kinds, search, health), as the person signed in
     kinds = pl.get('/v1/catalogue/kinds').json()

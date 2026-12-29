@@ -16,7 +16,7 @@ export type Person = { "people": string[]; "person": string | null };
 export type Problem = { "code"?: string | null; "detail"?: Record<string, unknown> | null; "line"?: number | null; "message": string; "request_id": string };
 export type Rows = { "columns": string[]; "rows": Record<string, unknown>[] };
 export type SignIn = { "person": string };
-export type Spread = { "cell": Record<string, unknown>; "profile"?: string | null; "request_id": string; "total": string };
+export type SpreadPreview = { "cell": Record<string, unknown>; "holds"?: string[]; "profile"?: string | null; "total": string };
 export type SubmitCells = { "cells": GridCell[]; "context"?: Record<string, string>; "read_at": number; "request_id": string };
 export type SubmitForm = { "cells": Record<string, unknown>[]; "read_at": number; "request_id": string };
 
@@ -104,9 +104,9 @@ export const readGrid = (grid: string, query: { params?: string; sort?: string; 
 export const submitCells = (grid: string, body: SubmitCells) =>
   call<Commit>('POST', `/v1/grids/${encodeURIComponent(grid)}/cells`, undefined, body);
 
-/** Spread */
-export const spread = (grid: string, body: Spread) =>
-  call<Commit>('POST', `/v1/grids/${encodeURIComponent(grid)}/spread`, undefined, body);
+/** Spread Preview */
+export const spreadPreview = (grid: string, body: SpreadPreview) =>
+  call<Record<string, unknown>>('POST', `/v1/grids/${encodeURIComponent(grid)}/spread-preview`, undefined, body);
 
 /** Submit */
 export const submit = (grid: string, body: SubmitForm) =>

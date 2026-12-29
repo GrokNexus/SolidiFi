@@ -702,13 +702,23 @@
     "title": "SignIn",
     "type": "object"
    },
-   "Spread": {
+   "SpreadPreview": {
+    "description": "Decision 165: a total typed on a parent, previewed. Nothing is booked; the values are saved through /cells.",
     "properties": {
      "cell": {
       "additionalProperties": true,
-      "description": "the parent cell as ledger.spread_to_children takes it: scenario, period, entity, account, dims (the parent member among them) and over, the dimension spread across",
+      "description": "the parent cell: scenario, period, entity, account, dims (the parent member among them) and over, the dimension spread across",
       "title": "Cell",
       "type": "object"
+     },
+     "holds": {
+      "description": "members under the parent that keep their value",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 5000,
+      "title": "Holds",
+      "type": "array"
      },
      "profile": {
       "anyOf": [
@@ -722,23 +732,18 @@
       "description": "a spread profile; without one, in proportion to what the children hold",
       "title": "Profile"
      },
-     "request_id": {
-      "format": "uuid",
-      "title": "Request Id",
-      "type": "string"
-     },
      "total": {
       "description": "the new total as text of a whole number in minor units",
+      "pattern": "^-?\\d+$",
       "title": "Total",
       "type": "string"
      }
     },
     "required": [
-     "request_id",
      "cell",
      "total"
     ],
-    "title": "Spread",
+    "title": "SpreadPreview",
     "type": "object"
    },
    "SubmitCells": {
@@ -2210,10 +2215,10 @@
     ]
    }
   },
-  "/v1/grids/{grid}/spread": {
+  "/v1/grids/{grid}/spread-preview": {
    "post": {
-    "description": "Type a total on a parent: the database spreads it to the children (ledger.spread_to_children). It books at once\nand names no read commit; decision 165 (section 12 item 89, WP1) replaces it with a preview saved through /cells.",
-    "operationId": "spread_v1_grids__grid__spread_post",
+    "description": "Decision 165 (WP1): the new value of each leaf under the parent, and each kept leaf with its reason. It books\nnothing; the screen puts the values in its buffer and saves them through /cells with the page's read commit.",
+    "operationId": "spread_preview_v1_grids__grid__spread_preview_post",
     "parameters": [
      {
       "in": "path",
@@ -2229,7 +2234,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/Spread"
+        "$ref": "#/components/schemas/SpreadPreview"
        }
       }
      },
@@ -2240,7 +2245,9 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/Commit"
+         "additionalProperties": true,
+         "title": "Response Spread Preview V1 Grids  Grid  Spread Preview Post",
+         "type": "object"
         }
        }
       },
@@ -2287,7 +2294,7 @@
       "description": "Refused by the ledger, or the request is not valid"
      }
     },
-    "summary": "Spread",
+    "summary": "Spread Preview",
     "tags": [
      "grid"
     ]
