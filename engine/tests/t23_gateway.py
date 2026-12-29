@@ -261,6 +261,24 @@ def main():
     wrong.post('/v1/dev/sign-in', json={'person': 'Planner'})
     rw = wrong.get('/v1/grids/opex_form')
     G['wrong_gateway_secret_refused'] = dict(status=rw.status_code, ok=rw.status_code >= 400 and 'verify' in rw.json().get('message', ''))
+    # milestone M1.7: section 19.10's budgets measured through the gateway (server side, this machine; the browser's
+    # first paint is the browser test's). Figures, reported, not failing yet: a breach prints a warning
+    def ms(f):
+        t_ = time.perf_counter(); r_ = f(); return round((time.perf_counter() - t_) * 1000, 1), r_
+    cold, _ = ms(lambda: TestClient(create_app(st)).post('/v1/dev/sign-in', json={'person': 'Planner'}) and None)
+    fresh = TestClient(create_app(st)); fresh.post('/v1/dev/sign-in', json={'person': 'Planner'})
+    first, _ = ms(lambda: fresh.post('/v1/grids/opex_tree/view', json={}))
+    warm, vb = ms(lambda: fresh.post('/v1/grids/opex_tree/view', json={}))
+    at = vb.json()['as_of_tx']
+    sub_ms, _ = ms(lambda: (fresh.post('/v1/grids/opex_tree/cells', json=dict(request_id=str(uuid.uuid4()), read_at=at, context=ctx, cells=[cell(ccs[1], '12345')])),
+                            fresh.post('/v1/grids/opex_tree/view', json={})))
+    exp_ms, _ = ms(lambda: fresh.get('/v1/explain', params=dict(scenario='Plan', period='FY2026 P01', cell=json.dumps({'Entity': 'OpsUS', 'Account': 'Rent', 'CostCentre': ccs[1]}))))
+    B = R['budgets'] = {'first_page_cold_ms': [first, 1000], 'page_warm_ms': [warm, 300], 'submit_to_refreshed_page_ms': [sub_ms, 1000],
+                        'explain_ms': [exp_ms, 500], 'app_start_and_sign_in_ms': cold}
+    over = [k for k, v in B.items() if isinstance(v, list) and v[0] > v[1]]
+    B['over_budget'] = ', '.join(over) or 'none'
+    if over:
+        print('WARNING budgets over (milestone M1.7, warning only): ' + B['over_budget'], flush=True)
     with open(os.path.join(API, 'openapi.json')) as f:
         G['openapi_file_is_the_contract'] = f.read() == openapi_text()
     G['ok'] = all(v['ok'] if isinstance(v, dict) else v for v in G.values())
@@ -273,4 +291,4 @@ if __name__ == '__main__':
     R = main()
     R['seconds'] = round(time.time() - t0, 1)
     print(json.dumps(R, default=str)[:3000], flush=True)
-    sys.exit(finish(R, f'{RESULTS}/t23_gateway.json', info=('seconds', 'pass_needs')))
+    sys.exit(finish(R, f'{RESULTS}/t23_gateway.json', info=('seconds', 'pass_needs', 'budgets')))
