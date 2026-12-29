@@ -194,8 +194,11 @@ def default_model():
     # exceptions: a dated link, only through an approved change set, with a reason, never open-ended
     v = R['exception'] = {}
     s.q("select ul.go_live(%s)", (P['Admin'],)); s.commit()
-    v['direct_link_refused_once_live'] = {'refused': 'change only through an approved change set' in str(_try_loader(L2, s, {'links': [{'type': 'cc_entity_exception', 'from': 'CC_OpsUS_00', 'to': 'OpsEU',
-                                                                                                 'props': {'reason': 'shared team'}, 'from_date': '2026-07-01', 'to_date': '2026-10-01'}]}))}
+    # once live, a pack's exception link is not written: the loader refuses it and points to the change-set route (decision 201)
+    staged = _try_loader(L2, s, {'links': [{'type': 'cc_entity_exception', 'from': 'CC_OpsUS_00', 'to': 'OpsEU',
+                                            'props': {'reason': 'shared team'}, 'from_date': '2026-07-01', 'to_date': '2026-10-01'}]})
+    v['direct_link_refused_once_live'] = {'refused': 'ul.cs_add' in staged and no(pl, 'input', [line('OpsEU', 'CC_OpsUS_00', per='FY2026 P08')], 'goes to OpsUS'),
+                                          'message': staged}
     cc0, opsuk = _mid(e, 'CostCentre', 'CC_OpsUS_00'), _mid(e, 'Entity', 'OpsUK')
     cs = s.one("select ul.cs_open(1, 'plan_exception', 'CC_OpsUS_00 also plans in OpsEU, Q3', %s, %s)", (date(2026, 7, 1), P['Admin'])); s.commit()
     add = "select ul.cs_add(%s, 'cc_entity_exception', %s, %s, 1, %s, null, null, %s, %s)"

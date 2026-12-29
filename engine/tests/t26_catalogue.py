@@ -268,6 +268,38 @@ def main():
         where a.tenant_id = ul.t() and a.member_id = %s and d.code = 'per_unit' and a.tx_to is null""", (a_new,)) == [('bbl',)]
     R['earlier_value_kept'] = s.one("""select count(*) from ul.member_attr a join ul.attr_definition d on d.tenant_id = a.tenant_id and d.attr_id = a.attr_id
         where a.tenant_id = ul.t() and a.member_id = %s and d.code = 'per_unit' and a.value = '"kg"' and a.tx_to is not null""", (a_new,)) == 1
+    # ------------------------------------------------------------------ C4: a live tenant's pack is a change set (decisions 198, 203)
+    from ulp.pack import Loader
+    built = Loader(s, actor=BOT)        # an AI builder's output, applied by an agent
+    pk = {'members': {'Account': [{'code': 'Ore_Milled', 'class': 'statistical', 'measure': 'quantity', 'unit': unit_q}],
+                      'CostCentre': [{'code': 'CC_BOT1'}, {'code': 'CC_BOT2'}]},
+          'trees': [{'type': 'cc_rollup', 'tree': {grand: ['CC_BOT1', 'CC_BOT2']}}],
+          'meanings': [dict(dim='Account', code='Ore_Milled', description='Tonnes of ore through the mill', synonyms=['mill throughput'],
+                            owner='Plant controller', example='900 tonnes in March')]}
+    got = built.apply(pk, 'essbase builder')
+    s.commit()
+    bcs = got.get('change_set')
+    items = s.q("select item_no, kind, op, object_key, evidence->>'source' from ul.change_item where tenant_id = ul.t() and change_set_id = %s order by item_no", (bcs,))
+    R['live_pack_becomes_change_set'] = dict(items=len(items), ok=bool(bcs) and s.one("select status from ul.change_set where tenant_id = ul.t() and change_set_id = %s", (bcs,)) == 'submitted'
+                                              and {k for _, k, _, _, _ in items} == {'member', 'link', 'meaning'} and all(e == 'essbase builder' for *_, e in items))
+    R['nothing_written_before_approval'] = s.one("select count(*) from ul.member where tenant_id = ul.t() and code in ('Ore_Milled', 'CC_BOT1', 'CC_BOT2')") == 0
+    bot2 = [n for n, k, _, key, _ in items if k == 'link' and key['from'] == 'CC_BOT2'][0]
+    R['agent_cannot_decide'] = refused(s, "select ul.ci_decide(%s, %s, 'accepted', %s)", (bcs, 1, BOT), 'only a person')
+    for n, k, *_ in items:
+        s.q("select ul.ci_decide(%s, %s, %s, %s)", (bcs, n, 'rejected' if n == bot2 else 'accepted', B))
+    approve(s, bcs, B); s.commit()
+    s.q("select ul.cs_apply(%s, %s)", (bcs, A)); s.commit()
+    R['accepted_items_applied'] = s.one("select count(*) from ul.member where tenant_id = ul.t() and code in ('Ore_Milled', 'CC_BOT1', 'CC_BOT2')") == 3
+    R['account_class_from_pack'] = s.one("select statement_class from ul.account_class where tenant_id = ul.t() and account_id = %s and tx_to is null", (mid('Account', 'Ore_Milled'),)) == 'statistical'
+    R['rejected_link_left_out'] = s.q("""select f.code from ul.link l join ul.member f on f.tenant_id = l.tenant_id and f.member_id = l.from_member_id
+        where l.tenant_id = ul.t() and l.link_type_id = ul.lt(1, 'cc_rollup') and l.tx_to is null and f.code in ('CC_BOT1', 'CC_BOT2')""") == [('CC_BOT1',)]
+    R['acceptance_per_agent_and_kind'] = s.q("select item_kind, accepted, rejected from ul.v_change_item_acceptance where tenant_id = ul.t() and author = 'Bot' order by 1") == [
+        ('link', 1, 1), ('meaning', 1, 0), ('member', 3, 0)]
+    try:
+        Loader(s, actor=A).apply({'units': [{'code': 'XX', 'kind': 'count', 'scale': 0}]}, 'late unit'); s.rollback()
+        R['live_pack_refuses_what_it_cannot_stage'] = False
+    except ValueError as x:
+        s.rollback(); R['live_pack_refuses_what_it_cannot_stage'] = 'not units' in str(x)
     return finish(R, f'{RESULTS}/t26_catalogue.json', info=('warm_image_read_ms',))
 
 

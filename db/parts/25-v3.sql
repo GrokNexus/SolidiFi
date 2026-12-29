@@ -5867,6 +5867,14 @@ begin
       into version, value
     from ul.definition x where x.tenant_id = ul.t() and x.kind = p_key->>'kind' and x.code = p_key->>'code'
       and x.owner = coalesce(p_key->>'owner', 'tenant') and (x.application_id is null or x.application_id = p_app) and x.status = 'active';
+  elsif p_kind = 'link' and not p_key ? 'staged_link' then
+    -- a link named by codes: it exists when a current link of its type joins the two members
+    select l.tx_from, to_jsonb(l) - 'tenant_id' - 'tx' into version, value
+    from ul.link l join ul.link_type t on t.tenant_id = l.tenant_id and t.link_type_id = l.link_type_id
+      and t.application_id = p_app and t.code = p_key->>'type'
+    join ul.member f on f.tenant_id = l.tenant_id and f.member_id = l.from_member_id and f.code = p_key->>'from'
+    join ul.member tm on tm.tenant_id = l.tenant_id and tm.member_id = l.to_member_id and tm.code = p_key->>'to'
+    where l.tenant_id = ul.t() and l.tx_to is null and l.change_set_id is null limit 1;
   elsif p_kind = 'link' then
     -- an ended link's version is its newest commit; a staged addition has none to go stale
     select greatest(o.tx_from, coalesce(o.tx_to, 0)), to_jsonb(o) - 'tenant_id' - 'tx' into version, value
@@ -5877,14 +5885,20 @@ end $$;
 
 -- Stage one item in a draft change set. Refused (UL422) when it names what does not exist, or adds what does.
 create function ul.ci_stage(p_cs uuid, p_kind text, p_op text, p_key jsonb, p_after jsonb default null,
-                            p_reason text default null, p_author uuid default null) returns int language plpgsql as $$
+                            p_reason text default null, p_author uuid default null, p_evidence jsonb default null) returns int language plpgsql as $$
 declare c ul.change_set; o record; n int;
 begin
   c := ul.cs_draft(p_cs);
-  if p_kind = 'link' then raise exception 'links are staged with ul.cs_add, ul.cs_end and ul.cs_move'; end if;
+  -- a link between members named by codes (a pack's, whose members may be added by this set) is an item of a link
+  -- type with free change control; a link under change control is staged with ul.cs_add, ul.cs_end and ul.cs_move
+  if p_kind = 'link' then
+    if p_op <> 'add' or not exists (select 1 from ul.link_type t where t.tenant_id = ul.t() and t.application_id = c.application_id
+                                    and t.code = p_key->>'type' and t.change_control is distinct from 'change_set') then
+      raise exception 'link % is staged with ul.cs_add, ul.cs_end and ul.cs_move', p_key->>'type' using errcode = 'UL422'; end if;
+  end if;
   if (p_kind, p_op) not in (('application','set'),('model','set'),('model_dimension','set'),('model_dimension','end'),('member','add'),
       ('member_prop','set'),('attribute','set'),('attribute','end'),('attr_definition','add'),('member_state','set'),('definition','activate'),
-      ('meaning','set')) then
+      ('meaning','set'),('link','add')) then
     raise exception 'a % item cannot %', p_kind, p_op using errcode = 'UL422'; end if;
   o := ul.ci_object(c.application_id, p_kind, p_key);
   if p_op = 'add' and o.version is not null then
@@ -5902,9 +5916,9 @@ begin
        and code = p_key->>'code' and owner = coalesce(p_key->>'owner', 'tenant') and version = (p_after->>'version')::int and status = 'draft') then
     raise exception 'no draft % % version %', p_key->>'kind', p_key->>'code', p_after->>'version' using errcode = 'UL422'; end if;
   select coalesce(max(item_no), 0) + 1 into n from ul.change_item where tenant_id = ul.t() and change_set_id = p_cs;
-  insert into ul.change_item (tenant_id, change_set_id, item_no, kind, op, object_key, after, before, base_tx, reason, author_id, staged_tx)
+  insert into ul.change_item (tenant_id, change_set_id, item_no, kind, op, object_key, after, before, base_tx, reason, author_id, staged_tx, evidence)
   values (ul.t(), p_cs, n, p_kind, p_op, p_key, p_after, o.value, o.version, p_reason, coalesce(p_author, c.created_by),
-          coalesce(nullif(current_setting('ul.tx', true), '')::bigint, c.created_tx));
+          coalesce(nullif(current_setting('ul.tx', true), '')::bigint, c.created_tx), p_evidence);
   return n;
 end $$;
 
@@ -5927,7 +5941,7 @@ end $$;
 create function ul.ci_check(p_item ul.change_item) returns void language plpgsql as $$
 declare app int; o record; who text;
 begin
-  if p_item.kind = 'link' and p_item.op = 'add' then return; end if;
+  if p_item.kind = 'link' and p_item.op = 'add' and p_item.object_key ? 'staged_link' then return; end if;
   select application_id into app from ul.change_set where tenant_id = ul.t() and change_set_id = p_item.change_set_id;
   o := ul.ci_object(app, p_item.kind, p_item.object_key);
   if (p_item.op = 'add' and o.version is not null) or (p_item.op <> 'add' and o.version is distinct from p_item.base_tx) then
@@ -5951,7 +5965,7 @@ begin
   if c.status not in ('draft', 'submitted', 'approved') then raise exception 'change set % is %; nothing to rebase', c.title, c.status; end if;
   perform set_config('ul.cs_rebasing', p_cs::text, true);
   for i in select * from ul.change_item where tenant_id = ul.t() and change_set_id = p_cs order by item_no loop
-    if i.kind = 'link' and i.op = 'add' then continue; end if;
+    if i.kind = 'link' and i.op = 'add' and i.object_key ? 'staged_link' then continue; end if;
     o := ul.ci_object(c.application_id, i.kind, i.object_key);
     if i.op = 'add' and o.version is not null then
       perform set_config('ul.cs_rebasing', '', true);
@@ -6008,6 +6022,21 @@ begin
     if a ? 'state' then
       insert into ul.member_state (tenant_id, member_id, state, valid, tx_from) values (ul.t(), mid, a->>'state', daterange(f, null), p_t);
     end if;
+    -- an account's class (a pack's member, decision 203's builders): as the loader writes it
+    if a ? 'statement_class' then
+      insert into ul.account_class (tenant_id, account_id, statement_class, time_balance, rate_type, cf_category, consol_role, ic_flag, normal_sign, valid, tx_from)
+      values (ul.t(), mid, a->>'statement_class', a->>'time_balance', a->>'rate_type', a->>'cf_category', coalesce(a->>'consol_role', 'none'),
+              coalesce(a->>'consol_role', 'none') like 'ic\_%', (a->>'normal_sign')::smallint, '(,)', p_t);
+    end if;
+  elsif p_item.kind = 'link' then
+    insert into ul.link (tenant_id, link_type_id, from_member_id, to_member_id, weight, props, valid, tx_from)
+    select ul.t(), t.link_type_id, fm.member_id, tm.member_id, coalesce((a->>'weight')::numeric, 1), coalesce(a->'props', '{}'),
+           daterange(coalesce((a->>'from')::date, c.effective), (a->>'to')::date), p_t
+    from ul.link_type t
+    join ul.member fm on fm.tenant_id = t.tenant_id and fm.dim_id = t.from_dim_id and fm.code = k->>'from'
+    join ul.member tm on tm.tenant_id = t.tenant_id and tm.dim_id = t.to_dim_id and tm.code = k->>'to'
+    where t.tenant_id = ul.t() and t.application_id = c.application_id and t.code = k->>'type';
+    if not found then raise exception 'link % from % to %: a member is missing', k->>'type', k->>'from', k->>'to' using errcode = 'UL422'; end if;
   elsif p_item.kind = 'member_prop' then
     perform ul.member_set_prop(mid, k->>'prop', a->>'value', f, p_t);
   elsif p_item.kind = 'attribute' then
@@ -6353,3 +6382,36 @@ declare b ul.login_binding := ul.bind_login();
 begin
   return query select to_jsonb(x) from ul.catalogue_health(b.application_id) x;
 end $$;
+
+-- =====================================================================================================
+-- Metadata catalogue, step C4 (decisions 203 and 198's builders; section 12 item 91). A pack applied to a live tenant
+-- (the loader, the Essbase and ERP/HR builders, which produce packs) becomes a submitted change set of items, each with
+-- its evidence; a reviewer accepts or rejects each item before a second person approves; a rejected item is left out
+-- at apply. Acceptance is counted per author (an agent or a person) and per kind of item.
+-- =====================================================================================================
+create function ul.ci_decide(p_cs uuid, p_item int, p_outcome text, p_reviewer uuid) returns void language plpgsql as $$
+declare i ul.change_item; st text; ak text;
+begin
+  select status into st from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs;
+  if st is distinct from 'submitted' then raise exception 'items are accepted or rejected while the change set is submitted (it is %)', st; end if;
+  select * into i from ul.change_item where tenant_id = ul.t() and change_set_id = p_cs and item_no = p_item;
+  if i.item_no is null then raise exception 'no item % in the change set', p_item; end if;
+  if i.kind = 'link' and i.object_key ? 'staged_link' then raise exception 'a staged link is decided with its change set, not alone'; end if;
+  select kind into ak from ul.principal where tenant_id = ul.t() and principal_id = p_reviewer;
+  if ak is distinct from 'person' then raise exception 'only a person decides a change item'; end if;
+  if p_reviewer = i.author_id then raise exception 'the author of an item does not decide it'; end if;
+  perform set_config('ul.ci_deciding', p_cs::text, true);
+  update ul.change_item set outcome = p_outcome, decided_by = p_reviewer where tenant_id = ul.t() and change_set_id = p_cs and item_no = p_item;
+  perform set_config('ul.ci_deciding', '', true);
+end $$;
+
+-- Acceptance of applied change sets' items by author and kind (decision 203; beside decision 71's accuracy view).
+-- An item applied with no decision counts as accepted with its change set.
+create view v_change_item_acceptance with (security_invoker = true) as
+select i.tenant_id, i.author_id, p.display_name author, p.kind author_kind, i.kind item_kind,
+       count(*) filter (where i.outcome is distinct from 'rejected') accepted,
+       count(*) filter (where i.outcome = 'rejected') rejected,
+       ul.round_half_even(count(*) filter (where i.outcome is distinct from 'rejected')::numeric / count(*), 4) acceptance
+from ul.change_item i join ul.change_set c on c.tenant_id = i.tenant_id and c.change_set_id = i.change_set_id and c.status = 'applied'
+join ul.principal p on p.tenant_id = i.tenant_id and p.principal_id = i.author_id
+group by 1, 2, 3, 4, 5;

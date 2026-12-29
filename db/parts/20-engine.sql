@@ -214,7 +214,7 @@ create function ul.cs_fingerprint(p_cs uuid) returns bytea language sql stable a
     (select max(tx) from ul.claim where tenant_id = ul.t()),
     (select max(tx_from) from ul.member_state where tenant_id = ul.t()),
     -- decision 198: the approver signs every item, of every kind
-    (select string_agg(concat_ws(',', i.item_no, i.kind, i.op, i.object_key::text, i.after::text, i.base_tx), ';' order by i.item_no)
+    (select string_agg(concat_ws(',', i.item_no, i.kind, i.op, i.object_key::text, i.after::text, i.base_tx, i.outcome), ';' order by i.item_no)
      from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs)), 'utf8')) $$;
 
 create function ul.cs_submit(p_cs uuid) returns void language plpgsql as $$
@@ -252,7 +252,8 @@ begin
   select kind into ak from ul.principal where tenant_id = ul.t() and principal_id = p_actor;
   if ak = 'agent' then raise exception 'an AI agent cannot apply a structure change'; end if;
   -- decision 199: an item whose object changed after it was staged is refused first, naming it (UL409)
-  for ci in select * from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs order by i.item_no loop
+  for ci in select * from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs and i.outcome is distinct from 'rejected'
+            order by i.item_no loop
     perform ul.ci_check(ci); end loop;
   if ul.cs_fingerprint(p_cs) is distinct from c.preview_hash then
     raise exception 'structure or data changed since change set % was approved; preview and approve again', c.title; end if;
@@ -277,7 +278,9 @@ begin
          to_definition_id, weight, props, sort, valid, t
   from ul.link where tenant_id = ul.t() and change_set_id = p_cs and cs_op = 'add' order by link_id;
   -- decision 198: every other item, in item order (links were written above from their staged rows)
-  for ci in select * from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs and i.kind <> 'link' order by i.item_no loop
+  -- decision 203: an item a reviewer rejected is left out; a link staged by codes (a pack's) is written here too
+  for ci in select * from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs
+              and (i.kind <> 'link' or not i.object_key ? 'staged_link') and i.outcome is distinct from 'rejected' order by i.item_no loop
     perform ul.ci_apply(ci, t); end loop;
   -- decision 200: the catalogue image of this commit, compiled in the same transaction (an error rolls the set back)
   perform ul.catalogue_publish(c.application_id, t);

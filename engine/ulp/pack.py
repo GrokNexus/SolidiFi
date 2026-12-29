@@ -7,7 +7,7 @@ Pack keys (all optional except in the default):
   dims, promote, attrs, members, trees, link_types, links, model_accounts, definitions, rates, states
 A definition with lang 'ulr' carries its source in the rule language and is compiled here (ulp/rules.py).
 """
-import json, re
+import json, re, hashlib
 from .db import Session
 
 STATEMENT = {'asset', 'liability', 'equity', 'revenue', 'expense', 'statistical'}
@@ -16,6 +16,7 @@ STATEMENT = {'asset', 'liability', 'equity', 'revenue', 'expense', 'statistical'
 class Loader:
     def __init__(self, s: Session, actor=None):
         self.s, self.actor = s, actor
+        self.cs = None             # the change set a live tenant's pack is staged in (catalogue step C4)
         self.app = s.one("select application_id from ul.application where tenant_id = ul.t() limit 1")
         self.tx = None
         self.counts = {}
@@ -71,6 +72,18 @@ class Loader:
             for p in pack['principals']:
                 s.q("insert into ul.principal (tenant_id, principal_id, kind, display_name, clearance) values (ul.t(), gen_random_uuid(), %s, %s, %s)",
                     (p.get('kind', 'person'), p['name'], p.get('clearance', 'internal')))
+        # decision 198 (catalogue step C4): once the tenant is live a pack is not written; it becomes a submitted change
+        # set of items, each carrying the pack as its evidence, for a reviewer to accept item by item and a second
+        # person to approve. A live tenant's pack may add members (with their classes, attributes and states), meanings,
+        # links of freely changed types, trees and definitions; anything else waits for its own change set kind.
+        self.cs = None
+        if 'tenant' not in pack and s.one("select live_from_tx from ul.tenant where tenant_id = ul.t()") is not None:
+            other = sorted(set(pack) - {'members', 'meanings', 'links', 'trees', 'definitions'})
+            if other:
+                raise ValueError(f"the tenant is live: a pack becomes a change set, which can add members, meanings, links, trees and "
+                                 f"definitions, not {', '.join(other)}")
+            self.cs = s.one("select ul.cs_open(%s, 'onboarding', %s, current_date, %s)", (self.app, label or 'pack', self.actor))
+            self.evidence = {'source': label or 'pack', 'pack_sha256': hashlib.sha256(json.dumps(pack, sort_keys=True, default=str).encode()).hexdigest()}
         # decision 105: the commit hashes the whole pack (it used to hash the first 100,000 characters)
         self.tx = s.begin(self.actor, 'config', json.dumps(pack, sort_keys=True, default=str) + label, proposal)
         # a vendor industry pack (decision 51): installed only as a published release; what it declares is the vendor's
@@ -178,6 +191,10 @@ class Loader:
             self._definition(d)
         # decision 202: meaning cards (a measure by dim and code, a qualifier by dimension); a card that says the same is left
         for card in pack.get('meanings', []):
+            if self.cs and 'code' in card and not self._exists(card['dim'], card['code']):
+                self._stage('meaning', 'set', {'dim': card['dim'], 'code': card['code']},
+                            dict(description=card['description'], synonyms=card.get('synonyms', []), owner=card.get('owner'), example=card.get('example')))
+                continue
             kind, oid = (('member', self.member(card['dim'], card['code'])) if 'code' in card else
                          ('dim', s.one("select dim_id from ul.dim where tenant_id = ul.t() and application_id = %s and code = %s", (self.app, card['dimension']))))
             body = (card['description'], card.get('synonyms', []), card.get('owner'), card.get('example'))
@@ -185,13 +202,26 @@ class Loader:
                       (kind, oid))
             if now and tuple(now[0]) == body:
                 continue
+            if self.cs:
+                self._stage('meaning', 'set', {'dim': card['dim'], 'code': card['code']} if 'code' in card else {'dimension': card['dimension']},
+                            dict(description=body[0], synonyms=body[1], owner=body[2], example=body[3]))
+                continue
             s.q("select ul.meaning_set(%s, %s, %s, %s, %s, %s, %s)", (kind, oid, *body, self.tx))
             self._n('meanings')
         for r in ([] if self.upgrading else pack.get('rates', [])):
             self.rate(*r)               # rates and states are data the pack seeded once; an upgrade leaves them alone
         for st in ([] if self.upgrading else pack.get('states', [])):
             s.q("select ul.set_state(%s, %s, %s, %s)", (self.member(st['dim'], st['code']), st['state'], st['from'], self.actor))
+        if self.cs:
+            s.q("select ul.cs_submit(%s)", (self.cs,))
+            self.counts['change_set'] = str(self.cs)
         return self.counts
+
+    def _stage(self, kind, op, key, after=None):
+        """Catalogue step C4: one item of the pack's change set, with the pack as its evidence."""
+        self.s.q("select ul.ci_stage(%s, %s, %s, %s, %s, null, %s, %s)",
+                 (self.cs, kind, op, json.dumps(key), json.dumps(after) if after is not None else None, self.actor, json.dumps(self.evidence)))
+        self._n('items')
 
     def _link_type_settable(self):
         """The operational settings of a link type a pack may move (decision 105); what a type means (its dims,
@@ -225,6 +255,9 @@ class Loader:
         measure = m.get('measure', 'money' if dim_code == 'Account' and m.get('class') not in (None, 'statistical') else ('count' if m.get('class') == 'statistical' else 'none'))
         if measure in ('count', 'quantity') and unit is None and dim_code == 'Account':
             unit = self.unit('EA')
+        if self.cs:
+            self._stage_member(dim_code, m, measure, unit)
+            return
         self.s.q("insert into ul.member (tenant_id, member_id, dim_id, code, measure_type, default_unit_id, agg_op, created_tx) values (ul.t(), %s, %s, %s, %s, %s, %s, %s)",
                  (mid, did, m['code'], measure, unit, m.get('agg', 'sum'), self.tx))
         self._n('members')
@@ -246,6 +279,32 @@ class Loader:
         for dc, op in m.get('agg_by', {}).items():     # decision 133: rolled up differently along one dimension
             self.s.q("insert into ul.agg_override (tenant_id, member_id, dim_id, op, valid, tx_from) values (ul.t(), %s, %s, %s, '(,)', %s)",
                      (mid, self.dim(dc), op, self.tx))
+
+    def _exists(self, dim_code, code):
+        return self.s.one("select 1 from ul.member where tenant_id = ul.t() and dim_id = %s and code = %s", (self.dim(dim_code), code)) is not None
+
+    def _stage_member(self, dim_code, m, measure, unit):
+        """Catalogue step C4: a new member of a live tenant's pack, with its class, state and attributes, as items."""
+        if m.get('agg_by'):
+            raise ValueError(f"member {dim_code}.{m['code']}: a rollup by dimension is not staged in a change set yet")
+        if self.s.one("""select 1 from ul.change_item where tenant_id = ul.t() and change_set_id = %s and kind = 'member'
+                         and object_key = %s::jsonb""", (self.cs, json.dumps({'dim': dim_code, 'code': m['code']}))):
+            return                   # declared again in the same pack (its tree names it): staged once
+        after = dict(measure_type=measure, default_rollup=m.get('agg', 'sum'))
+        if unit is not None:
+            after['default_unit'] = self.s.one("select code from ul.unit where tenant_id = ul.t() and unit_id = %s", (unit,))
+        if 'state' in m:
+            after['state'] = m['state']
+        if m.get('class') in STATEMENT:
+            cls = m['class']
+            after.update(statement_class=cls,
+                         time_balance='flow' if cls in ('revenue', 'expense') else ('last' if cls != 'statistical' else m.get('time', 'last')),
+                         rate_type=m.get('rate') or {'asset': 'closing', 'liability': 'closing', 'equity': 'historical', 'revenue': 'average',
+                                                     'expense': 'average', 'statistical': None}[cls],
+                         cf_category=m.get('cf'), consol_role=m.get('role', 'none'), normal_sign=1 if cls in ('asset', 'expense', 'statistical') else -1)
+        self._stage('member', 'add', {'dim': dim_code, 'code': m['code']}, after)
+        for k, v in m.get('attrs', {}).items():
+            self._stage('attribute', 'set', {'dim': dim_code, 'code': m['code'], 'attr': k}, {'value': v})
 
     UPGRADABLE = ('min_per_from', 'sensitivity', 'observed', 'effects', 'purpose', 'change_control', 'input_check')
 
@@ -306,6 +365,12 @@ class Loader:
             return                   # an upgrade re-declares the pack's own trees and links: those already there stay
         lt = self.link_type(l['type'])
         ltid, fd, td, qd, to_kind, from_kind = lt
+        if self.cs:                  # catalogue step C4: a link between members named by codes, as an item
+            if from_kind != 'member' or to_kind != 'member' or l.get('qualifier'):
+                raise ValueError(f"link {l['type']}: only a link between two members is staged in a change set yet")
+            self._stage('link', 'add', {'type': l['type'], 'from': l['from'], 'to': l['to']},
+                        {k: v for k, v in dict(weight=l.get('weight'), props=l.get('props'), **{'from': l.get('from_date'), 'to': l.get('to_date')}).items() if v is not None})
+            return
         f = self.member(self.dim_code(fd), l['from']) if from_kind == 'member' else None
         f_d = self.definition_id(l['from']) if from_kind == 'definition' else None
         to_m = self.member(self.dim_code(td), l['to']) if to_kind == 'member' else None
@@ -355,6 +420,9 @@ class Loader:
                  (d['kind'], d['code'], version, 'vendor' if self.vendor else ('tenant' if self.promoting else d.get('owner', 'tenant')), self.app, mid,
                   json.dumps(body), self.tx, self.vendor))
         self._refs(d)       # references are written while the definition is a draft; an active one's never change
+        if self.cs:         # catalogue step C4: the draft stays a draft; its activation is an item of the change set
+            self._stage('definition', 'activate', {'kind': d['kind'], 'code': d['code']}, {'version': version})
+            return
         self.s.q("update ul.definition set status = 'active', activated_tx = %s where tenant_id = ul.t() and code = %s and kind = %s and status = 'draft'",
                  (self.tx, d['code'], d['kind']))
         self._n('definitions')

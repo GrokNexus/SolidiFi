@@ -681,6 +681,8 @@ create table change_item (
   object_key jsonb not null, after jsonb, before jsonb, base_tx bigint,
   validation jsonb not null default '{"ok": true}',
   reason text, author_id uuid not null, staged_tx bigint not null,
+  -- decision 203: what the item rests on (an agent's or a builder's evidence) and a reviewer's decision on it
+  evidence jsonb, outcome text check (outcome in ('accepted', 'rejected')), decided_by uuid,
   primary key (tenant_id, change_set_id, item_no),
   foreign key (tenant_id, change_set_id) references change_set,
   foreign key (tenant_id, author_id) references principal,
@@ -693,6 +695,10 @@ begin
   r := case when tg_op = 'DELETE' then old else new end;
   select status into st from ul.change_set where tenant_id = r.tenant_id and change_set_id = r.change_set_id;
   if tg_op = 'UPDATE' then
+    -- decision 203: a reviewer decides an item while the set is submitted (ul.ci_decide)
+    if coalesce(current_setting('ul.ci_deciding', true), '') = r.change_set_id::text and st = 'submitted'
+       and (to_jsonb(new) - 'outcome' - 'decided_by') = (to_jsonb(old) - 'outcome' - 'decided_by') then
+      return new; end if;
     -- a rebase re-reads the object's version and value; nothing else about an item changes once staged
     if coalesce(current_setting('ul.cs_rebasing', true), '') <> r.change_set_id::text
        or (to_jsonb(new) - 'base_tx' - 'before' - 'validation') <> (to_jsonb(old) - 'base_tx' - 'before' - 'validation') then
