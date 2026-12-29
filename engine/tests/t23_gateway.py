@@ -183,6 +183,16 @@ def main():
     grp = {(r['key']['CostCentre'], r['key']['Account']): dict(zip([c['key']['Period'] for c in v3['columns']], vals)) for r, vals in zip(v3['rows'], v3['values'])}
     G['spread_from_the_group'] = dict(status=sv.status_code, got=grp.get(('CCG_OpsUS', 'Rent'), {}).get('FY2026 P02'),
                                       ok=sv.status_code == 200 and grp.get(('CCG_OpsUS', 'Rent'), {}).get('FY2026 P02') == '1000000')
+    ac = lambda cc: dict(scenario='Plan', period='FY2026 P02', entity='OpsUS', account='Rent', dims={'CostCentre': cc})
+    held_cc = held[0]['member'] if held else ccs[0]
+    mv = [x['member'] for x in moved]
+    ad = pl.post('/v1/grids/opex_tree/adjust-preview', json=dict(cells=[ac(mv[0]), ac(mv[1]), dict(ac(ccs[2]), period='FY2026 P01')], op='percent', value='10', holds=[1])).json()
+    G['adjust_unknown_member_refused'] = pl.post('/v1/grids/opex_tree/adjust-preview', json=dict(cells=[ac('CC_NONE')], op='amount', value='5')).status_code == 422
+    now0 = int(ad['cells'][0]['now']) if ad.get('cells') else 0
+    G['adjust_preview'] = dict(cells=ad.get('cells'), ok=len(ad.get('cells', [])) == 3
+        and int(ad['cells'][0]['new']) == now0 + round(now0 / 10) and ad['cells'][1]['kept'] == 'held' and ad['cells'][1]['new'] == ad['cells'][1]['now']
+        and ad['cells'][2]['kept'] == 'holds nothing' and ad['cells'][2]['new'] is None)
+    G['adjust_needs_a_number'] = pl.post('/v1/grids/opex_tree/adjust-preview', json=dict(cells=[ac(mv[0])], op='percent', value='ten')).status_code == 422
     G['spread_total_must_be_whole'] = pl.post('/v1/grids/opex_tree/spread-preview', json=dict(total='1.5', cell={})).status_code == 422
     G['no_float_leaves'] = floats([page, page2, vm, ex, ch, md, mb, v1, v2, v3, v4]) == 0
     # decision 201: the catalogue routes (kinds, search, health), as the person signed in

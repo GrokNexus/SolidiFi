@@ -1,6 +1,48 @@
 {
  "components": {
   "schemas": {
+   "AdjustPreview": {
+    "description": "Decision 165: an adjustment of chosen cells, previewed. Nothing is booked; the values are saved through /cells.",
+    "properties": {
+     "cells": {
+      "description": "scenario, period, entity, account, dims per cell",
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "maxItems": 5000,
+      "minItems": 1,
+      "title": "Cells",
+      "type": "array"
+     },
+     "holds": {
+      "description": "positions of cells in \"cells\" that keep their value",
+      "items": {
+       "type": "integer"
+      },
+      "title": "Holds",
+      "type": "array"
+     },
+     "op": {
+      "pattern": "^(percent|amount|set)$",
+      "title": "Op",
+      "type": "string"
+     },
+     "value": {
+      "description": "a percent, or an amount or value in minor units",
+      "pattern": "^-?\\d+(\\.\\d+)?$",
+      "title": "Value",
+      "type": "string"
+     }
+    },
+    "required": [
+     "cells",
+     "op",
+     "value"
+    ],
+    "title": "AdjustPreview",
+    "type": "object"
+   },
    "ChangeItemDecide": {
     "properties": {
      "outcome": {
@@ -2127,6 +2169,91 @@
      }
     },
     "summary": "Read Grid",
+    "tags": [
+     "grid"
+    ]
+   }
+  },
+  "/v1/grids/{grid}/adjust-preview": {
+   "post": {
+    "description": "Decision 165 (WP1): each chosen cell's new value by a percent, an amount or a set value; kept cells named.",
+    "operationId": "adjust_preview_v1_grids__grid__adjust_preview_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "grid",
+      "required": true,
+      "schema": {
+       "title": "Grid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdjustPreview"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Adjust Preview V1 Grids  Grid  Adjust Preview Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Adjust Preview",
     "tags": [
      "grid"
     ]

@@ -158,6 +158,14 @@ class SpreadPreview(BaseModel):
     holds: list[str] = Field(default_factory=list, max_length=5000, description='members under the parent that keep their value')
 
 
+class AdjustPreview(BaseModel):
+    """Decision 165: an adjustment of chosen cells, previewed. Nothing is booked; the values are saved through /cells."""
+    cells: list[dict[str, Any]] = Field(min_length=1, max_length=5000, description='scenario, period, entity, account, dims per cell')
+    op: str = Field(pattern='^(percent|amount|set)$')
+    value: str = Field(pattern=r'^-?\d+(\.\d+)?$', description='a percent, or an amount or value in minor units')
+    holds: list[int] = Field(default_factory=list, description='positions of cells in "cells" that keep their value')
+
+
 class ChangeSetOpen(BaseModel):
     """Decision 201: a change set to the catalogue, a model or a structure, opened by its author."""
     kind: str = Field(pattern='^(catalogue|model|structure)$')
@@ -382,6 +390,13 @@ def create_app(settings: Settings) -> FastAPI:
         nothing; the screen puts the values in its buffer and saves them through /cells with the page's read commit."""
         _, rows = call(request, login, 'select ledger.spread_preview(%s, %s, %s, %s) p',
                        (json.dumps(body.cell), int(body.total), body.profile, json.dumps(body.holds)))
+        return rows[0]['p']
+
+    @app.post('/v1/grids/{grid}/adjust-preview', tags=['grid'], responses=R)
+    def adjust_preview(request: Request, grid: str, body: AdjustPreview = Body(...), login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 165 (WP1): each chosen cell's new value by a percent, an amount or a set value; kept cells named."""
+        _, rows = call(request, login, 'select ledger.adjust_preview(%s, %s, %s) p',
+                       (json.dumps(body.cells), json.dumps(dict(op=body.op, value=body.value)), json.dumps([str(h) for h in body.holds])))
         return rows[0]['p']
 
     @app.get('/v1/explain', tags=['grid'], response_model=Rows, responses=R)

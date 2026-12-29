@@ -25,6 +25,7 @@ export function Grid({ grid }: { grid: string }) {
   const [cur, setCur] = useState<Pos>({ r: 0, c: 0 }); const [anchor, setAnchor] = useState<Pos>({ r: 0, c: 0 });
   const [editing, setEditing] = useState<string | null>(null);
   const [spreadTo, setSpreadTo] = useState('');
+  const [adjOp, setAdjOp] = useState<'percent' | 'amount' | 'set'>('percent'); const [adjBy, setAdjBy] = useState('');
   // decision 163: the commit the buffer's edits were read at, sent with the save (never a later page's commit)
   const [base, setBase] = useState<number | null>(null);
   // decision 164: a refused save's conflicting cells, and what the person chose for each
@@ -104,6 +105,30 @@ export function Grid({ grid }: { grid: string }) {
       const kept = r.leaves.filter((l) => l.kept).map((l) => `${l.member} (${l.kept})`);
       apply(set); setSpreadTo('');
       setStatus(`Spread ready: ${Object.keys(set).length} cell(s) in your changes, not saved yet${kept.length ? `; kept ${kept.join(', ')}` : ''}`); setAlert('');
+    } catch (e) { setAlert((e as Error).message); }
+  };
+
+  // decision 165 (WP1): adjust the open cells chosen by a percent, an amount or a set value; the database previews it
+  // (half-even to the minor unit; a missing cell stays missing) and the values land in the buffer, saved through /cells
+  const adjust = async () => {
+    if (!p) return;
+    const cells: Record<string, unknown>[] = [], ids: string[] = [];
+    for (let r = sel.r0; r <= sel.r1; r++) for (let c = sel.c0; c <= sel.c1; c++) {
+      if (!editable(p, r, c)) continue;
+      const k = { ...contextOf(p), ...p.rows[r].key, ...p.columns[c].key } as Record<string, string | null>;
+      const dims = Object.fromEntries(Object.entries(k).filter(([d, v]) => v !== null && !['Scenario', 'Period', 'Entity', 'Account', 'Unit'].includes(d)));
+      cells.push({ scenario: k.Scenario ?? p.scenarios?.[0], period: k.Period, entity: k.Entity, account: k.Account, dims }); ids.push(cellId(p, r, c));
+    }
+    if (!cells.length) { setAlert('Choose open cells to adjust.'); return; }
+    const value = adjOp === 'percent' ? adjBy.trim() : parse(adjBy, scaleAt(p, sel.r0, sel.c0));
+    if (typeof value !== 'string' || !/^-?\d+(\.\d+)?$/.test(value)) { setAlert(`"${adjBy}" is not a number`); return; }
+    try {
+      const r = await api.adjustPreview(grid, { cells, op: adjOp, value }) as { cells: { cell: number; now: string | null; new: string | null; kept: string | null }[] };
+      const set: Edits = {};
+      for (const x of r.cells) if (!x.kept && x.new !== x.now) set[ids[x.cell]] = x.new;
+      const kept = r.cells.filter((x) => x.kept).length;
+      apply(set); setAdjBy('');
+      setStatus(`Adjustment ready: ${Object.keys(set).length} cell(s) in your changes, not saved yet${kept ? `; ${kept} kept (empty or held)` : ''}`); setAlert('');
     } catch (e) { setAlert((e as Error).message); }
   };
 
@@ -236,6 +261,11 @@ export function Grid({ grid }: { grid: string }) {
         {p.writable && <span className="spread">
           <label>Spread a total <input aria-label="Total to spread" value={spreadTo} onChange={(e) => setSpreadTo(e.target.value)} size={12} /></label>
           <button onClick={spread} disabled={!spreadTo}>Spread to children</button></span>}
+        {p.writable && <span className="spread">
+          <label>Adjust <select aria-label="Adjust by" value={adjOp} onChange={(e) => setAdjOp(e.target.value as 'percent' | 'amount' | 'set')}>
+            <option value="percent">percent</option><option value="amount">amount</option><option value="set">set to</option></select></label>
+          <input aria-label="Adjustment" value={adjBy} onChange={(e) => setAdjBy(e.target.value)} size={10} />
+          <button onClick={adjust} disabled={!adjBy}>Adjust chosen cells</button></span>}
         <span role="status">{status}</span>
         {alert && <p role="alert">{alert}</p>}
       </footer>

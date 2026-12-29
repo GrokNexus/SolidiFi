@@ -1,5 +1,6 @@
 // Generated from api/openapi.json by scripts/gen_client.mjs. Do not edit.
 
+export type AdjustPreview = { "cells": Record<string, unknown>[]; "holds"?: number[]; "op": string; "value": string };
 export type ChangeItemDecide = { "outcome": string };
 export type ChangeItemRef = { "item": number };
 export type ChangeItemStage = { "after"?: Record<string, unknown> | null; "evidence"?: Record<string, unknown> | null; "key": Record<string, unknown>; "kind": string; "op": string; "reason"?: string | null };
@@ -99,6 +100,10 @@ export const explain = (query: { scenario: string; period: string; cell: string;
 /** Read Grid */
 export const readGrid = (grid: string, query: { params?: string; sort?: string; page?: number; page_size?: number | null } = {}) =>
   call<GridPage>('GET', `/v1/grids/${encodeURIComponent(grid)}`, query);
+
+/** Adjust Preview */
+export const adjustPreview = (grid: string, body: AdjustPreview) =>
+  call<Record<string, unknown>>('POST', `/v1/grids/${encodeURIComponent(grid)}/adjust-preview`, undefined, body);
 
 /** Submit Cells */
 export const submitCells = (grid: string, body: SubmitCells) =>
