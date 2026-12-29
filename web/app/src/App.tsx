@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import * as api from './api.gen';
 import { Grid } from './Grid';
+import { Build } from './Build';
 import './grid.css';
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true } } });
@@ -27,16 +28,21 @@ function Shell({ person, onSignOut }: { person: string; onSignOut: () => void })
   const grids = m.data?.grids ?? [];
   const [grid, setGrid] = useState<string | null>(null);
   const open = grid ?? (new URLSearchParams(location.search).get('grid') || grids.find((g) => g.form)?.code || grids[0]?.code || null);
+  // decision 205: Build mode holds the Build workspace; Plan mode the grids
+  const [mode, setMode] = useState<'plan' | 'build'>(new URLSearchParams(location.search).get('mode') === 'build' ? 'build' : 'plan');
   return (
     <main>
       <header className="top">
         <span>SolidiFi · {person}</span>
-        <label>Grid <select aria-label="Grid" value={open ?? ''} onChange={(e) => setGrid(e.target.value)}>
-          {grids.map((g) => <option key={g.code} value={g.code}>{g.title}{g.form ? ' (form)' : ''}</option>)}</select></label>
+        <button aria-pressed={mode === 'plan'} onClick={() => setMode('plan')}>Plan</button>
+        <button aria-pressed={mode === 'build'} onClick={() => setMode('build')}>Build</button>
+        {mode === 'plan' && <label>Grid <select aria-label="Grid" value={open ?? ''} onChange={(e) => setGrid(e.target.value)}>
+          {grids.map((g) => <option key={g.code} value={g.code}>{g.title}{g.form ? ' (form)' : ''}</option>)}</select></label>}
         <button onClick={onSignOut}>Sign out</button>
       </header>
       {m.error && <p role="alert">{(m.error as Error).message}</p>}
-      {open && <Grid key={open} grid={open} />}
+      {mode === 'plan' && open && <Grid key={open} grid={open} />}
+      {mode === 'build' && <Build />}
     </main>
   );
 }

@@ -1033,6 +1033,65 @@
    }
   },
   "/v1/change-sets": {
+   "get": {
+    "operationId": "cs_list_v1_change_sets_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rows"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Cs List",
+    "tags": [
+     "catalogue"
+    ]
+   },
    "post": {
     "operationId": "cs_open_v1_change_sets_post",
     "requestBody": {

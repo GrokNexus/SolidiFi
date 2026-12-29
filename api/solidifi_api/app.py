@@ -421,6 +421,11 @@ def create_app(settings: Settings) -> FastAPI:
         _, rows = call(request, login, 'select ledger.cs_open(%s, %s, %s) cs', (body.kind, body.title, body.effective))
         return ChangeSetRef(change_set=rows[0]['cs'])
 
+    @app.get('/v1/change-sets', tags=['catalogue'], response_model=Rows, responses=R)
+    def cs_list(request: Request, login: str = Depends(who)):
+        _, rows = call(request, login, 'select x from ledger.cs_list() x')
+        return Rows(columns=['change_set', 'kind', 'title', 'status', 'author', 'mine', 'items'], rows=[r['x'] for r in rows])
+
     @app.post('/v1/change-sets/{cs}/items', tags=['catalogue'], response_model=ChangeItemRef, responses=R)
     def cs_stage(request: Request, cs: uuid.UUID, body: ChangeItemStage = Body(...), login: str = Depends(who)):
         _, rows = call(request, login, 'select ledger.cs_stage(%s, %s, %s, %s, %s, %s, %s) n',

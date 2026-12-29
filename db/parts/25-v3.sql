@@ -6743,3 +6743,20 @@ begin
   end loop;
   return cs;
 end $$;
+
+-- =====================================================================================================
+-- Metadata catalogue, step C5 (decision 205): the Build workspace's change tray lists the application's open change
+-- sets (draft, submitted or approved), newest first, with their item counts; a person reaches each set's preview from it.
+-- =====================================================================================================
+create function ledger.cs_list() returns setof jsonb
+language plpgsql stable security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  return query select jsonb_build_object('change_set', c.change_set_id, 'kind', c.kind, 'title', c.title, 'status', c.status,
+      'author', (select p.display_name from ul.principal p where p.tenant_id = c.tenant_id and p.principal_id = c.created_by),
+      'mine', c.created_by = b.principal_id,
+      'items', (select count(*) from ul.change_item i where i.tenant_id = c.tenant_id and i.change_set_id = c.change_set_id))
+    from ul.change_set c where c.tenant_id = b.tenant_id and c.application_id = b.application_id
+      and c.status in ('draft', 'submitted', 'approved')
+    order by c.created_tx desc limit 50;
+end $$;

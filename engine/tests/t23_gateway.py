@@ -202,6 +202,9 @@ def main():
     stale = pl.post(f'/v1/change-sets/{mcs}/model', json=dict(document=mg.get('document', {}), read_hash='0' * 64))
     G['model_document_through_api'] = dict(measures=len(mg.get('document', {}).get('measures', [])), same=same.json(), stale=stale.status_code,
         ok=len(mg.get('document', {}).get('measures', [])) > 0 and same.json().get('item') == 0 and stale.status_code == 409)
+    tray = ap.get('/v1/change-sets').json().get('rows', [])
+    G['change_tray_lists_open_sets'] = dict(n=len(tray), ok=any(r['change_set'] == mcs and r['status'] == 'draft' for r in tray)
+                                            and not any(r['change_set'] == cs for r in tray))
     G['change_set_bad_kind_refused'] = pl.post('/v1/change-sets', json=dict(kind='onboarding', title='x')).status_code == 422
     bad = TestClient(app); bad.cookies.set('solidifi_session', 'eyJsb2dpbiI6ICJ4In0=.00')
     G['forged_session_refused'] = bad.get('/v1/me').json()['person'] is None and bad.get('/v1/changes').status_code == 401

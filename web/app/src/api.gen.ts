@@ -48,6 +48,10 @@ export const catalogueKinds = () =>
 export const catalogueSearch = (query: { q: string; limit?: number }) =>
   call<Rows>('GET', `/v1/catalogue/search`, query);
 
+/** Cs List */
+export const csList = () =>
+  call<Rows>('GET', `/v1/change-sets`);
+
 /** Cs Open */
 export const csOpen = (body: ChangeSetOpen) =>
   call<ChangeSetRef>('POST', `/v1/change-sets`, undefined, body);
