@@ -15,7 +15,7 @@ Configuration is read from the environment only; no secret is ever in the repo o
   SOLIDIFI_DEV_LOGINS         local development only: JSON {"Planner": "<login>", ...}; turns on POST /v1/dev/sign-in
   SOLIDIFI_WEB_DIST           optional: a built web/app folder served at /
 """
-import base64, hashlib, hmac, json, logging, os, re, time, uuid
+import base64, datetime, hashlib, hmac, json, logging, os, re, time, uuid
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -155,6 +155,45 @@ class Spread(BaseModel):
                                              'account, dims (the parent member among them) and over, the dimension spread across')
     total: str = Field(description='the new total as text of a whole number in minor units')
     profile: Optional[str] = Field(None, description='a spread profile; without one, in proportion to what the children hold')
+
+
+class ChangeSetOpen(BaseModel):
+    """Decision 201: a change set to the catalogue, a model or a structure, opened by its author."""
+    kind: str = Field(pattern='^(catalogue|model|structure)$')
+    title: str = Field(min_length=1, max_length=200)
+    effective: Optional[datetime.date] = None
+
+
+class ChangeSetRef(BaseModel):
+    change_set: uuid.UUID
+
+
+class ChangeItemStage(BaseModel):
+    """Decision 198: one change item, validated as it is staged."""
+    kind: str = Field(min_length=1, max_length=40)
+    op: str = Field(pattern='^(add|set|end|activate)$')
+    key: dict[str, Any]
+    after: Optional[dict[str, Any]] = None
+    reason: Optional[str] = Field(None, max_length=1000)
+    evidence: Optional[dict[str, Any]] = None
+
+
+class ChangeItemRef(BaseModel):
+    item: int
+
+
+class ChangeItemDecide(BaseModel):
+    outcome: str = Field(pattern='^(accepted|rejected)$')
+
+
+class ChangeSetApprove(BaseModel):
+    fingerprint: str = Field(pattern='^[0-9a-f]{64}$', description="the preview's fingerprint, as the preview gave it")
+
+
+class ModelStage(BaseModel):
+    """Decision 196: a changed model document, staged as change items against the hash it was read at."""
+    document: dict[str, Any]
+    read_hash: str = Field(pattern='^[0-9a-f]{64}$')
 
 
 class Rows(BaseModel):
@@ -374,6 +413,56 @@ def create_app(settings: Settings) -> FastAPI:
     def catalogue_health(request: Request, login: str = Depends(who)):
         _, rows = call(request, login, 'select x from ledger.catalogue_health() x')
         return Rows(columns=['severity', 'finding', 'kind', 'object', 'detail', 'fix'], rows=[r['x'] for r in rows])
+
+    # decisions 201 and 203 (catalogue step C4): change sets through the API. People and agents draft and preview;
+    # an agent never decides, approves or applies. The approver signs the fingerprint of the preview they read.
+    @app.post('/v1/change-sets', tags=['catalogue'], response_model=ChangeSetRef, responses=R)
+    def cs_open(request: Request, body: ChangeSetOpen = Body(...), login: str = Depends(who)):
+        _, rows = call(request, login, 'select ledger.cs_open(%s, %s, %s) cs', (body.kind, body.title, body.effective))
+        return ChangeSetRef(change_set=rows[0]['cs'])
+
+    @app.post('/v1/change-sets/{cs}/items', tags=['catalogue'], response_model=ChangeItemRef, responses=R)
+    def cs_stage(request: Request, cs: uuid.UUID, body: ChangeItemStage = Body(...), login: str = Depends(who)):
+        _, rows = call(request, login, 'select ledger.cs_stage(%s, %s, %s, %s, %s, %s, %s) n',
+                       (cs, body.kind, body.op, json.dumps(body.key), None if body.after is None else json.dumps(body.after),
+                        body.reason, None if body.evidence is None else json.dumps(body.evidence)))
+        return ChangeItemRef(item=rows[0]['n'])
+
+    @app.get('/v1/change-sets/{cs}', tags=['catalogue'], responses=R)
+    def cs_preview(request: Request, cs: uuid.UUID, login: str = Depends(who)) -> dict[str, Any]:
+        _, rows = call(request, login, 'select ledger.cs_preview(%s) p', (cs,))
+        return rows[0]['p']
+
+    @app.post('/v1/change-sets/{cs}/submit', tags=['catalogue'], response_model=ChangeSetRef, responses=R)
+    def cs_submit(request: Request, cs: uuid.UUID, login: str = Depends(who)):
+        call(request, login, 'select ledger.cs_submit(%s)', (cs,))
+        return ChangeSetRef(change_set=cs)
+
+    @app.post('/v1/change-sets/{cs}/items/{item}/decide', tags=['catalogue'], response_model=ChangeItemRef, responses=R)
+    def cs_decide(request: Request, cs: uuid.UUID, item: int, body: ChangeItemDecide = Body(...), login: str = Depends(who)):
+        call(request, login, 'select ledger.cs_decide(%s, %s, %s)', (cs, item, body.outcome))
+        return ChangeItemRef(item=item)
+
+    @app.post('/v1/change-sets/{cs}/approve', tags=['catalogue'], response_model=ChangeSetRef, responses=R)
+    def cs_approve(request: Request, cs: uuid.UUID, body: ChangeSetApprove = Body(...), login: str = Depends(who)):
+        call(request, login, 'select ledger.cs_approve(%s, %s)', (cs, body.fingerprint))
+        return ChangeSetRef(change_set=cs)
+
+    @app.post('/v1/change-sets/{cs}/apply', tags=['catalogue'], response_model=Commit, responses=R)
+    def cs_apply(request: Request, cs: uuid.UUID, login: str = Depends(who)):
+        _, rows = call(request, login, 'select ledger.cs_apply(%s) t', (cs,))
+        return Commit(commit=rows[0]['t'])
+
+    # decision 196: the model document, produced from the catalogue tables and read back as change items
+    @app.get('/v1/models/{model}', tags=['catalogue'], responses=R)
+    def model_document(request: Request, model: str, login: str = Depends(who)) -> dict[str, Any]:
+        _, rows = call(request, login, 'select ledger.model_get(%s) d', (model,))
+        return rows[0]['d']
+
+    @app.post('/v1/change-sets/{cs}/model', tags=['catalogue'], response_model=ChangeItemRef, responses=R)
+    def model_stage(request: Request, cs: uuid.UUID, body: ModelStage = Body(...), login: str = Depends(who)):
+        _, rows = call(request, login, 'select ledger.model_stage(%s, %s, %s) n', (cs, json.dumps(body.document), body.read_hash))
+        return ChangeItemRef(item=rows[0]['n'])
 
     if settings.web_dist and os.path.isdir(settings.web_dist):
         from fastapi.staticfiles import StaticFiles

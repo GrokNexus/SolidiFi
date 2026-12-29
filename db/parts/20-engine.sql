@@ -252,8 +252,9 @@ begin
   select kind into ak from ul.principal where tenant_id = ul.t() and principal_id = p_actor;
   if ak = 'agent' then raise exception 'an AI agent cannot apply a structure change'; end if;
   -- decision 199: an item whose object changed after it was staged is refused first, naming it (UL409)
+  -- decision 206: a vendor upgrade's conflict item (the vendor and the customer both changed it) applies only if accepted
   for ci in select * from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs and i.outcome is distinct from 'rejected'
-            order by i.item_no loop
+              and (not coalesce(i.evidence ? 'conflict', false) or i.outcome = 'accepted') order by i.item_no loop
     perform ul.ci_check(ci); end loop;
   if ul.cs_fingerprint(p_cs) is distinct from c.preview_hash then
     raise exception 'structure or data changed since change set % was approved; preview and approve again', c.title; end if;
@@ -280,8 +281,14 @@ begin
   -- decision 198: every other item, in item order (links were written above from their staged rows)
   -- decision 203: an item a reviewer rejected is left out; a link staged by codes (a pack's) is written here too
   for ci in select * from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs
-              and (i.kind <> 'link' or not i.object_key ? 'staged_link') and i.outcome is distinct from 'rejected' order by i.item_no loop
+              and (i.kind <> 'link' or not i.object_key ? 'staged_link') and i.outcome is distinct from 'rejected'
+              and (not coalesce(i.evidence ? 'conflict', false) or i.outcome = 'accepted') order by i.item_no loop
     perform ul.ci_apply(ci, t); end loop;
+  -- decision 206: an applied vendor upgrade records the release it installs
+  if c.kind = 'vendor_upgrade' then
+    insert into ul.vendor_pack_install (tenant_id, pack_code, version, manifest_sha256, installed_by, tx)
+    values (ul.t(), c.source->>'pack', (c.source->>'version')::int, decode(c.source->>'sha256', 'hex'), p_actor, t);
+  end if;
   -- decision 200: the catalogue image of this commit, compiled in the same transaction (an error rolls the set back)
   perform ul.catalogue_publish(c.application_id, t);
   update ul.change_set set status = 'applied', applied_tx = t where tenant_id = ul.t() and change_set_id = p_cs;

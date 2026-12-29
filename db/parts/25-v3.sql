@@ -1691,6 +1691,8 @@ alter table change_set add constraint change_set_kind_check
   check (kind in ('reorg','acquisition','disposal','reclass','ownership','structure','merger','plan_exception',   -- plan_exception: decision 74
                   -- decision 198: the kind is a label; every kind of catalogue change goes through the one pipeline
                   'catalogue','model','onboarding','vendor_upgrade','promotion'));
+-- decision 206: what a vendor upgrade installs when it applies ({"pack", "version", "sha256"}); set when it is opened
+alter table change_set add column source jsonb;
 
 create table entity_event (
   tenant_id uuid not null, event_id uuid not null default gen_random_uuid(),
@@ -5807,7 +5809,7 @@ create trigger definition_body_check before insert or update on definition for e
 create function ul.ci_object(p_app int, p_kind text, p_key jsonb, out version bigint, out value jsonb) language plpgsql stable as $$
 declare mid int; did int; mdl int;
 begin
-  if p_kind in ('member', 'member_prop', 'attribute', 'member_state', 'meaning') then
+  if p_kind in ('member', 'member_prop', 'attribute', 'member_state', 'meaning', 'model_account') then
     select m.member_id into mid from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
     where m.tenant_id = ul.t() and d.application_id = p_app and d.code = p_key->>'dim' and m.code = p_key->>'code';
   end if;
@@ -5838,6 +5840,12 @@ begin
     from ul.model_dimension x where x.tenant_id = ul.t() and x.model_id = mdl and x.dim_id = did;
   elsif p_kind = 'member' then
     select m.created_tx, to_jsonb(m) - 'tenant_id' into version, value from ul.member m where m.tenant_id = ul.t() and m.member_id = mid;
+  elsif p_kind = 'model_account' then
+    -- a measure's role in a model (decision 196's model document): input, calc or receives
+    select max(greatest(x.tx_from, coalesce(x.tx_to, 0))), (jsonb_agg(jsonb_build_object('role', x.role)) filter (where x.tx_to is null))->0
+      into version, value
+    from ul.model_account x join ul.model mm on mm.tenant_id = x.tenant_id and mm.model_id = x.model_id
+    where x.tenant_id = ul.t() and mm.application_id = p_app and mm.code = p_key->>'model' and x.account_id = mid;
   elsif p_kind in ('member_prop', 'attribute') then
     select max(greatest(x.tx_from, coalesce(x.tx_to, 0))),
            jsonb_agg(jsonb_build_object('valid', x.valid, 'value', x.value) order by lower(x.valid) nulls first) filter (where x.tx_to is null)
@@ -5898,13 +5906,13 @@ begin
   end if;
   if (p_kind, p_op) not in (('application','set'),('model','set'),('model_dimension','set'),('model_dimension','end'),('member','add'),
       ('member_prop','set'),('attribute','set'),('attribute','end'),('attr_definition','add'),('member_state','set'),('definition','activate'),
-      ('meaning','set'),('link','add')) then
+      ('meaning','set'),('link','add'),('model_account','set'),('model_account','end')) then
     raise exception 'a % item cannot %', p_kind, p_op using errcode = 'UL422'; end if;
   o := ul.ci_object(c.application_id, p_kind, p_key);
   if p_op = 'add' and o.version is not null then
     raise exception '% % already exists', p_kind, p_key using errcode = 'UL422'; end if;
   -- a member's property, attribute or state names a member that exists, or one an earlier item of this set adds
-  if (p_kind in ('member_prop', 'attribute', 'member_state') or (p_kind = 'meaning' and not p_key ? 'dimension')) and not exists (select 1 from ul.member m join ul.dim d
+  if (p_kind in ('member_prop', 'attribute', 'member_state', 'model_account') or (p_kind = 'meaning' and not p_key ? 'dimension')) and not exists (select 1 from ul.member m join ul.dim d
        on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id where m.tenant_id = ul.t() and d.application_id = c.application_id
        and d.code = p_key->>'dim' and m.code = p_key->>'code')
      and not exists (select 1 from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs and i.kind = 'member'
@@ -5912,6 +5920,14 @@ begin
     raise exception 'no member % in %', p_key->>'code', p_key->>'dim' using errcode = 'UL422'; end if;
   if p_op <> 'add' and o.version is null and p_kind in ('application', 'model') then
     raise exception 'no % %', p_kind, p_key->>'code' using errcode = 'UL422'; end if;
+  if p_kind = 'model_account' then
+    if not exists (select 1 from ul.model where tenant_id = ul.t() and application_id = c.application_id and code = p_key->>'model') then
+      raise exception 'no model %', p_key->>'model' using errcode = 'UL422'; end if;
+    if p_op = 'set' and coalesce(p_after->>'role', '') not in ('input', 'calc', 'receives') then
+      raise exception 'a measure''s role in a model is input, calc or receives' using errcode = 'UL422'; end if;
+    if p_op = 'end' and o.value is null then
+      raise exception '% is not in model %', p_key->>'code', p_key->>'model' using errcode = 'UL422'; end if;
+  end if;
   if p_kind = 'definition' and not exists (select 1 from ul.definition where tenant_id = ul.t() and kind = p_key->>'kind'
        and code = p_key->>'code' and owner = coalesce(p_key->>'owner', 'tenant') and version = (p_after->>'version')::int and status = 'draft') then
     raise exception 'no draft % % version %', p_key->>'kind', p_key->>'code', p_after->>'version' using errcode = 'UL422'; end if;
@@ -5992,7 +6008,7 @@ declare c ul.change_set; a jsonb := coalesce(p_item.after, '{}'); k jsonb := p_i
 begin
   select * into c from ul.change_set where tenant_id = ul.t() and change_set_id = p_item.change_set_id;
   f := coalesce((a->>'from')::date, c.effective);
-  if p_item.kind in ('member_prop', 'attribute', 'member_state') then
+  if p_item.kind in ('member_prop', 'attribute', 'member_state', 'model_account') then
     select m.member_id into mid from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
     where m.tenant_id = ul.t() and d.application_id = c.application_id and d.code = k->>'dim' and m.code = k->>'code';
   end if;
@@ -6037,6 +6053,12 @@ begin
     join ul.member tm on tm.tenant_id = t.tenant_id and tm.dim_id = t.to_dim_id and tm.code = k->>'to'
     where t.tenant_id = ul.t() and t.application_id = c.application_id and t.code = k->>'type';
     if not found then raise exception 'link % from % to %: a member is missing', k->>'type', k->>'from', k->>'to' using errcode = 'UL422'; end if;
+  elsif p_item.kind = 'model_account' then
+    select model_id into mdl from ul.model where tenant_id = ul.t() and application_id = c.application_id and code = k->>'model';
+    update ul.model_account set tx_to = p_t where tenant_id = ul.t() and model_id = mdl and account_id = mid and tx_to is null;
+    if p_item.op = 'set' then
+      insert into ul.model_account (tenant_id, model_id, account_id, role, tx_from) values (ul.t(), mdl, mid, a->>'role', p_t);
+    end if;
   elsif p_item.kind = 'member_prop' then
     perform ul.member_set_prop(mid, k->>'prop', a->>'value', f, p_t);
   elsif p_item.kind = 'attribute' then
@@ -6103,6 +6125,7 @@ create trigger catalogue_guard before insert or update or delete on member_attr 
 create trigger catalogue_guard before insert or update or delete on member_state for each row execute function ul.catalogue_guard();
 create trigger catalogue_guard before insert or update or delete on attr_definition for each row execute function ul.catalogue_guard();
 create trigger catalogue_guard before insert or update on definition for each row execute function ul.catalogue_guard();
+create trigger catalogue_guard before insert or update or delete on model_account for each row execute function ul.catalogue_guard();
 
 -- =====================================================================================================
 -- Metadata catalogue, step C2 (decision 200; section 12 item 91). One compiled catalogue image per application and
@@ -6415,3 +6438,308 @@ select i.tenant_id, i.author_id, p.display_name author, p.kind author_kind, i.ki
 from ul.change_item i join ul.change_set c on c.tenant_id = i.tenant_id and c.change_set_id = i.change_set_id and c.status = 'applied'
 join ul.principal p on p.tenant_id = i.tenant_id and p.principal_id = i.author_id
 group by 1, 2, 3, 4, 5;
+
+-- =====================================================================================================
+-- Metadata catalogue, step C4: change sets through the API (decisions 201 and 203; section 12 item 91 (l)). One door
+-- for people and agents: open, stage, preview, submit, decide, approve, apply. An agent drafts only: it needs the
+-- capability propose_structure somewhere in the application, and it never decides, approves or applies (decision 27).
+-- Who may request and who approves per dimension is decision 181's policy (item 92, not built): until then any person
+-- bound to the application may request, a login allowed to approve decides items and approves, and four eyes and
+-- the access check (118) hold as in ul.cs_approve.
+-- =====================================================================================================
+create function ul.cs_of_login(p_cs uuid) returns ul.change_set language plpgsql stable
+set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login(); c ul.change_set;
+begin
+  select * into c from ul.change_set where tenant_id = b.tenant_id and change_set_id = p_cs and application_id = b.application_id;
+  if c.change_set_id is null then raise exception 'no change set % in this application', p_cs using errcode = 'UL404'; end if;
+  return c;
+end $$;
+
+create function ul.cs_drafter(b ul.login_binding) returns void language plpgsql stable
+set search_path = pg_catalog, ul, pg_temp as $$
+declare k text;
+begin
+  select kind into k from ul.principal where tenant_id = b.tenant_id and principal_id = b.principal_id;
+  if k = 'agent' and not exists (select 1 from ul_cache.agent_capability a where a.tenant_id = b.tenant_id
+       and a.application_id = b.application_id and a.principal_id = b.principal_id and a.capability = 'propose_structure') then
+    raise exception 'this agent has no propose_structure capability in the application' using errcode = 'UL403'; end if;
+end $$;
+
+create function ul.cs_decider(b ul.login_binding, p_what text) returns void language plpgsql stable
+set search_path = pg_catalog, ul, pg_temp as $$
+begin
+  if (select kind from ul.principal where tenant_id = b.tenant_id and principal_id = b.principal_id) = 'agent' then
+    raise exception 'an AI agent cannot % a structure change', p_what using errcode = 'UL403'; end if;
+  if p_what <> 'apply' and not b.may_approve then
+    raise exception 'only a login allowed to approve may % a change set', p_what using errcode = 'UL403'; end if;
+end $$;
+
+create function ledger.cs_open(p_kind text, p_title text, p_effective date default current_date) returns uuid
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  perform ul.cs_drafter(b);
+  if p_kind not in ('catalogue', 'model', 'structure') then
+    raise exception 'a change set through the API is catalogue, model or structure, not %', p_kind using errcode = 'UL422'; end if;
+  if coalesce(btrim(p_title), '') = '' then raise exception 'a change set needs a title' using errcode = 'UL422'; end if;
+  return ul.cs_open(b.application_id, p_kind, p_title, coalesce(p_effective, current_date), b.principal_id);
+end $$;
+
+create function ledger.cs_stage(p_cs uuid, p_kind text, p_op text, p_key jsonb, p_after jsonb default null,
+                                p_reason text default null, p_evidence jsonb default null) returns int
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  perform ul.cs_drafter(b); perform ul.cs_of_login(p_cs);
+  return ul.ci_stage(p_cs, p_kind, p_op, p_key, p_after, p_reason, b.principal_id, p_evidence);
+end $$;
+
+-- The preview a person approves: the change set, its items with what each was staged against, and the fingerprint
+-- they sign (hex). Health is the catalogue's as it stands; the items say what they change.
+create function ledger.cs_preview(p_cs uuid) returns jsonb
+language plpgsql stable security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare c ul.change_set := ul.cs_of_login(p_cs);
+begin
+  return jsonb_build_object('change_set', c.change_set_id, 'kind', c.kind, 'title', c.title, 'status', c.status,
+    'effective', c.effective, 'created_by', c.created_by, 'fingerprint', encode(ul.cs_fingerprint(p_cs), 'hex'),
+    'items', coalesce((select jsonb_agg(jsonb_build_object('item', i.item_no, 'kind', i.kind, 'op', i.op, 'key', i.object_key,
+        'before', i.before, 'after', i.after, 'reason', i.reason, 'author', i.author_id, 'evidence', i.evidence,
+        'validation', i.validation, 'outcome', i.outcome) order by i.item_no)
+      from ul.change_item i where i.tenant_id = c.tenant_id and i.change_set_id = p_cs), '[]'::jsonb));
+end $$;
+
+create function ledger.cs_submit(p_cs uuid) returns void
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login(); c ul.change_set := ul.cs_of_login(p_cs);
+begin
+  perform ul.cs_drafter(b);
+  if c.created_by <> b.principal_id then raise exception 'only the author submits a change set' using errcode = 'UL403'; end if;
+  perform ul.cs_submit(p_cs);
+end $$;
+
+create function ledger.cs_decide(p_cs uuid, p_item int, p_outcome text) returns void
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  perform ul.cs_decider(b, 'decide'); perform ul.cs_of_login(p_cs);
+  if p_outcome not in ('accepted', 'rejected') then raise exception 'an item is accepted or rejected' using errcode = 'UL422'; end if;
+  perform ul.ci_decide(p_cs, p_item, p_outcome, b.principal_id);
+end $$;
+
+create function ledger.cs_approve(p_cs uuid, p_fingerprint text) returns void
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  perform ul.cs_decider(b, 'approve'); perform ul.cs_of_login(p_cs);
+  if p_fingerprint !~ '^[0-9a-f]{64}$' then raise exception 'the fingerprint is the preview''s, in hex' using errcode = 'UL422'; end if;
+  perform ul.cs_approve(p_cs, b.principal_id, decode(p_fingerprint, 'hex'));
+end $$;
+
+create function ledger.cs_apply(p_cs uuid) returns bigint
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  perform ul.cs_decider(b, 'apply'); perform ul.cs_of_login(p_cs);
+  return ul.cs_apply(p_cs, b.principal_id);
+end $$;
+
+-- =====================================================================================================
+-- Metadata catalogue, step C4: the model document (decision 196, the authoring form of decision 151). It is produced
+-- from the catalogue tables and read back as change items, never stored: ul.model_doc builds it as known now;
+-- ul.model_doc_stage stages the items that make the tables say what a changed document says, and nothing for a
+-- document that matches them. Fields: the model's kind, its dimensions (tree link type and default member), and per
+-- measure its role, type, unit, default rollup, class and meaning card. A measure's class is set when the measure is
+-- added; changing the class of one that exists is decision 151's reshape (not built) and is refused.
+-- =====================================================================================================
+create function ul.model_doc(p_app int, p_model text) returns jsonb language plpgsql stable as $$
+declare m ul.model;
+begin
+  select * into m from ul.model where tenant_id = ul.t() and application_id = p_app and code = p_model;
+  if m.model_id is null then raise exception 'no model %', p_model using errcode = 'UL422'; end if;
+  return jsonb_build_object('model', m.code, 'kind', m.kind,
+    'dimensions', coalesce((select jsonb_agg(jsonb_build_object('dim', d.code,
+        'link_type', (select t.code from ul.link_type t where t.tenant_id = x.tenant_id and t.link_type_id = x.link_type_id),
+        'default_member', (select dm.code from ul.member dm where dm.tenant_id = x.tenant_id and dm.member_id = x.default_member_id))
+        order by d.code)
+      from ul.model_dimension x join ul.dim d on d.tenant_id = x.tenant_id and d.dim_id = x.dim_id
+      where x.tenant_id = ul.t() and x.model_id = m.model_id and x.tx_to is null and x.valid @> current_date), '[]'),
+    'measures', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('dim', d.code, 'code', a.code, 'role', ma.role,
+        'type', ul.member_prop(a.member_id, 'measure_type'), 'unit', ul.member_prop(a.member_id, 'default_unit'),
+        'rollup', ul.member_prop(a.member_id, 'default_rollup'),
+        'class', (select jsonb_strip_nulls(jsonb_build_object('statement_class', k.statement_class, 'time_balance', k.time_balance,
+                    'rate_type', k.rate_type, 'cf_category', k.cf_category, 'consol_role', k.consol_role, 'normal_sign', k.normal_sign))
+                  from ul.account_class k where k.tenant_id = a.tenant_id and k.account_id = a.member_id and k.tx_to is null
+                    and k.valid @> current_date limit 1),
+        'meaning', (select jsonb_strip_nulls(jsonb_build_object('description', g.description, 'synonyms', to_jsonb(g.synonyms),
+                      'owner', g.owner, 'example', g.example))
+                    from ul.meaning g where g.tenant_id = a.tenant_id and g.kind = 'member' and g.object_id = a.member_id and g.tx_to is null)))
+        order by d.code, a.code)
+      from ul.model_account ma join ul.member a on a.tenant_id = ma.tenant_id and a.member_id = ma.account_id
+      join ul.dim d on d.tenant_id = a.tenant_id and d.dim_id = a.dim_id
+      where ma.tenant_id = ul.t() and ma.model_id = m.model_id and ma.tx_to is null), '[]'));
+end $$;
+
+create function ul.model_doc_stage(p_cs uuid, p_doc jsonb, p_author uuid default null, p_evidence jsonb default null) returns int language plpgsql as $$
+declare c ul.change_set := ul.cs_draft(p_cs); cur jsonb; n int := 0; x jsonb; o jsonb; k jsonb; p text; v text;
+begin
+  cur := ul.model_doc(c.application_id, p_doc->>'model');
+  if p_doc ? 'kind' and p_doc->>'kind' is distinct from cur->>'kind' then
+    perform ul.ci_stage(p_cs, 'model', 'set', jsonb_build_object('code', cur->>'model'), jsonb_build_object('kind', p_doc->>'kind'), null, p_author, p_evidence);
+    n := n + 1; end if;
+  -- dimensions: added or changed, then ended
+  for x in select * from jsonb_array_elements(coalesce(p_doc->'dimensions', '[]')) loop
+    select e into o from jsonb_array_elements(cur->'dimensions') e where e->>'dim' = x->>'dim';
+    if o is distinct from x then
+      perform ul.ci_stage(p_cs, 'model_dimension', 'set', jsonb_build_object('model', cur->>'model', 'dim', x->>'dim'), x - 'dim', null, p_author, p_evidence);
+      n := n + 1; end if;
+  end loop;
+  for o in select * from jsonb_array_elements(cur->'dimensions') loop
+    if not exists (select 1 from jsonb_array_elements(coalesce(p_doc->'dimensions', '[]')) e where e->>'dim' = o->>'dim') then
+      perform ul.ci_stage(p_cs, 'model_dimension', 'end', jsonb_build_object('model', cur->>'model', 'dim', o->>'dim'), null, null, p_author, p_evidence);
+      n := n + 1; end if;
+  end loop;
+  -- measures
+  for x in select * from jsonb_array_elements(coalesce(p_doc->'measures', '[]')) loop
+    k := jsonb_build_object('dim', coalesce(x->>'dim', 'Account'), 'code', x->>'code');
+    select e into o from jsonb_array_elements(cur->'measures') e where e->>'dim' = k->>'dim' and e->>'code' = k->>'code';
+    if o is null and not exists (select 1 from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+                                 where m.tenant_id = ul.t() and d.application_id = c.application_id and d.code = k->>'dim' and m.code = k->>'code') then
+      perform ul.ci_stage(p_cs, 'member', 'add', k, jsonb_strip_nulls(jsonb_build_object('measure_type', x->>'type', 'default_unit', x->>'unit',
+        'default_rollup', x->>'rollup')) || coalesce(x->'class', '{}'), null, p_author, p_evidence);
+      n := n + 1;
+    else
+      if o is null then
+        o := jsonb_strip_nulls(jsonb_build_object('class', (select jsonb_strip_nulls(jsonb_build_object('statement_class', ac.statement_class,
+               'time_balance', ac.time_balance, 'rate_type', ac.rate_type, 'cf_category', ac.cf_category, 'consol_role', ac.consol_role,
+               'normal_sign', ac.normal_sign)) from ul.account_class ac join ul.member m on m.tenant_id = ac.tenant_id and m.member_id = ac.account_id
+               join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id where ac.tenant_id = ul.t() and d.application_id = c.application_id
+               and d.code = k->>'dim' and m.code = k->>'code' and ac.tx_to is null and ac.valid @> current_date limit 1)));
+        select o || jsonb_strip_nulls(jsonb_build_object('type', ul.member_prop(m.member_id, 'measure_type'), 'unit', ul.member_prop(m.member_id, 'default_unit'),
+                 'rollup', ul.member_prop(m.member_id, 'default_rollup'))) into o
+        from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+        where m.tenant_id = ul.t() and d.application_id = c.application_id and d.code = k->>'dim' and m.code = k->>'code';
+      end if;
+      if x ? 'class' and (x->'class') is distinct from (o->'class') then
+        raise exception 'measure %: changing the class of a measure that exists is decision 151''s reshape, not built yet', k->>'code'
+          using errcode = 'UL422'; end if;
+      foreach p in array array['type', 'unit', 'rollup'] loop
+        v := x->>p;
+        if v is not null and v is distinct from o->>p then
+          perform ul.ci_stage(p_cs, 'member_prop', 'set', k || jsonb_build_object('prop', case p when 'type' then 'measure_type'
+            when 'unit' then 'default_unit' else 'default_rollup' end), jsonb_build_object('value', v), null, p_author, p_evidence);
+          n := n + 1; end if;
+      end loop;
+    end if;
+    if x->>'role' is distinct from o->>'role' then
+      perform ul.ci_stage(p_cs, 'model_account', 'set', k || jsonb_build_object('model', cur->>'model'),
+        jsonb_build_object('role', coalesce(x->>'role', 'input')), null, p_author, p_evidence);
+      n := n + 1; end if;
+    if x ? 'meaning' and (x->'meaning') is distinct from (o->'meaning') then
+      perform ul.ci_stage(p_cs, 'meaning', 'set', k, x->'meaning', null, p_author, p_evidence);
+      n := n + 1; end if;
+  end loop;
+  for o in select * from jsonb_array_elements(cur->'measures') loop
+    if not exists (select 1 from jsonb_array_elements(coalesce(p_doc->'measures', '[]')) e
+                   where coalesce(e->>'dim', 'Account') = o->>'dim' and e->>'code' = o->>'code') then
+      perform ul.ci_stage(p_cs, 'model_account', 'end', jsonb_build_object('model', cur->>'model', 'dim', o->>'dim', 'code', o->>'code'), null, null, p_author, p_evidence);
+      n := n + 1; end if;
+  end loop;
+  return n;
+end $$;
+
+-- The document over the API (decision 196): read it with its hash; stage a changed document against the hash it was
+-- read at, so an edit made on a stale read is refused (as decision 149 for cells)
+create function ledger.model_get(p_model text) returns jsonb
+language plpgsql stable security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login(); d jsonb;
+begin
+  d := ul.model_doc(b.application_id, p_model);
+  return jsonb_build_object('document', d, 'hash', encode(sha256(convert_to(d::text, 'utf8')), 'hex'));
+end $$;
+
+create function ledger.model_stage(p_cs uuid, p_doc jsonb, p_read_hash text) returns int
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login(); d jsonb;
+begin
+  perform ul.cs_drafter(b); perform ul.cs_of_login(p_cs);
+  d := ul.model_doc(b.application_id, p_doc->>'model');
+  if p_read_hash is distinct from encode(sha256(convert_to(d::text, 'utf8')), 'hex') then
+    raise exception 'model % changed since it was read; read it again', p_doc->>'model' using errcode = 'UL409'; end if;
+  return ul.model_doc_stage(p_cs, p_doc, b.principal_id);
+end $$;
+
+-- =====================================================================================================
+-- Metadata catalogue, step C4: vendor upgrades (decision 206). A vendor upgrade of a pack's models is a three-way
+-- change set over model documents: the installed release's (base), the new release's (vendor) and the tenant's as it
+-- stands (yours). Per measure and field: unchanged by the vendor, yours is kept; changed by the vendor and not by you,
+-- the vendor's is staged; changed by both differently, a conflict item carries the vendor's value and applies only if
+-- a person accepts it, so a default extended and never edited survives, and an edited one is kept unless taken.
+-- Measures you added are never touched. A release's models are its manifest's "model_docs". Both manifests must hash
+-- to published releases and the base must be the installed one. Applying records the install of the new release.
+-- =====================================================================================================
+create function ul.vendor_upgrade(p_app int, p_pack text, p_from int, p_from_manifest jsonb, p_to int, p_to_manifest jsonb,
+                                  p_actor uuid) returns uuid language plpgsql as $$
+declare cs uuid := gen_random_uuid(); t bigint; nd jsonb; od jsonb; cd jsonb; td jsonb; n jsonb; o jsonb; c jsonb; f text;
+  cur int; tm jsonb; ev jsonb; mk jsonb; nn int := 0;
+begin
+  if (select kind from ul.principal where tenant_id = ul.t() and principal_id = p_actor) is distinct from 'person' then
+    raise exception 'only a person upgrades a vendor pack'; end if;
+  if not exists (select 1 from ul.vendor_pack_release where pack_code = p_pack and version = p_from
+                 and manifest_sha256 = sha256(convert_to(p_from_manifest::text, 'utf8')))
+     or not exists (select 1 from ul.vendor_pack_release where pack_code = p_pack and version = p_to
+                 and manifest_sha256 = sha256(convert_to(p_to_manifest::text, 'utf8'))) then
+    raise exception 'vendor pack %: versions % and % must both be published releases with these manifests', p_pack, p_from, p_to; end if;
+  select max(version) into cur from ul.vendor_pack_install where tenant_id = ul.t() and pack_code = p_pack;
+  if cur is distinct from p_from then raise exception 'vendor pack %: version % is installed, not %', p_pack, cur, p_from; end if;
+  if p_to <= p_from then raise exception 'vendor pack %: an upgrade goes to a later version', p_pack; end if;
+  t := ul.begin_commit(p_actor, 'config', sha256(convert_to(p_to_manifest::text, 'utf8')));
+  insert into ul.change_set (tenant_id, change_set_id, application_id, kind, title, effective, base_tx, created_by, created_tx, source)
+  values (ul.t(), cs, p_app, 'vendor_upgrade', format('%s %s to %s', p_pack, p_from, p_to), current_date, t, p_actor, t,
+          jsonb_build_object('pack', p_pack, 'version', p_to, 'sha256', encode(sha256(convert_to(p_to_manifest::text, 'utf8')), 'hex')));
+  ev := jsonb_build_object('source', 'vendor upgrade', 'pack', p_pack, 'from', p_from, 'to', p_to);
+  for nd in select * from jsonb_array_elements(coalesce(p_to_manifest->'model_docs', '[]')) loop
+    select e into od from jsonb_array_elements(coalesce(p_from_manifest->'model_docs', '[]')) e where e->>'model' = nd->>'model';
+    cd := ul.model_doc(p_app, nd->>'model');
+    td := cd;                       -- the target: yours, with the vendor's changes you did not make yourself
+    tm := '[]';
+    for c in select * from jsonb_array_elements(cd->'measures') loop
+      select e into n from jsonb_array_elements(nd->'measures') e where coalesce(e->>'dim', 'Account') = c->>'dim' and e->>'code' = c->>'code';
+      select e into o from jsonb_array_elements(coalesce(od->'measures', '[]')) e where coalesce(e->>'dim', 'Account') = c->>'dim' and e->>'code' = c->>'code';
+      if n is null and o is not null and (c->>'role') is not distinct from (o->>'role') then
+        continue;                   -- the vendor retired it and you left its role alone: it leaves the model
+      end if;
+      if n is not null then
+        foreach f in array array['role', 'type', 'unit', 'rollup', 'meaning'] loop
+          if (n->f) is distinct from (o->f) and (c->f) is distinct from (n->f) then
+            if (c->f) is not distinct from (o->f) then
+              c := case when n ? f then jsonb_set(c, array[f], n->f) else c - f end;
+            else
+              -- a conflict: the vendor and you both changed it. Staged with the vendor's value; applies only if accepted
+              mk := jsonb_build_object('dim', c->>'dim', 'code', c->>'code');
+              perform ul.ci_stage(cs, case f when 'role' then 'model_account' when 'meaning' then 'meaning' else 'member_prop' end, 'set',
+                case f when 'role' then mk || jsonb_build_object('model', nd->>'model') when 'meaning' then mk
+                       else mk || jsonb_build_object('prop', case f when 'type' then 'measure_type' when 'unit' then 'default_unit' else 'default_rollup' end) end,
+                case f when 'role' then jsonb_build_object('role', n->>f) when 'meaning' then n->f else jsonb_build_object('value', n->>f) end,
+                format('vendor and customer both changed %s', f), p_actor,
+                ev || jsonb_build_object('conflict', jsonb_build_object('field', f, 'base', o->f, 'vendor', n->f, 'yours', c->f)));
+              nn := nn + 1;
+            end if;
+          end if;
+        end loop;
+      end if;
+      tm := tm || jsonb_build_array(c);
+    end loop;
+    -- measures the vendor adds that you do not have
+    for n in select * from jsonb_array_elements(nd->'measures') loop
+      if not exists (select 1 from jsonb_array_elements(cd->'measures') e where e->>'dim' = coalesce(n->>'dim', 'Account') and e->>'code' = n->>'code')
+         and not exists (select 1 from jsonb_array_elements(coalesce(od->'measures', '[]')) e where coalesce(e->>'dim', 'Account') = coalesce(n->>'dim', 'Account')
+                         and e->>'code' = n->>'code') then
+        tm := tm || jsonb_build_array(n);
+      end if;
+    end loop;
+    td := jsonb_set(td, '{measures}', tm);
+    nn := nn + ul.model_doc_stage(cs, td, p_actor, ev);
+  end loop;
+  return cs;
+end $$;

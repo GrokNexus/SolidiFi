@@ -300,6 +300,76 @@ def main():
         R['live_pack_refuses_what_it_cannot_stage'] = False
     except ValueError as x:
         s.rollback(); R['live_pack_refuses_what_it_cannot_stage'] = 'not units' in str(x)
+
+    # ------------------------------------------------------------------ C4: the model document (decision 196)
+    # tables -> document -> items -> tables: each of the default's five models read as a document and staged back
+    # gives no item; a changed document stages only its changes, and after apply the tables give the changed document
+    doc = lambda m: s.one("select ul.model_doc(1, %s)", (m,))
+    models = ('Workforce', 'Revenue', 'Opex', 'Capex', 'CashFlow')
+    rt = s.one("select ul.cs_open(1, 'model', 'round trip', current_date, %s)", (A,))
+    R['model_document_round_trip_no_items'] = dict(items={m: s.one("select ul.model_doc_stage(%s, %s)", (rt, json.dumps(doc(m)))) for m in models},
+                                                   measures={m: len(doc(m)['measures']) for m in models})
+    R['model_document_round_trip_no_items']['ok'] = (all(v == 0 for v in R['model_document_round_trip_no_items']['items'].values())
+                                                     and all(v > 0 for v in R['model_document_round_trip_no_items']['measures'].values()))
+    s.q("update ul.change_set set status = 'withdrawn' where tenant_id = ul.t() and change_set_id = %s", (rt,)); s.commit()
+    d0 = doc('Opex'); d1 = json.loads(json.dumps(d0))
+    gone, kept = d1['measures'][-1]['code'], d1['measures'][0]
+    d1['measures'] = d1['measures'][:-1]
+    cls = next((x['class'] for x in d0['measures'] if 'class' in x), None)
+    new_m = dict(dim='Account', code='Opex_Software', role='input', type='money', rollup='sum',
+                 meaning=dict(description='Software subscriptions the teams pay for each month', synonyms=['SaaS', 'licences'],
+                              owner='Controller', example='Design tool seats for twelve people'))
+    if cls: new_m['class'] = cls
+    unit = next((x['unit'] for x in d0['measures'] if 'unit' in x), None)
+    if unit: new_m['unit'] = unit
+    d1['measures'].append(new_m)
+    d1['measures'][0] = dict(kept, rollup='last' if kept.get('rollup') != 'last' else 'sum')
+    d1['measures'].sort(key=lambda x: (x['dim'], x['code']))
+    mc = s.one("select ul.cs_open(1, 'model', 'Opex: software, rollup, retire', current_date, %s)", (A,))
+    n = s.one("select ul.model_doc_stage(%s, %s)", (mc, json.dumps(d1)))
+    kinds = [k for (k,) in s.q("select kind || ':' || op from ul.change_item where tenant_id = ul.t() and change_set_id = %s order by item_no", (mc,))]
+    s.q("select ul.cs_submit(%s)", (mc,)); approve(s, mc, B); s.commit()
+    s.q("select ul.cs_apply(%s, %s)", (mc, A)); s.commit()
+    d2 = doc('Opex')
+    R['model_document_changed_and_applied'] = dict(items=kinds, removed=gone, ok=n == 5 and sorted(kinds) == sorted(
+        ['member:add', 'model_account:set', 'meaning:set', 'member_prop:set', 'model_account:end']) and d2 == d1)
+    if d2 != d1:
+        R['model_document_changed_and_applied']['diff'] = [x for x in d2['measures'] if x not in d1['measures']][:3]
+    bad = json.loads(json.dumps(d2)); bad['measures'][0] = dict(bad['measures'][0], **{'class': {'statement_class': 'asset'}})
+    cx = s.one("select ul.cs_open(1, 'model', 'class change', current_date, %s)", (A,)); s.commit()
+    R['class_change_of_existing_measure_refused'] = refused(s, "select ul.model_doc_stage(%s, %s)", (cx, json.dumps(bad)), "decision 151's reshape")
+
+    # ------------------------------------------------------------------ C4: a vendor upgrade, three ways (decision 206)
+    # release 1 of a pack holds the Opex document as shipped; the customer then edited one measure's rollup and added
+    # Opex_Software. Release 2 changes that edited measure (a conflict), changes another one (taken), and adds Opex_Cloud
+    from tests.t14_ledger_api import su
+    cur = doc('Opex')
+    base = json.loads(json.dumps(cur)); base['measures'] = [x for x in base['measures'] if x['code'] != 'Opex_Software']
+    m1, m2 = base['measures'][0]['code'], base['measures'][1]['code']
+    base['measures'][0]['rollup'] = d0['measures'][0].get('rollup', 'sum')
+    vend = json.loads(json.dumps(base))
+    vend['measures'][0]['rollup'] = 'avg'
+    vend['measures'][1]['rollup'] = 'min' if base['measures'][1].get('rollup') != 'min' else 'max'
+    cloud = dict(new_m, code='Opex_Cloud', meaning=dict(new_m['meaning'], description='Cloud hosting and compute the teams use each month'))
+    vend['measures'].append(cloud); vend['measures'].sort(key=lambda x: (x['dim'], x['code']))
+    man1, man2 = dict(pack='opex_std', model_docs=[base]), dict(pack='opex_std', model_docs=[vend])
+    a = su()
+    for v_, m_ in ((1, man1), (2, man2)):
+        a.execute("insert into ul.vendor_pack_release (pack_code, version, manifest_sha256, industry) values ('opex_std', %s, sha256(convert_to(%s::jsonb::text, 'utf8')), 'any')",
+                  (v_, json.dumps(m_)))
+    s.begin(A); s.q("select ul.vendor_pack_begin('opex_std', 1, %s::jsonb, %s)", (json.dumps(man1), A)); s.commit()
+    R['vendor_upgrade_needs_installed_base'] = refused(s, "select ul.vendor_upgrade(1, 'opex_std', 2, %s, 3, %s, %s)", (json.dumps(man2), json.dumps(man2), A), 'published releases')
+    vu = s.one("select ul.vendor_upgrade(1, 'opex_std', 1, %s, 2, %s, %s)", (json.dumps(man1), json.dumps(man2), A)); s.commit()
+    its = s.q("select kind || ':' || op, object_key->>'code', case when evidence ? 'conflict' then 'conflict' else 'clean' end from ul.change_item where tenant_id = ul.t() and change_set_id = %s order by item_no", (vu,))
+    s.q("select ul.cs_submit(%s)", (vu,)); approve(s, vu, B); s.commit()
+    s.q("select ul.cs_apply(%s, %s)", (vu, A)); s.commit()
+    after = {x['code']: x for x in doc('Opex')['measures']}
+    R['vendor_upgrade_three_way'] = dict(items=[list(x) for x in its], ok=
+        sorted((k, c_, f_) for k, c_, f_ in its) == sorted([('member_prop:set', m1, 'conflict'), ('member_prop:set', m2, 'clean'), ('member:add', 'Opex_Cloud', 'clean'),
+                                                          ('model_account:set', 'Opex_Cloud', 'clean'), ('meaning:set', 'Opex_Cloud', 'clean')])
+        and after[m1].get('rollup') == cur['measures'][0].get('rollup') and after[m2].get('rollup') == vend['measures'][1].get('rollup')
+        and 'Opex_Cloud' in after and 'Opex_Software' in after
+        and s.one("select max(version) from ul.vendor_pack_install where tenant_id = ul.t() and pack_code = 'opex_std'") == 2)
     return finish(R, f'{RESULTS}/t26_catalogue.json', info=('warm_image_read_ms',))
 
 

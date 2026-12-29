@@ -1,6 +1,160 @@
 {
  "components": {
   "schemas": {
+   "ChangeItemDecide": {
+    "properties": {
+     "outcome": {
+      "pattern": "^(accepted|rejected)$",
+      "title": "Outcome",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome"
+    ],
+    "title": "ChangeItemDecide",
+    "type": "object"
+   },
+   "ChangeItemRef": {
+    "properties": {
+     "item": {
+      "title": "Item",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "item"
+    ],
+    "title": "ChangeItemRef",
+    "type": "object"
+   },
+   "ChangeItemStage": {
+    "description": "Decision 198: one change item, validated as it is staged.",
+    "properties": {
+     "after": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "After"
+     },
+     "evidence": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Evidence"
+     },
+     "key": {
+      "additionalProperties": true,
+      "title": "Key",
+      "type": "object"
+     },
+     "kind": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Kind",
+      "type": "string"
+     },
+     "op": {
+      "pattern": "^(add|set|end|activate)$",
+      "title": "Op",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     }
+    },
+    "required": [
+     "kind",
+     "op",
+     "key"
+    ],
+    "title": "ChangeItemStage",
+    "type": "object"
+   },
+   "ChangeSetApprove": {
+    "properties": {
+     "fingerprint": {
+      "description": "the preview's fingerprint, as the preview gave it",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Fingerprint",
+      "type": "string"
+     }
+    },
+    "required": [
+     "fingerprint"
+    ],
+    "title": "ChangeSetApprove",
+    "type": "object"
+   },
+   "ChangeSetOpen": {
+    "description": "Decision 201: a change set to the catalogue, a model or a structure, opened by its author.",
+    "properties": {
+     "effective": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Effective"
+     },
+     "kind": {
+      "pattern": "^(catalogue|model|structure)$",
+      "title": "Kind",
+      "type": "string"
+     },
+     "title": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "title"
+    ],
+    "title": "ChangeSetOpen",
+    "type": "object"
+   },
+   "ChangeSetRef": {
+    "properties": {
+     "change_set": {
+      "format": "uuid",
+      "title": "Change Set",
+      "type": "string"
+     }
+    },
+    "required": [
+     "change_set"
+    ],
+    "title": "ChangeSetRef",
+    "type": "object"
+   },
    "Commit": {
     "properties": {
      "commit": {
@@ -401,6 +555,27 @@
      }
     },
     "title": "GridView",
+    "type": "object"
+   },
+   "ModelStage": {
+    "description": "Decision 196: a changed model document, staged as change items against the hash it was read at.",
+    "properties": {
+     "document": {
+      "additionalProperties": true,
+      "title": "Document",
+      "type": "object"
+     },
+     "read_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Read Hash",
+      "type": "string"
+     }
+    },
+    "required": [
+     "document",
+     "read_hash"
+    ],
+    "title": "ModelStage",
     "type": "object"
    },
    "Person": {
@@ -852,6 +1027,639 @@
      }
     },
     "summary": "Catalogue Search",
+    "tags": [
+     "catalogue"
+    ]
+   }
+  },
+  "/v1/change-sets": {
+   "post": {
+    "operationId": "cs_open_v1_change_sets_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChangeSetOpen"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChangeSetRef"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Cs Open",
+    "tags": [
+     "catalogue"
+    ]
+   }
+  },
+  "/v1/change-sets/{cs}": {
+   "get": {
+    "operationId": "cs_preview_v1_change_sets__cs__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "cs",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Cs",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Cs Preview V1 Change Sets  Cs  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Cs Preview",
+    "tags": [
+     "catalogue"
+    ]
+   }
+  },
+  "/v1/change-sets/{cs}/apply": {
+   "post": {
+    "operationId": "cs_apply_v1_change_sets__cs__apply_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "cs",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Cs",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Commit"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Cs Apply",
+    "tags": [
+     "catalogue"
+    ]
+   }
+  },
+  "/v1/change-sets/{cs}/approve": {
+   "post": {
+    "operationId": "cs_approve_v1_change_sets__cs__approve_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "cs",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Cs",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChangeSetApprove"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChangeSetRef"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Cs Approve",
+    "tags": [
+     "catalogue"
+    ]
+   }
+  },
+  "/v1/change-sets/{cs}/items": {
+   "post": {
+    "operationId": "cs_stage_v1_change_sets__cs__items_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "cs",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Cs",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChangeItemStage"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChangeItemRef"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Cs Stage",
+    "tags": [
+     "catalogue"
+    ]
+   }
+  },
+  "/v1/change-sets/{cs}/items/{item}/decide": {
+   "post": {
+    "operationId": "cs_decide_v1_change_sets__cs__items__item__decide_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "cs",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Cs",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "item",
+      "required": true,
+      "schema": {
+       "title": "Item",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChangeItemDecide"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChangeItemRef"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Cs Decide",
+    "tags": [
+     "catalogue"
+    ]
+   }
+  },
+  "/v1/change-sets/{cs}/model": {
+   "post": {
+    "operationId": "model_stage_v1_change_sets__cs__model_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "cs",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Cs",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ModelStage"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChangeItemRef"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Model Stage",
+    "tags": [
+     "catalogue"
+    ]
+   }
+  },
+  "/v1/change-sets/{cs}/submit": {
+   "post": {
+    "operationId": "cs_submit_v1_change_sets__cs__submit_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "cs",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Cs",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChangeSetRef"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Cs Submit",
     "tags": [
      "catalogue"
     ]
@@ -1817,6 +2625,80 @@
     "summary": "Model",
     "tags": [
      "grid"
+    ]
+   }
+  },
+  "/v1/models/{model}": {
+   "get": {
+    "operationId": "model_document_v1_models__model__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "model",
+      "required": true,
+      "schema": {
+       "title": "Model",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Model Document V1 Models  Model  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Model Document",
+    "tags": [
+     "catalogue"
     ]
    }
   },

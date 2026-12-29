@@ -85,6 +85,14 @@ def run(name):
     res['profit_centre_pl'] = e.by_derived(sc, p, ['cc_profit_centre'], 'd1')[0]
     res['extension_links'] = probes(name, s, e, sc, p)
     res['functional_pl'] = e.by_derived(sc, p, ['cc_function', 'function_line'], 'd1')[0]
+    # decision 196: every model with measures, the default's and this company pack's, read as a document and staged
+    # back gives no change item (tables -> document -> items -> tables)
+    actor = s.one("select principal_id from ul.principal where tenant_id = ul.t() and kind = 'person' order by display_name limit 1")
+    cs = s.one("select ul.cs_open(1, 'model', 'round trip', current_date, %s)", (actor,))
+    items = {m: s.one("select ul.model_doc_stage(%s, ul.model_doc(1, %s))", (cs, m)) for (m,) in s.q(
+        "select distinct m.code from ul.model m join ul.model_account a on a.tenant_id = m.tenant_id and a.model_id = m.model_id where m.tenant_id = ul.t() and a.tx_to is null order by 1")}
+    s.rollback()
+    res['model_document_round_trip'] = dict(items=items, ok=len(items) >= 5 and all(v == 0 for v in items.values()))
     return res, s, e
 
 if __name__ == '__main__':

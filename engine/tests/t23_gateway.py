@@ -176,6 +176,33 @@ def main():
     G['catalogue_search_by_synonym'] = dict(top=found.get('rows', [{}])[:1], ok=found.get('rows', [{}])[0].get('code') == 'Receivables')
     G['catalogue_health_lists_findings'] = dict(status=health.status_code, ok=health.status_code == 200 and isinstance(health.json().get('rows'), list))
     G['catalogue_search_needs_words'] = pl.get('/v1/catalogue/search', params=dict(q='')).status_code == 422
+    # decisions 201 and 203 (C4): a change set through the API. The planner drafts a meaning and submits; the planner
+    # cannot approve their own; the approver approves the fingerprint they previewed; a stale fingerprint is refused
+    o = pl.post('/v1/change-sets', json=dict(kind='catalogue', title='Receivables meaning'))
+    cs = o.json().get('change_set')
+    it = pl.post(f'/v1/change-sets/{cs}/items', json=dict(kind='meaning', op='set', key={'dim': 'Account', 'code': 'Receivables'},
+                 after={'description': 'Money customers owe us for invoiced sales', 'synonyms': ['debtors', 'AR'], 'owner': 'Controller',
+                        'example': 'An invoice of 1,000 unpaid at month end'}))
+    pv = pl.get(f'/v1/change-sets/{cs}').json()
+    sub = pl.post(f'/v1/change-sets/{cs}/submit')
+    own = pl.post(f'/v1/change-sets/{cs}/approve', json=dict(fingerprint=pv.get('fingerprint', '0' * 64)))
+    stale = ap.post(f'/v1/change-sets/{cs}/approve', json=dict(fingerprint='0' * 64))
+    pv2 = ap.get(f'/v1/change-sets/{cs}').json()
+    ok_ap = ap.post(f'/v1/change-sets/{cs}/approve', json=dict(fingerprint=pv2.get('fingerprint', '')))
+    applied = ap.post(f'/v1/change-sets/{cs}/apply')
+    after = ap.get(f'/v1/change-sets/{cs}').json()
+    G['change_set_through_api'] = dict(open=o.status_code, item=it.status_code, items=len(pv.get('items', [])), submit=sub.status_code,
+        own=own.status_code, stale=stale.status_code, approve=ok_ap.status_code, apply=applied.status_code, status=after.get('status'),
+        ok=o.status_code == 200 and it.json().get('item') == 1 and len(pv.get('items', [])) == 1 and sub.status_code == 200
+           and own.status_code >= 400 and stale.status_code >= 400 and 'preview again' in stale.json().get('message', '')
+           and ok_ap.status_code == 200 and applied.status_code == 200 and after.get('status') == 'applied')
+    mg = pl.get('/v1/models/Opex').json()
+    mcs = pl.post('/v1/change-sets', json=dict(kind='model', title='Opex as read')).json().get('change_set')
+    same = pl.post(f'/v1/change-sets/{mcs}/model', json=dict(document=mg.get('document', {}), read_hash=mg.get('hash', '')))
+    stale = pl.post(f'/v1/change-sets/{mcs}/model', json=dict(document=mg.get('document', {}), read_hash='0' * 64))
+    G['model_document_through_api'] = dict(measures=len(mg.get('document', {}).get('measures', [])), same=same.json(), stale=stale.status_code,
+        ok=len(mg.get('document', {}).get('measures', [])) > 0 and same.json().get('item') == 0 and stale.status_code == 409)
+    G['change_set_bad_kind_refused'] = pl.post('/v1/change-sets', json=dict(kind='onboarding', title='x')).status_code == 422
     bad = TestClient(app); bad.cookies.set('solidifi_session', 'eyJsb2dpbiI6ICJ4In0=.00')
     G['forged_session_refused'] = bad.get('/v1/me').json()['person'] is None and bad.get('/v1/changes').status_code == 401
     off = TestClient(create_app(Settings(pg=pg, gateway_login=gw, key_id='k_' + gw, secret=secret, session_secret=os.urandom(32))))

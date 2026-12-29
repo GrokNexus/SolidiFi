@@ -71,6 +71,13 @@ grant execute on function ledger.assume(text) to ledger_gateway;
 -- Decision 91: the ledger API closes a cell value when a new one replaces it (tx_to only; the close_only trigger refuses
 -- any other change) and appends the new one.
 grant insert, update (tx_to) on ul.cell_value to ledger_owner;
+-- Decisions 201 and 203 (catalogue step C4): the change set routes write the catalogue through ul.cs_* and ul.ci_*,
+-- which keep every guard (staging only in a draft, the write guard once live, four eyes, the access check). The
+-- catalogue tables themselves stay closed to every other path: the guard refuses a direct write once live.
+grant insert, update on ul.change_set, ul.change_item, ul.link, ul.member, ul.member_attr, ul.member_state,
+  ul.attr_definition, ul.definition, ul.meaning, ul.application, ul.model, ul.model_dimension, ul.model_account, ul.account_class to ledger_owner;
+grant delete on ul.change_item to ledger_owner;
+grant insert on ul.catalogue_version, ul.catalogue_image to ledger_owner;
 
 -- Decision 102: timeouts, so one stuck session cannot hold back the sealer (approvals and certification wait for
 -- every older transaction to end) or a lock forever. Per database, so other databases on the cluster are untouched.

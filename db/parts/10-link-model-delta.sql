@@ -676,7 +676,7 @@ alter table link add constraint link_cs_fk foreign key (tenant_id, change_set_id
 create table change_item (
   tenant_id uuid not null, change_set_id uuid not null, item_no int not null,
   kind text not null check (kind in ('application','model','model_dimension','member','member_prop','attribute',
-                                     'attr_definition','member_state','definition','link','meaning')),
+                                     'attr_definition','member_state','definition','link','meaning','model_account')),
   op text not null check (op in ('add','set','end','activate')),
   object_key jsonb not null, after jsonb, before jsonb, base_tx bigint,
   validation jsonb not null default '{"ok": true}',

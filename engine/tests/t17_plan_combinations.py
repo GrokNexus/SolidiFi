@@ -216,6 +216,24 @@ def default_model():
     v['exception_type_stays_change_set'] = s_refused(s, "update ul.link_type set change_control = 'free' where tenant_id = ul.t() and code = 'cc_entity_exception'", (), 'cannot be loosened')
     v['hierarchy_cannot_constrain'] = s_refused(s, "update ul.link_type set input_check = 'on' where tenant_id = ul.t() and code = 'entity_rollup'", (), 'says nothing about where')
 
+    # decisions 201 and 203 (C4): a catalogue change set through the ledger API on a live tenant. An agent without
+    # propose_structure cannot draft; nobody but a login allowed to approve, and never an agent, approves; the approver
+    # signs the preview's fingerprint and applies through the write guard
+    v = R['catalogue_api'] = {}
+    v['agent_without_capability_refused'] = refused(ag, "select ledger.cs_open('catalogue', 'x')", (), 'propose_structure')
+    cs = pl.execute("select ledger.cs_open('catalogue', 'Salaries meaning')").fetchone()[0]
+    pl.execute("select ledger.cs_stage(%s, 'meaning', 'set', %s, %s)", (cs, json.dumps({'dim': 'Account', 'code': 'Salaries'}),
+               json.dumps({'description': 'Pay for the people on the payroll before benefits', 'synonyms': ['wages', 'payroll'],
+                           'owner': 'Controller', 'example': 'Monthly salaries for the operations team'})))
+    pl.execute("select ledger.cs_submit(%s)", (cs,)); pl.commit()
+    v['agent_cannot_approve'] = refused(ag, "select ledger.cs_approve(%s, %s)", (cs, '0' * 64), 'AI agent cannot approve')
+    fp = ap.execute("select ledger.cs_preview(%s)->>'fingerprint'", (cs,)).fetchone()[0]; ap.rollback()
+    v['author_without_approval_right_refused'] = refused(pl, "select ledger.cs_approve(%s, %s)", (cs, fp), 'allowed to approve')
+    ap.execute("select ledger.cs_approve(%s, %s)", (cs, fp)); ap.execute("select ledger.cs_apply(%s)", (cs,)); ap.commit()
+    st = ap.execute("select ledger.cs_preview(%s)->>'status'", (cs,)).fetchone()[0]; ap.rollback()
+    v['applied_on_live_tenant'] = st == 'applied'
+    v['direct_write_still_refused'] = refused(pl, "insert into ul.meaning (tenant_id) values (ul.t())", (), 'permission denied')
+
     # a pack narrows a rule (input_check off) and can put it back
     v = R['narrow'] = {}
     s.q("update ul.link_type set input_check = 'off' where tenant_id = ul.t() and code = 'position_cc'"); s.commit()

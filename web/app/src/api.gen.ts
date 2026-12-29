@@ -1,10 +1,17 @@
 // Generated from api/openapi.json by scripts/gen_client.mjs. Do not edit.
 
+export type ChangeItemDecide = { "outcome": string };
+export type ChangeItemRef = { "item": number };
+export type ChangeItemStage = { "after"?: Record<string, unknown> | null; "evidence"?: Record<string, unknown> | null; "key": Record<string, unknown>; "kind": string; "op": string; "reason"?: string | null };
+export type ChangeSetApprove = { "fingerprint": string };
+export type ChangeSetOpen = { "effective"?: string | null; "kind": string; "title": string };
+export type ChangeSetRef = { "change_set": string };
 export type Commit = { "commit": number };
 export type GridCell = { "column": Record<string, string>; "row": Record<string, string>; "value": string | null };
 export type GridPage = { "columns": string[]; "grid": string; "rows": Record<string, unknown>[] };
 export type GridPageV2 = { "as_of_tx"?: number | null; "axes": Record<string, string[]>; "columns": Record<string, unknown>[]; "context": Record<string, unknown>[]; "empty_rows"?: string | null; "grid": string; "hidden_as_of"?: Record<string, unknown> | null; "model"?: string | null; "page": number; "page_size": number; "read_from"?: string | null; "rows": Record<string, unknown>[]; "scenarios"?: string[]; "source": string; "states": Record<string, unknown>[][]; "title"?: string | null; "total_rows": number; "units": Record<string, Record<string, unknown>>; "values": ((string | null)[])[]; "version": number; "writable": boolean };
 export type GridView = { "columns"?: string[] | null; "context"?: Record<string, string>; "cut"?: number | null; "expanded"?: Record<string, string[]>; "from"?: string | null; "page"?: number; "page_size"?: number | null; "rows"?: string[] | null; "suppress"?: string | null; "to"?: string | null };
+export type ModelStage = { "document": Record<string, unknown>; "read_hash": string };
 export type Person = { "people": string[]; "person": string | null };
 export type Problem = { "code"?: string | null; "detail"?: Record<string, unknown> | null; "line"?: number | null; "message": string; "request_id": string };
 export type Rows = { "columns": string[]; "rows": Record<string, unknown>[] };
@@ -40,6 +47,38 @@ export const catalogueKinds = () =>
 /** Catalogue Search */
 export const catalogueSearch = (query: { q: string; limit?: number }) =>
   call<Rows>('GET', `/v1/catalogue/search`, query);
+
+/** Cs Open */
+export const csOpen = (body: ChangeSetOpen) =>
+  call<ChangeSetRef>('POST', `/v1/change-sets`, undefined, body);
+
+/** Cs Preview */
+export const csPreview = (cs: string) =>
+  call<Record<string, unknown>>('GET', `/v1/change-sets/${encodeURIComponent(cs)}`);
+
+/** Cs Apply */
+export const csApply = (cs: string) =>
+  call<Commit>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/apply`);
+
+/** Cs Approve */
+export const csApprove = (cs: string, body: ChangeSetApprove) =>
+  call<ChangeSetRef>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/approve`, undefined, body);
+
+/** Cs Stage */
+export const csStage = (cs: string, body: ChangeItemStage) =>
+  call<ChangeItemRef>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/items`, undefined, body);
+
+/** Cs Decide */
+export const csDecide = (cs: string, item: number, body: ChangeItemDecide) =>
+  call<ChangeItemRef>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/items/${encodeURIComponent(item)}/decide`, undefined, body);
+
+/** Model Stage */
+export const modelStage = (cs: string, body: ModelStage) =>
+  call<ChangeItemRef>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/model`, undefined, body);
+
+/** Cs Submit */
+export const csSubmit = (cs: string) =>
+  call<ChangeSetRef>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/submit`);
 
 /** Changes */
 export const changes = (query: { after?: number; limit?: number } = {}) =>
@@ -88,6 +127,10 @@ export const members = (query: { dimension: string; parent?: string | null; sear
 /** Model */
 export const model = () =>
   call<Record<string, unknown>>('GET', `/v1/model`);
+
+/** Model Document */
+export const modelDocument = (model: string) =>
+  call<Record<string, unknown>>('GET', `/v1/models/${encodeURIComponent(model)}`);
 
 /** Sign Out */
 export const signOut = () =>
