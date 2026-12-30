@@ -80,7 +80,8 @@ grant delete on ul.change_item to ledger_owner;
 grant insert on ul.catalogue_version, ul.catalogue_image to ledger_owner;
 grant insert on ul.change_op to ledger_owner;   -- decision 215: an operation staged through the gateway
 grant update (label_set) on ul.principal to ledger_owner;   -- decision 184: the reader sets their own label set
-grant insert on ul.cs_ack to ledger_owner;      -- decision 226: a warning acknowledged through the gateway
+grant insert on ul.cs_ack to ledger_owner;
+grant insert on ul.owner_certification to ledger_owner;   -- decision 227: an owner certifies through the gateway      -- decision 226: a warning acknowledged through the gateway
 -- Decision 176: reads through the ledger API build the closure cache, and link commits close its epochs
 grant insert on ul_cache.hierarchy_closure to ledger_owner;
 grant insert, update on ul_cache.structure_epoch to ledger_owner;

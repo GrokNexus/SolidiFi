@@ -330,6 +330,29 @@ def main():
     M['a_source_key_ranks_first'] = dict(got=mc(name='Freight & Haulage', system='ERP', key='plat-ops'),
         ok=[r_[0] for r_ in mc(name='Freight & Haulage', system='ERP', key='plat-ops')] == [tmpl, picked[2]])
     M['nothing_like_it_finds_nothing'] = mc(name='Snow removal', code='CC_Snow_01') == []
+    # ---------------------------------------------------------------- 227: certification by owners
+    CF = R['certification'] = {}
+    today = s.one("select current_date")
+    La.apply({'principals': [{'name': 'Bot', 'kind': 'agent'}], 'links': [{'type': 'cc_owner', 'from': g1, 'to': 'Admin'}]}, 'an owner and an agent'); s.commit()
+    bot = s.one("select principal_id from ul.principal where tenant_id = ul.t() and display_name = 'Bot'")
+    d1 = s.q("select * from ul.cert_diff(1, 'cc_rollup', %s)", (g1,))
+    CF['the_first_diff_lists_structure_properties_and_access_with_approvers'] = dict(n=len(d1), areas=sorted({r_[0] for r_ in d1}),
+        approvers=sorted({r_[5] for r_ in d1}), ok={r_[0] for r_ in d1} == {'structure', 'property', 'access'} and 'Approver' in {r_[5] for r_ in d1}
+                                                     and 'loaded' in {r_[5] for r_ in d1})
+    CF['an_agent_cannot_certify'] = refused(s, "select ul.certify(1, 'cc_rollup', %s, %s, 'attested')", (g1, bot), 'AI agent')
+    CF['someone_who_does_not_own_it_cannot'] = refused(s, "select ul.certify(1, 'cc_rollup', %s, %s, 'attested')", (g1, B), 'certified by its owner')
+    CF['a_question_needs_a_note'] = refused(s, "select ul.certify(1, 'cc_rollup', %s, %s, 'question')", (g1, A), 'owner_certification_note')
+    c1 = s.one("select ul.certify(1, 'cc_rollup', %s, %s, 'attested')", (g1, A)); s.commit()
+    got1 = s.q("select changes, answer, length(diff_hash) from ul.owner_certification where tenant_id = ul.t() and cert_id = %s", (c1,))[0]
+    CF['the_owner_attests_with_the_diff_s_hash'] = dict(got=list(got1), ok=got1[0] == len(d1) and got1[1] == 'attested' and got1[2] == 32)
+    kid = sel(f'children({g1})', str(today))[0]   # the subtree is read on today's tree
+    k16 = s.one("select ul.cs_open(1, 'catalogue', 'A note after the certification', '2027-10-01', %s)", (A,))
+    s.q("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (k16, f'member({kid})', json.dumps({'set': {'attr': 'region_note', 'value': 'after'}}), A)); go(k16)
+    d2 = s.q("select area, member, approved_by, request from ul.cert_diff(1, 'cc_rollup', %s)", (g1,))
+    CF['the_next_diff_starts_where_the_last_ended'] = dict(got=[list(r_) for r_ in d2],
+        ok=[list(r_) for r_ in d2] == [['property', kid, 'Approver', 'A note after the certification']])
+    c2 = s.one("select ul.certify(1, 'cc_rollup', %s, %s, 'question', 'why does this note change?')", (g1, A)); s.commit()
+    CF['a_question_is_recorded_too'] = s.q("select answer, note, changes from ul.owner_certification where tenant_id = ul.t() and cert_id = %s", (c2,))[0] == ('question', 'why does this note change?', 1)
     # ---------------------------------------------------------------- 226: validation by stage
     V = R['validation'] = {}
     s.q("update ul.attr_definition set required = true where tenant_id = ul.t() and code = 'legacy_code'"); s.commit()
