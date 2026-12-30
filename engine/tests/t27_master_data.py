@@ -353,6 +353,27 @@ def main():
         ok=[list(r_) for r_ in d2] == [['property', kid, 'Approver', 'A note after the certification']])
     c2 = s.one("select ul.certify(1, 'cc_rollup', %s, %s, 'question', 'why does this note change?')", (g1, A)); s.commit()
     CF['a_question_is_recorded_too'] = s.q("select answer, note, changes from ul.owner_certification where tenant_id = ul.t() and cert_id = %s", (c2,))[0] == ('question', 'why does this note change?', 1)
+    # ---------------------------------------------------------------- 228: consumers and their outbound changes
+    CN = R['consumers'] = {}
+    La.apply({'definitions': [dict(kind='consumer', code='erp_cc_extract', system='ERP', dimension='CostCentre', tree='cc_rollup')]}, 'a consumer'); s.commit()
+    kids_g1 = sel(f'children({g1})', str(today))
+    k17 = s.one("select ul.cs_open(1, 'reorg', 'A reorg the ERP reads', '2027-11-01', %s)", (A,))
+    for c_ in kids_g1[:2]:
+        s.q("select ul.cs_move(%s, 'cc_rollup', %s, %s)", (k17, mid('CostCentre', c_), mid('CostCentre', g2)))
+    s.q("select ul.ci_stage(%s, 'member', 'add', '{\"dim\": \"CostCentre\", \"code\": \"CC_ERP_NEW\"}', '{\"state\": \"active\"}', 'new', %s)", (k17, A))
+    s.q("select ul.ci_stage(%s, 'link', 'add', %s, '{}', 'new', %s)", (k17, json.dumps({'type': 'cc_rollup', 'from': 'CC_ERP_NEW', 'to': g2}), A)); s.commit()
+    CN['the_preview_names_the_extract'] = dict(got=s.q("select * from ul.cs_consumers(%s)", (k17,)), ok=s.q("select * from ul.cs_consumers(%s)", (k17,)) == [('erp_cc_extract', 'ERP')])
+    go(k17)
+    run1 = s.one("select ul.consumer_run(1, 'erp_cc_extract', %s)", (A,)); s.commit()
+    acts = sorted((x_['action'], x_['member']) for x_ in run1['sent'])
+    CN['the_next_run_sends_two_moves_and_an_add'] = dict(got=acts, ok=acts == sorted([('move', kids_g1[0]), ('move', kids_g1[1]), ('add', 'CC_ERP_NEW')])
+                                                         and all(x_['parent'] == g2 for x_ in run1['sent']))
+    run2 = s.one("select ul.consumer_run(1, 'erp_cc_extract', %s)", (A,)); s.commit()
+    CN['the_watermark_advances_and_a_second_run_sends_nothing'] = dict(first=[run1['from_tx'], run1['to_tx']], second=[run2['from_tx'], run2['rows']],
+        ok=run1['to_tx'] > run1['from_tx'] and run2['from_tx'] == run1['to_tx'] and run2['rows'] == 0
+           and s.one("select count(*) from ul.consumer_run where tenant_id = ul.t() and consumer = 'erp_cc_extract'") == 2)
+    flat = dict(s.q("select member, levels from ul.flat_extract(1, 'cc_rollup', '2027-11-15')"))
+    CN['a_flattened_extract_has_a_column_per_level'] = dict(got=flat.get('CC_ERP_NEW'), ok=(flat.get('CC_ERP_NEW') or [])[-2:] == [g2, 'CC_ERP_NEW'])
     # ---------------------------------------------------------------- 226: validation by stage
     V = R['validation'] = {}
     s.q("update ul.attr_definition set required = true where tenant_id = ul.t() and code = 'legacy_code'"); s.commit()
