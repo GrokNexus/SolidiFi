@@ -7357,6 +7357,8 @@ begin
         'validation', i.validation, 'outcome', i.outcome) order by i.item_no)
       from ul.change_item i where i.tenant_id = c.tenant_id and i.change_set_id = p_cs), '[]'::jsonb),
     'first_children', coalesce((select jsonb_agg(to_jsonb(f)) from ul.cs_first_children(p_cs) f), '[]'::jsonb),
+    -- decision 226: the findings at the set's next stage, each with its severity and any acknowledgement
+    'findings', coalesce((select jsonb_agg(to_jsonb(f)) from ul.cs_findings_at(p_cs, case when c.status = 'draft' then 'submit' else 'approve' end) f), '[]'::jsonb),
     -- decision 215: each operation, its selector, action and how many members it matched
     'operations', coalesce((select jsonb_agg(jsonb_build_object('op', o.op_no, 'dimension', (select code from ul.dim where tenant_id = o.tenant_id and dim_id = o.dim_id),
         'selector', o.selector, 'action', o.action, 'matched', o.matched, 'sample', to_jsonb(o.matched_codes[1:5])) order by o.op_no)
@@ -7775,33 +7777,48 @@ begin
 end $$;
 create trigger attr_definition_guard before update or delete on attr_definition for each row execute function ul.attr_definition_guard();
 
-create function ul.attr_value_check() returns trigger language plpgsql as $$
+-- what is wrong with a typed value of an attribute for a member on some dates, or null (decision 226 reads it too)
+create function ul.attr_value_problem(p_attr int, p_member int, p_value jsonb, p_valid daterange) returns text language plpgsql stable as $$
 declare a ul.attr_definition; ck jsonb; n numeric;
 begin
-  new.origin := coalesce(new.origin, 'typed');   -- a writer that names every column (ul.dated_set) types its value
-  select * into a from ul.attr_definition where tenant_id = new.tenant_id and attr_id = new.attr_id;
+  select * into a from ul.attr_definition where tenant_id = ul.t() and attr_id = p_attr;
   ck := coalesce(a.checks, '{}');
+  if a.data_type = 'list' and not (a.allowed @> jsonb_build_array(p_value)) then
+    return format('value %s is not allowed for %s', p_value, a.code); end if;
   -- a number is a JSON number or exact decimal text ("111000.00"), so no value need pass through a float
-  if a.data_type in ('number', 'percent', 'decimal') and not (jsonb_typeof(new.value) = 'number'
-       or (jsonb_typeof(new.value) = 'string' and (new.value #>> '{}') ~ '^-?[0-9]+(\.[0-9]+)?$')) then
-    raise exception 'attribute % takes a number, not %', a.code, new.value using errcode = 'UL422'; end if;
+  if a.data_type in ('number', 'percent', 'decimal') and not (jsonb_typeof(p_value) = 'number'
+       or (jsonb_typeof(p_value) = 'string' and (p_value #>> '{}') ~ '^-?[0-9]+(\.[0-9]+)?$')) then
+    return format('attribute %s takes a number, not %s', a.code, p_value); end if;
   if a.data_type in ('number', 'percent', 'decimal') then
-    n := (new.value #>> '{}')::numeric;
+    n := (p_value #>> '{}')::numeric;
     if (ck ? 'min' and n < (ck->>'min')::numeric) or (ck ? 'max' and n > (ck->>'max')::numeric) then
-      raise exception 'attribute % takes % to %, not %', a.code, coalesce(ck->>'min', 'any'), coalesce(ck->>'max', 'any'), n using errcode = 'UL422'; end if;
+      return format('attribute %s takes %s to %s, not %s', a.code, coalesce(ck->>'min', 'any'), coalesce(ck->>'max', 'any'), n); end if;
   end if;
-  if ck ? 'format' and not ((new.value #>> '{}') ~ (ck->>'format')) then
-    raise exception 'attribute % value "%" does not match the format %', a.code, new.value #>> '{}', ck->>'format' using errcode = 'UL422'; end if;
-  if new.origin = 'typed' and coalesce((ck->>'unique')::bool, false) and exists (
-       select 1 from ul.member_attr o where o.tenant_id = new.tenant_id and o.attr_id = new.attr_id and o.member_id <> new.member_id
-         and o.tx_to is null and o.valid && new.valid and o.value = new.value) then
-    raise exception 'attribute % value % is held by another member on those dates (unique within %)', a.code, new.value,
-      (select code from ul.dim where tenant_id = new.tenant_id and dim_id = a.dim_id) using errcode = 'UL422'; end if;
+  if ck ? 'format' and not ((p_value #>> '{}') ~ (ck->>'format')) then
+    return format('attribute %s value "%s" does not match the format %s', a.code, p_value #>> '{}', ck->>'format'); end if;
+  if coalesce((ck->>'unique')::bool, false) and exists (
+       select 1 from ul.member_attr o where o.tenant_id = ul.t() and o.attr_id = p_attr and o.member_id is distinct from p_member
+         and o.tx_to is null and o.valid && p_valid and o.value = p_value) then
+    return format('attribute %s value %s is held by another member on those dates (unique within %s)', a.code, p_value,
+      (select code from ul.dim where tenant_id = ul.t() and dim_id = a.dim_id)); end if;
   -- set only at creation: a member's later rows may carry the same value (a split of its dates), never another
-  if new.origin = 'typed' and coalesce((ck->>'set_once')::bool, false) and exists (
-       select 1 from ul.member_attr o where o.tenant_id = new.tenant_id and o.attr_id = new.attr_id and o.member_id = new.member_id
-         and o.origin = 'typed' and o.value <> new.value) then
-    raise exception 'attribute % is set only at creation', a.code using errcode = 'UL422'; end if;
+  if coalesce((ck->>'set_once')::bool, false) and exists (
+       select 1 from ul.member_attr o where o.tenant_id = ul.t() and o.attr_id = p_attr and o.member_id = p_member
+         and o.origin = 'typed' and o.value <> p_value) then
+    return format('attribute %s is set only at creation', a.code); end if;
+  return null;
+end $$;
+
+create function ul.attr_value_check() returns trigger language plpgsql as $$
+declare why text;
+begin
+  new.origin := coalesce(new.origin, 'typed');   -- a writer that names every column (ul.dated_set) types its value
+  if new.origin = 'typed' then
+    why := ul.attr_value_problem(new.attr_id, new.member_id, new.value, new.valid);
+  elsif (select data_type from ul.attr_definition where tenant_id = new.tenant_id and attr_id = new.attr_id) in ('number', 'percent', 'decimal') then
+    why := ul.attr_value_problem(new.attr_id, null, new.value, 'empty');   -- an inherited number is still a number in range
+  end if;
+  if why is not null then raise exception '%', why using errcode = 'UL422'; end if;
   return new;
 end $$;
 create trigger member_attr_value_check before insert on member_attr for each row execute function ul.attr_value_check();
@@ -8202,4 +8219,117 @@ declare b ul.login_binding := ul.bind_login();
 begin
   perform ul.cs_drafter(b); perform ul.cs_of_login(p_cs);
   return ul.cs_stage_op(p_cs, p_dim, p_selector, p_action, b.principal_id, p_evidence);
+end $$;
+
+-- Master data step MD1, decision 226 (first part): validation by stage. A change set's findings come from one function
+-- (ul.cs_findings): a typed value its attribute's checks refuse (value_check), a member added in this set and in
+-- another open one (duplicate_code), and a member added without a required attribute (required_missing). Each check has
+-- a severity per stage, off, warn or error (ul.check_severity: the application's own row, else the platform's default);
+-- an error at submit stops the submit and an error at approve stops the approval, naming each finding; a warning is
+-- shown and may be acknowledged, which is recorded with who and when. "My issues" lists a person's open findings.
+create table check_severity (
+  tenant_id uuid not null, application_id int not null, check_code text not null,
+  at_submit text not null check (at_submit in ('off', 'warn', 'error')), at_approve text not null check (at_approve in ('off', 'warn', 'error')),
+  primary key (tenant_id, application_id, check_code),
+  foreign key (tenant_id, application_id) references application);
+create table cs_ack (
+  tenant_id uuid not null, change_set_id uuid not null, item_no int not null, check_code text not null,
+  ack_by uuid not null, ack_tx bigint not null, note text,
+  primary key (tenant_id, change_set_id, item_no, check_code),
+  foreign key (tenant_id, change_set_id) references change_set, foreign key (tenant_id, ack_by) references principal,
+  foreign key (tenant_id, ack_tx) references commit_log);
+
+create function ul.check_severity(p_app int, p_check text, p_stage text) returns text language sql stable as $$
+  select coalesce(
+    (select case when p_stage = 'submit' then s.at_submit else s.at_approve end from ul.check_severity s
+     where s.tenant_id = ul.t() and s.application_id = p_app and s.check_code = p_check),
+    case p_check when 'value_check' then 'error'
+                 when 'duplicate_code' then 'warn'   -- another open request may be withdrawn; an application can make it an error
+                 when 'required_missing' then case when p_stage = 'submit' then 'warn' else 'error' end
+                 else 'warn' end) $$;
+
+create function ul.cs_findings(p_cs uuid) returns table (item_no int, check_code text, member text, message text) language sql stable as $$
+  with c as (select * from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs),
+  it as (select i.* from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs and i.outcome is distinct from 'rejected')
+  -- a typed value the attribute's checks refuse, read against the values as they stand
+  select it.item_no, 'value_check', it.object_key->>'code', ul.attr_value_problem(a.attr_id, m.member_id, it.after->'value',
+           daterange(coalesce((select effective from c), current_date), null))
+  from it join ul.dim d on d.tenant_id = ul.t() and d.application_id = (select application_id from c) and d.code = it.object_key->>'dim'
+  join ul.attr_definition a on a.tenant_id = ul.t() and a.dim_id = d.dim_id and a.code = it.object_key->>'attr'
+  left join ul.member m on m.tenant_id = ul.t() and m.dim_id = d.dim_id and m.code = it.object_key->>'code'
+  where it.kind = 'attribute' and it.op = 'set' and ul.attr_value_problem(a.attr_id, m.member_id, it.after->'value',
+           daterange(coalesce((select effective from c), current_date), null)) is not null
+  union all
+  -- the same member added in another open change set
+  select it.item_no, 'duplicate_code', it.object_key->>'code',
+         format('%s %s is also added in "%s" (%s)', it.object_key->>'dim', it.object_key->>'code', o.title, o.status)
+  from it join ul.change_item oi on oi.tenant_id = ul.t() and oi.change_set_id <> p_cs and oi.kind = 'member' and oi.op = 'add' and oi.object_key = it.object_key
+  join ul.change_set o on o.tenant_id = ul.t() and o.change_set_id = oi.change_set_id and o.status in ('draft', 'submitted', 'approved')
+  where it.kind = 'member' and it.op = 'add'
+  union all
+  -- a member added without a required attribute
+  select it.item_no, 'required_missing', it.object_key->>'code', format('%s %s has no %s', it.object_key->>'dim', it.object_key->>'code', a.code)
+  from it join ul.dim d on d.tenant_id = ul.t() and d.application_id = (select application_id from c) and d.code = it.object_key->>'dim'
+  join ul.attr_definition a on a.tenant_id = ul.t() and a.dim_id = d.dim_id and a.required and a.source = 'value'
+  where it.kind = 'member' and it.op = 'add'
+    and not exists (select 1 from it x where x.kind = 'attribute' and x.op = 'set' and x.object_key->>'dim' = it.object_key->>'dim'
+                      and x.object_key->>'code' = it.object_key->>'code' and x.object_key->>'attr' = a.code)
+  order by 1, 2 $$;
+
+-- the findings with their severity at a stage and any acknowledgement
+create function ul.cs_findings_at(p_cs uuid, p_stage text)
+returns table (item_no int, check_code text, member text, message text, severity text, acknowledged_by text, acknowledged_tx bigint)
+language sql stable as $$
+  select f.item_no, f.check_code, f.member, f.message,
+         ul.check_severity((select application_id from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs), f.check_code, p_stage),
+         (select p.display_name from ul.principal p where p.tenant_id = ul.t() and p.principal_id = k.ack_by), k.ack_tx
+  from ul.cs_findings(p_cs) f
+  left join ul.cs_ack k on k.tenant_id = ul.t() and k.change_set_id = p_cs and k.item_no = f.item_no and k.check_code = f.check_code
+  where ul.check_severity((select application_id from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs), f.check_code, p_stage) <> 'off' $$;
+
+create function ul.cs_stage_gate(p_cs uuid, p_stage text) returns void language plpgsql as $$
+declare n int; msg text;
+begin
+  select count(*), string_agg(format('item %s: %s', f.item_no, f.message), '; ' order by f.item_no) into n, msg
+  from ul.cs_findings_at(p_cs, p_stage) f where f.severity = 'error';
+  if n > 0 then
+    raise exception 'change set has % finding(s) that stop its %: %', n, case when p_stage = 'submit' then 'submission' else 'approval' end, msg
+      using errcode = 'UL422'; end if;
+end $$;
+
+create function ul.cs_acknowledge(p_cs uuid, p_item int, p_check text, p_who uuid, p_note text default null) returns bigint language plpgsql as $$
+declare t bigint; sev text;
+begin
+  select f.severity into sev from ul.cs_findings_at(p_cs, (select case when status = 'draft' then 'submit' else 'approve' end
+                                                          from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs)) f
+  where f.item_no = p_item and f.check_code = p_check;
+  if sev is null then raise exception 'item % has no % finding to acknowledge', p_item, p_check using errcode = 'UL422'; end if;
+  if sev = 'error' then raise exception 'item %''s % finding is an error at this stage: it is fixed, not acknowledged', p_item, p_check using errcode = 'UL422'; end if;
+  t := ul.begin_commit(p_who, 'config', sha256(convert_to(p_cs::text || p_item || p_check, 'utf8')));
+  insert into ul.cs_ack values (ul.t(), p_cs, p_item, p_check, p_who, t, p_note)
+  on conflict (tenant_id, change_set_id, item_no, check_code) do nothing;
+  return t;
+end $$;
+
+-- a person's open findings: the warnings and errors in the open change sets they wrote, not yet acknowledged
+create function ul.my_issues(p_who uuid) returns table (change_set uuid, title text, status text, item_no int, check_code text, member text, message text, severity text)
+language sql stable as $$
+  select c.change_set_id, c.title, c.status, f.item_no, f.check_code, f.member, f.message, f.severity
+  from ul.change_set c cross join lateral ul.cs_findings_at(c.change_set_id, case when c.status = 'draft' then 'submit' else 'approve' end) f
+  where c.tenant_id = ul.t() and c.created_by = p_who and c.status in ('draft', 'submitted', 'approved') and f.acknowledged_by is null
+  order by c.title, f.item_no $$;
+
+create function ledger.cs_acknowledge(p_cs uuid, p_item int, p_check text, p_note text default null) returns bigint
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  perform ul.cs_of_login(p_cs);
+  return ul.cs_acknowledge(p_cs, p_item, p_check, b.principal_id, p_note);
+end $$;
+
+create function ledger.my_issues() returns table (change_set uuid, title text, status text, item_no int, check_code text, member text, message text, severity text)
+language plpgsql stable security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  return query select * from ul.my_issues(b.principal_id);
 end $$;

@@ -10,7 +10,8 @@ type Measure = { dim?: string; code: string; role?: string; type?: string; unit?
 type Preview = { change_set: string; title: string; status: string; fingerprint: string; created_by: string;
   items: { item: number; kind: string; op: string; key: Record<string, string>; after: unknown; outcome: string | null }[];
   links?: { op: string; type: string; member: string; parent: string | null; from: string | null }[];
-  follow_ons?: { attribute: string; member: string; before: unknown; after: unknown; from_member: string | null }[] };
+  follow_ons?: { attribute: string; member: string; before: unknown; after: unknown; from_member: string | null }[];
+  findings?: { item_no: number; check_code: string; member: string; message: string; severity: string; acknowledged_by: string | null }[] };
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -86,7 +87,8 @@ export function Tray({ open, setOpen, kind, title = 'Change tray' }: { open: str
   const pv = useQuery({ queryKey: ['cs', open], queryFn: () => api.csPreview(open!) as Promise<Preview>, enabled: !!open });
   const [note, setNote] = useState('');
   const act = useMutation({
-    mutationFn: async (what: 'submit' | 'approve' | 'apply') => {
+    mutationFn: async (what: 'submit' | 'approve' | 'apply' | { ack: number; check: string }) => {
+      if (typeof what === 'object') { await api.csAcknowledge(open!, what.ack, what.check); return 'Acknowledged'; }
       if (what === 'submit') await api.csSubmit(open!);
       if (what === 'approve') await api.csApprove(open!, { fingerprint: pv.data!.fingerprint });
       if (what === 'apply') { const { commit } = await api.csApply(open!); return `Applied at commit ${commit}`; }
@@ -109,6 +111,10 @@ export function Tray({ open, setOpen, kind, title = 'Change tray' }: { open: str
             <li key={i.item}>{i.kind} {i.op} {i.key.code ?? i.key.dim ?? ''}{i.outcome ? ` · ${i.outcome}` : ''}</li>)}</ol>
           {(p.links ?? []).length > 0 && <ol aria-label="Staged links">{p.links!.map((l, i) =>
             <li key={i}>{l.op === 'end' ? `${l.member} leaves ${l.parent}` : `${l.member} under ${l.parent}`} <span className="meta">{l.type} from {l.from ?? 'the start'}</span></li>)}</ol>}
+          {(p.findings ?? []).length > 0 && <ul aria-label="Findings">{p.findings!.map((f) =>
+            <li key={`${f.item_no}-${f.check_code}`} className={f.severity}>{f.severity === 'error' ? 'Error' : 'Warning'}: {f.message}
+              {f.acknowledged_by ? <span className="meta"> acknowledged by {f.acknowledged_by}</span>
+                : f.severity === 'warn' && <button onClick={() => act.mutate({ ack: f.item_no, check: f.check_code })}>Acknowledge</button>}</li>)}</ul>}
           {(p.follow_ons ?? []).length > 0 && <ol aria-label="Follow-on values">{p.follow_ons!.map((f, i) =>
             <li key={i}>{f.member} {f.attribute}: {JSON.stringify(f.before)} to {JSON.stringify(f.after)} <span className="meta">inherited{f.from_member ? ` from ${f.from_member}` : ''}</span></li>)}</ol>}
           <p className="meta">Fingerprint {p.fingerprint.slice(0, 12)}…</p>

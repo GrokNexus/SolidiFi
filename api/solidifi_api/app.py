@@ -567,6 +567,18 @@ def create_app(settings: Settings) -> FastAPI:
         _, rows = call(request, login, 'select ledger.cs_stage_op(%s, %s, %s, %s) r', (cs, body.dimension, body.selector, json.dumps(body.action)))
         return rows[0]['r']
 
+    @app.post('/v1/change-sets/{cs}/findings/{item}/{check}/acknowledge', tags=['catalogue'], response_model=Commit, responses=R)
+    def cs_acknowledge(request: Request, cs: uuid.UUID, item: int, check: str, note: Optional[str] = None, login: str = Depends(who)):
+        """Decision 226: acknowledge a warning on an item, recorded with who and when; an error is fixed, not acknowledged."""
+        _, rows = call(request, login, 'select ledger.cs_acknowledge(%s, %s, %s, %s) t', (cs, item, check, note))
+        return Commit(commit=rows[0]['t'])
+
+    @app.get('/v1/my-issues', tags=['catalogue'], response_model=Rows, responses=R)
+    def my_issues(request: Request, login: str = Depends(who)):
+        """Decision 226: the open findings in the change sets this person wrote."""
+        cols, rows = call(request, login, 'select * from ledger.my_issues()')
+        return Rows(columns=cols, rows=rows)
+
     @app.get('/v1/change-sets/{cs}', tags=['catalogue'], responses=R)
     def cs_preview(request: Request, cs: uuid.UUID, login: str = Depends(who)) -> dict[str, Any]:
         _, rows = call(request, login, 'select ledger.cs_preview(%s) p', (cs,))

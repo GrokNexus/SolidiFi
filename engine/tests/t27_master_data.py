@@ -197,6 +197,36 @@ def main():
         ok=all(val(m, '2026-10-31') == ['APAC', 'inherited', g1] for m in g3_leaves if m != extra))
     O['an_action_outside_the_three_refused'] = refused(s, "select ul.cs_stage_op(ul.cs_open(1, 'catalogue', 'x', '2026-11-01', %s), 'CostCentre', 'leaf', %s, %s)",
                                                       (A, json.dumps({'rename': 'x'}), A), 'an operation sets an attribute')
+    # ---------------------------------------------------------------- 226: validation by stage
+    V = R['validation'] = {}
+    s.q("update ul.attr_definition set required = true where tenant_id = ul.t() and code = 'legacy_code'"); s.commit()
+    cs6 = s.one("select ul.cs_open(1, 'catalogue', 'New team', '2026-11-01', %s)", (A,))
+    cs7 = s.one("select ul.cs_open(1, 'catalogue', 'Same team elsewhere', '2026-11-01', %s)", (A,))
+    for c_ in (cs6, cs7):
+        s.q("select ul.ci_stage(%s, 'member', 'add', '{\"dim\": \"CostCentre\", \"code\": \"CC_TEAM\"}', '{\"state\": \"active\"}')", (c_,))
+    s.q("select ul.ci_stage(%s, 'attribute', 'set', %s, %s)", (cs6, json.dumps({'dim': 'CostCentre', 'code': ccs[2], 'attr': 'legacy_code'}), json.dumps({'value': 'L-100'})))
+    s.commit()
+    fnd = lambda c_, st: sorted((r[1], r[2], r[4]) for r in s.q("select * from ul.cs_findings_at(%s, %s)", (c_, st)))
+    V['findings_with_their_severity_at_submit'] = dict(got=fnd(cs6, 'submit'), ok=fnd(cs6, 'submit') == sorted([
+        ('duplicate_code', 'CC_TEAM', 'warn'), ('required_missing', 'CC_TEAM', 'warn'), ('value_check', ccs[2], 'error')]))
+    V['an_error_at_submit_stops_it'] = refused(s, "select ul.cs_submit(%s)", (cs6,), 'held by another member')
+    V['an_error_cannot_be_acknowledged'] = refused(s, "select ul.cs_acknowledge(%s, 2, 'value_check', %s)", (cs6, A), 'fixed, not acknowledged')
+    s.q("delete from ul.change_item where tenant_id = ul.t() and change_set_id = %s and item_no = 2", (cs6,)); s.commit()   # the author takes the bad value out
+    s.q("select ul.cs_acknowledge(%s, 1, 'duplicate_code', %s, 'the other request is withdrawn tomorrow')", (cs6, A)); s.commit()
+    V['an_acknowledged_warning_is_recorded'] = s.one("""select jsonb_build_object('by', (select display_name from ul.principal where tenant_id = ul.t() and principal_id = k.ack_by),
+        'note', k.note, 'tx', k.ack_tx is not null) from ul.cs_ack k where k.tenant_id = ul.t() and k.change_set_id = %s""", (cs6,)) == {'by': 'Admin', 'note': 'the other request is withdrawn tomorrow', 'tx': True}
+    mi = [(r[1], r[4], r[7]) for r in s.q("select * from ul.my_issues(%s)", (A,)) if r[1] in ('New team', 'Same team elsewhere')]
+    V['my_issues_lists_what_is_open'] = dict(got=mi, ok=sorted(mi) == sorted([('New team', 'required_missing', 'warn'), ('Same team elsewhere', 'duplicate_code', 'warn'),
+                                                                              ('Same team elsewhere', 'required_missing', 'warn')]))
+    s.q("select ul.cs_submit(%s)", (cs6,)); s.commit()
+    V['warnings_do_not_stop_a_submit'] = s.one("select status from ul.change_set where tenant_id = ul.t() and change_set_id = %s", (cs6,)) == 'submitted'
+    s.q("insert into ul.check_severity values (ul.t(), 1, 'duplicate_code', 'warn', 'error')"); s.commit()
+    V['an_application_makes_a_duplicate_an_error_at_approve'] = refused(s, "select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs6, B, cs6), 'is also added in')
+    V['a_missing_required_attribute_stops_an_approval'] = refused(s, "select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs6, B, cs6), 'has no legacy_code')
+    s.q("update ul.check_severity set at_approve = 'warn' where tenant_id = ul.t() and check_code = 'duplicate_code'")
+    s.q("insert into ul.check_severity values (ul.t(), 1, 'required_missing', 'warn', 'warn')"); s.commit()
+    s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs6, B, cs6)); s.commit()
+    V['an_application_sets_its_own_severity'] = s.one("select status from ul.change_set where tenant_id = ul.t() and change_set_id = %s", (cs6,)) == 'approved'
     return finish(R, f'{RESULTS}/t27_master_data.json')
 
 

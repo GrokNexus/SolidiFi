@@ -286,6 +286,8 @@ begin
   perform ul.cs_draft(p_cs);
   -- decision 181: the dimension's policy says who may request
   perform ul.cs_policy_check(p_cs, 'submit', (select created_by from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs));
+  -- decision 226: a finding that is an error at submit stops it
+  perform ul.cs_stage_gate(p_cs, 'submit');
   update ul.change_set set status = 'submitted' where tenant_id = ul.t() and change_set_id = p_cs;
 end $$;
 
@@ -307,6 +309,8 @@ begin
       c.title, v_who, v_n), detail = jsonb_build_object('change_set', p_cs, 'gains', v_n)::text; end if;
   -- decision 181: the dimension's policy says who approves
   perform ul.cs_policy_check(p_cs, 'approve', p_approver);
+  -- decision 226: a finding that is an error at approve stops it
+  perform ul.cs_stage_gate(p_cs, 'approve');
   t := ul.begin_commit(p_approver, 'config', p_preview_hash);
   update ul.change_set set status = 'approved', approved_by = p_approver, approved_tx = t, preview_hash = p_preview_hash
   where tenant_id = ul.t() and change_set_id = p_cs;

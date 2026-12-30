@@ -1550,6 +1550,114 @@
     ]
    }
   },
+  "/v1/change-sets/{cs}/findings/{item}/{check}/acknowledge": {
+   "post": {
+    "description": "Decision 226: acknowledge a warning on an item, recorded with who and when; an error is fixed, not acknowledged.",
+    "operationId": "cs_acknowledge_v1_change_sets__cs__findings__item___check__acknowledge_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "cs",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Cs",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "item",
+      "required": true,
+      "schema": {
+       "title": "Item",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "check",
+      "required": true,
+      "schema": {
+       "title": "Check",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "note",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Note"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Commit"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Cs Acknowledge",
+    "tags": [
+     "catalogue"
+    ]
+   }
+  },
   "/v1/change-sets/{cs}/items": {
    "post": {
     "operationId": "cs_stage_v1_change_sets__cs__items_post",
@@ -3432,6 +3540,68 @@
      }
     },
     "summary": "Model Document",
+    "tags": [
+     "catalogue"
+    ]
+   }
+  },
+  "/v1/my-issues": {
+   "get": {
+    "description": "Decision 226: the open findings in the change sets this person wrote.",
+    "operationId": "my_issues_v1_my_issues_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rows"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "My Issues",
     "tags": [
      "catalogue"
     ]

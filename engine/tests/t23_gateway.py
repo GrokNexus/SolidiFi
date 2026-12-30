@@ -173,6 +173,18 @@ def main():
     G['an_operation_through_the_gateway'] = dict(status=op.status_code, result=op.json(), operations=opv.get('operations'),
         ok=op.status_code == 200 and op.json().get('matched') == 1 and (opv.get('operations') or [{}])[0].get('matched') == 1
            and sorted(l['op'] for l in opv.get('links', [])) == ['add', 'end'])
+    # decision 226: a member added in two open requests is a warning at submit, acknowledged and listed in my issues
+    w1 = pl.post('/v1/change-sets', json=dict(kind='catalogue', title='Team one', effective='2026-08-01')).json().get('change_set')
+    w2 = pl.post('/v1/change-sets', json=dict(kind='catalogue', title='Team two', effective='2026-08-01')).json().get('change_set')
+    for w in (w1, w2):
+        pl.post(f'/v1/change-sets/{w}/items', json=dict(kind='member', op='add', key={'dim': 'CostCentre', 'code': 'CC_GW_TEAM'}, after={'state': 'active'}))
+    f1 = pl.get(f'/v1/change-sets/{w1}').json().get('findings', [])
+    mi1 = pl.get('/v1/my-issues').json()
+    ak = pl.post(f'/v1/change-sets/{w1}/findings/1/duplicate_code/acknowledge', params=dict(note='checked with the other team'))
+    mi2 = pl.get('/v1/my-issues').json()
+    G['findings_acknowledged_and_my_issues'] = dict(findings=f1, ack=ak.status_code, before=len(mi1.get('rows', [])), after=len(mi2.get('rows', [])),
+        ok=[(f['check_code'], f['severity']) for f in f1] == [('duplicate_code', 'warn')] and ak.status_code == 200
+           and len(mi2['rows']) == len(mi1['rows']) - 1 and any(r['title'] == 'Team two' for r in mi2['rows']))
     # decision 184: the picker asks for a label set and a date; a dimension without that set gives no label
     ml = pl.get('/v1/members', params=dict(dimension='CostCentre', parent='CCG_OpsUS', labels='name', date='2026-06-30'))
     G['members_take_a_label_set'] = dict(status=ml.status_code, columns=ml.json().get('columns'),

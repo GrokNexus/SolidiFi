@@ -71,6 +71,10 @@ export const csApply = (cs: string) =>
 export const csApprove = (cs: string, body: ChangeSetApprove) =>
   call<ChangeSetRef>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/approve`, undefined, body);
 
+/** Cs Acknowledge */
+export const csAcknowledge = (cs: string, item: number, check: string, query: { note?: string | null } = {}) =>
+  call<Commit>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/findings/${encodeURIComponent(item)}/${encodeURIComponent(check)}/acknowledge`, query);
+
 /** Cs Stage */
 export const csStage = (cs: string, body: ChangeItemStage) =>
   call<ChangeItemRef>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/items`, undefined, body);
@@ -158,6 +162,10 @@ export const model = () =>
 /** Model Document */
 export const modelDocument = (model: string) =>
   call<Record<string, unknown>>('GET', `/v1/models/${encodeURIComponent(model)}`);
+
+/** My Issues */
+export const myIssues = () =>
+  call<Rows>('GET', `/v1/my-issues`);
 
 /** Sign Out */
 export const signOut = () =>
