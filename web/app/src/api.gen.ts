@@ -20,6 +20,7 @@ export type SignIn = { "person": string };
 export type SpreadPreview = { "cell": Record<string, unknown>; "holds"?: string[]; "profile"?: string | null; "total": string };
 export type SubmitCells = { "cells": GridCell[]; "context"?: Record<string, string>; "read_at": number; "request_id": string };
 export type SubmitForm = { "cells": Record<string, unknown>[]; "read_at": number; "request_id": string };
+export type TreeImport = { "absent"?: string; "csv": string; "date"?: string | null; "layout"?: string; "title"?: string | null };
 
 export class GatewayError extends Error {
   constructor(public status: number, public problem: Problem) { super(problem.message); }
@@ -148,6 +149,14 @@ export const modelDocument = (model: string) =>
 /** Sign Out */
 export const signOut = () =>
   call<Record<string, unknown>>('POST', `/v1/sign-out`);
+
+/** Tree Export */
+export const treeExport = (tree: string, query: { date?: string | null; tx?: number | null; labels?: string | null; layout?: string; format?: string } = {}) =>
+  call<unknown>('GET', `/v1/trees/${encodeURIComponent(tree)}/export`, query);
+
+/** Tree Import */
+export const treeImport = (tree: string, body: TreeImport) =>
+  call<Record<string, unknown>>('POST', `/v1/trees/${encodeURIComponent(tree)}/import`, undefined, body);
 
 /** Valid Members */
 export const validMembers = (query: { period: string; dimension: string; cell: string }) =>

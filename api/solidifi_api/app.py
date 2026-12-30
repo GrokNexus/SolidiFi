@@ -15,7 +15,7 @@ Configuration is read from the environment only; no secret is ever in the repo o
   SOLIDIFI_DEV_LOGINS         local development only: JSON {"Planner": "<login>", ...}; turns on POST /v1/dev/sign-in
   SOLIDIFI_WEB_DIST           optional: a built web/app folder served at /
 """
-import base64, datetime, hashlib, hmac, json, logging, os, re, time, uuid
+import base64, csv, datetime, hashlib, hmac, io, json, logging, os, re, time, uuid
 from dataclasses import dataclass, field
 from typing import Any, Optional, Union
 
@@ -215,6 +215,41 @@ class Rows(BaseModel):
     rows: list[dict[str, Any]]
 
 
+class TreeImport(BaseModel):
+    """Decision 185: a tree file to diff into one change request."""
+    date: Optional[str] = Field(None, description='the date the file describes, YYYY-MM-DD (today by default); the request takes effect then')
+    title: Optional[str] = None
+    layout: str = Field('parent_child', description='"parent_child" (columns member and parent) or "levels" (one column per level, the top first)')
+    csv: str = Field(description='the file, comma separated with a header row; members named by code or by a label of any set')
+    absent: str = Field('keep', description='"keep" members the file leaves out, or "end" their place in the tree')
+
+
+def tree_rows(layout: str, text: str) -> list[dict[str, Optional[str]]]:
+    """Decision 185: a parent-child or one-column-per-level file as parent-child rows, each member once."""
+    rd = list(csv.reader(io.StringIO(text)))
+    if not rd:
+        return []
+    head, body = [h.strip().lower() for h in rd[0]], [r for r in rd[1:] if any(c.strip() for c in r)]
+    out: dict[str, Optional[str]] = {}
+    if layout == 'parent_child':
+        if 'member' not in head:
+            raise ValueError('a parent-child file has a member column (and a parent column)')
+        im, ip = head.index('member'), head.index('parent') if 'parent' in head else None
+        for r in body:
+            m = r[im].strip()
+            p = r[ip].strip() if ip is not None and ip < len(r) and r[ip].strip() else None
+            if m:
+                out[m] = p
+    elif layout == 'levels':
+        for r in body:
+            path = [c.strip() for c in r if c.strip()]
+            for i, m in enumerate(path):
+                out.setdefault(m, path[i - 1] if i else None)
+    else:
+        raise ValueError('layout is parent_child or levels')
+    return [{'member': m, 'parent': p} for m, p in out.items()]
+
+
 def _plain(v):
     """No float ever leaves the gateway: a numeric is an integer when it is one, otherwise its exact text."""
     from decimal import Decimal
@@ -378,6 +413,36 @@ def create_app(settings: Settings) -> FastAPI:
         cols, rows = call(request, login, 'select * from ledger.members(%s, %s, %s, %s, %s, %s::date)',
                           (dimension, parent, search, hierarchy, labels, date))
         return Rows(columns=cols, rows=rows)
+
+    @app.get('/v1/trees/{tree}/export', tags=['grid'], responses=R)
+    def tree_export(request: Request, tree: str, date: Optional[str] = None, tx: Optional[int] = None, labels: Optional[str] = None,
+                    layout: str = Query('parent_child', description='parent_child or levels'),
+                    format: str = Query('json', description='json or csv'), login: str = Depends(who)):
+        """Decision 185: a tree as of a date (and a commit), parent-child or one column per level, as JSON rows or a CSV file."""
+        cols, rows = call(request, login, 'select * from ledger.structure_export(%s, %s::date, %s, %s)', (tree, date, tx, labels))
+        if layout not in ('parent_child', 'levels') or format not in ('json', 'csv'):
+            return JSONResponse(status_code=422, content={'error': 'layout is parent_child or levels, and format json or csv'})
+        if layout == 'levels':
+            width = max((len(r['path']) for r in rows), default=0)
+            cols = [f'level_{i + 1}' for i in range(width)]
+            rows = [dict(zip(cols, r['path'])) for r in rows]
+        if format == 'csv':
+            buf = io.StringIO()
+            w = csv.DictWriter(buf, fieldnames=cols if layout == 'levels' else ['member', 'parent', 'label'], extrasaction='ignore')
+            w.writeheader(); w.writerows(rows)
+            return Response(content=buf.getvalue(), media_type='text/csv')
+        return Rows(columns=cols, rows=rows)
+
+    @app.post('/v1/trees/{tree}/import', tags=['grid'], responses=R)
+    def tree_import(request: Request, tree: str, body: TreeImport = Body(...), login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 185: a tree file diffed against the tree on its date into one change request (a draft to submit)."""
+        try:
+            rows = tree_rows(body.layout, body.csv)
+        except (ValueError, csv.Error) as x:
+            return JSONResponse(status_code=422, content={'error': str(x)})
+        _, out = call(request, login, 'select ledger.structure_import(%s, %s::date, %s, %s, %s) as r',
+                      (tree, body.date, json.dumps(rows), body.title, body.absent))
+        return out[0]['r']
 
     @app.post('/v1/grids/{grid}/view', tags=['grid'], response_model=GridPageV2, responses=R)
     def grid_view(request: Request, grid: str, body: GridView = Body(...), login: str = Depends(who)):

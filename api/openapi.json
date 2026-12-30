@@ -892,6 +892,56 @@
     ],
     "title": "SubmitForm",
     "type": "object"
+   },
+   "TreeImport": {
+    "description": "Decision 185: a tree file to diff into one change request.",
+    "properties": {
+     "absent": {
+      "default": "keep",
+      "description": "\"keep\" members the file leaves out, or \"end\" their place in the tree",
+      "title": "Absent",
+      "type": "string"
+     },
+     "csv": {
+      "description": "the file, comma separated with a header row; members named by code or by a label of any set",
+      "title": "Csv",
+      "type": "string"
+     },
+     "date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the date the file describes, YYYY-MM-DD (today by default); the request takes effect then",
+      "title": "Date"
+     },
+     "layout": {
+      "default": "parent_child",
+      "description": "\"parent_child\" (columns member and parent) or \"levels\" (one column per level, the top first)",
+      "title": "Layout",
+      "type": "string"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     }
+    },
+    "required": [
+     "csv"
+    ],
+    "title": "TreeImport",
+    "type": "object"
    }
   }
  },
@@ -3076,6 +3126,234 @@
     "summary": "Sign Out",
     "tags": [
      "identity"
+    ]
+   }
+  },
+  "/v1/trees/{tree}/export": {
+   "get": {
+    "description": "Decision 185: a tree as of a date (and a commit), parent-child or one column per level, as JSON rows or a CSV file.",
+    "operationId": "tree_export_v1_trees__tree__export_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "tree",
+      "required": true,
+      "schema": {
+       "title": "Tree",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Date"
+      }
+     },
+     {
+      "in": "query",
+      "name": "tx",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Tx"
+      }
+     },
+     {
+      "in": "query",
+      "name": "labels",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Labels"
+      }
+     },
+     {
+      "description": "parent_child or levels",
+      "in": "query",
+      "name": "layout",
+      "required": false,
+      "schema": {
+       "default": "parent_child",
+       "description": "parent_child or levels",
+       "title": "Layout",
+       "type": "string"
+      }
+     },
+     {
+      "description": "json or csv",
+      "in": "query",
+      "name": "format",
+      "required": false,
+      "schema": {
+       "default": "json",
+       "description": "json or csv",
+       "title": "Format",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Tree Export",
+    "tags": [
+     "grid"
+    ]
+   }
+  },
+  "/v1/trees/{tree}/import": {
+   "post": {
+    "description": "Decision 185: a tree file diffed against the tree on its date into one change request (a draft to submit).",
+    "operationId": "tree_import_v1_trees__tree__import_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "tree",
+      "required": true,
+      "schema": {
+       "title": "Tree",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TreeImport"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Tree Import V1 Trees  Tree  Import Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Tree Import",
+    "tags": [
+     "grid"
     ]
    }
   },

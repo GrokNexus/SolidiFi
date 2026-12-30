@@ -127,6 +127,19 @@ def main():
     md = pl.get('/v1/model').json()
     G['model'] = dict(grids=[g['code'] for g in md['grids']], ok='opex_tree' in [g['code'] for g in md['grids']] and md['units']['USD']['scale'] == 2)
     mb = pl.get('/v1/members', params=dict(dimension='CostCentre', parent='CCG_OpsUS')).json()
+    # decision 185: a tree exports as JSON or CSV, parent-child or by level, and a file comes back as one change request
+    ej = pl.get('/v1/trees/cc_rollup/export', params=dict(date='2026-06-30'))
+    ec = pl.get('/v1/trees/cc_rollup/export', params=dict(date='2026-06-30', format='csv'))
+    el = pl.get('/v1/trees/cc_rollup/export', params=dict(date='2026-06-30', layout='levels', format='csv'))
+    tree_rows_ = ej.json().get('rows', [])
+    leaf = next((r for r in tree_rows_ if r['member'] == ccs[0]), None)
+    other_grp = next((r['member'] for r in tree_rows_ if r['member'].startswith('CCG') and leaf and r['member'] != leaf['parent']), None)
+    body = 'member,parent\n' + '\n'.join(f"{r['member']},{(other_grp if r['member'] == ccs[0] else r['parent']) or ''}" for r in tree_rows_)
+    im = pl.post('/v1/trees/cc_rollup/import', json=dict(date='2026-07-01', title='Move one cost centre', csv=body))
+    G['trees_export_and_import'] = dict(export=ej.status_code, csv=ec.headers.get('content-type'), levels_head=el.text.splitlines()[0] if el.status_code == 200 else el.status_code,
+                                        imported=im.json() if im.status_code == 200 else im.text[:200],
+                                        ok=ej.status_code == 200 and ec.text.startswith('member,parent,label') and el.text.startswith('level_1')
+                                        and im.status_code == 200 and im.json().get('changes') == 1 and im.json().get('moved') == [ccs[0]])
     # decision 184: the picker asks for a label set and a date; a dimension without that set gives no label
     ml = pl.get('/v1/members', params=dict(dimension='CostCentre', parent='CCG_OpsUS', labels='name', date='2026-06-30'))
     G['members_take_a_label_set'] = dict(status=ml.status_code, columns=ml.json().get('columns'),

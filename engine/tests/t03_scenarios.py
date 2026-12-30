@@ -344,6 +344,33 @@ def approval_rules(s, e):
             and l.valid @> date '2026-07-15'""", (cc,)) == other
     except Exception as x:
         s.rollback(); r['d181_the_subtree_owner_approves'] = dict(ok=False, got=str(x)[:200])
+    # decision 185: a tree exports as of any date, and a file of it comes back as one change request of its differences
+    exp = lambda d: [list(x) for x in s.q("select member, parent, depth from ul.structure_export(1, 'cc_rollup', %s)", (d,))]
+    before = exp(date(2026, 8, 31)); s.commit()
+    rows = [{'member': m, 'parent': p_} for m, p_, d_ in before]
+    leaves = [x for x in rows if x['parent'] and x['member'].startswith('CC_')]
+    groups = sorted({x['parent'] for x in leaves})
+    a, b_ = leaves[0], leaves[-1]
+    a['parent'] = next(g_ for g_ in groups if g_ != a['parent'])
+    b_['parent'] = next(g_ for g_ in groups if g_ != b_['parent'])
+    rows.append({'member': 'CC_IMPORTED', 'parent': groups[0]})
+    try:
+        res = s.one("select ul.structure_import(1, 'cc_rollup', %s, %s, 'Import of the cost-centre tree', %s)", (date(2026, 9, 1), json.dumps(rows), req))
+        s.commit()
+        r['d185_a_file_with_three_changes_is_one_request_of_three'] = dict(result=res, ok=res['changes'] == 3 and sorted(res['moved']) == sorted([a['member'], b_['member']])
+                                                                      and res['added'] == ['CC_IMPORTED'])
+        cs6 = res['change_set']
+        s.q("select ul.cs_submit(%s)", (cs6,)); fp6 = s.one("select ul.cs_fingerprint(%s)", (cs6,))
+        s.q("select ul.cs_approve(%s, %s, %s)", (cs6, lead, fp6)); s.q("select ul.cs_apply(%s, %s)", (cs6, admin)); s.commit()
+        after = {m: p_ for m, p_, d_ in exp(date(2026, 9, 15))}
+        r['d185_export_as_of_a_past_date_equals_the_tree_then'] = exp(date(2026, 8, 31)) == before
+        r['d185_the_import_applied'] = dict(a=after.get(a['member']), b=after.get(b_['member']), new=after.get('CC_IMPORTED'),
+                                            ok=after.get(a['member']) == a['parent'] and after.get(b_['member']) == b_['parent'] and after.get('CC_IMPORTED') == groups[0])
+        again = s.one("select ul.structure_import(1, 'cc_rollup', %s, %s, 'Same file again', %s)", (date(2026, 9, 15), json.dumps(rows), req))
+        r['d185_the_same_file_again_changes_nothing'] = again['changes'] == 0
+        s.rollback()
+    except Exception as x:
+        s.rollback(); r['d185_a_file_with_three_changes_is_one_request_of_three'] = dict(ok=False, got=str(x)[:300])
     return r
 
 
