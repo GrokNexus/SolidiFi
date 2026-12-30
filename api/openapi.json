@@ -139,7 +139,7 @@
     "properties": {
      "action": {
       "additionalProperties": true,
-      "description": "{\"set\": {\"attr\", \"value\"}}, {\"clear\": attr} or {\"move_under\": {\"parent\", \"tree\"}}",
+      "description": "{\"set\": {\"attr\", \"value\"}}, {\"clear\": attr}, {\"copy\": {\"from\", \"to\"}}, {\"lookup\": {\"attr\", \"table\"}}, {\"retire\": true}, {\"move_under\": {\"parent\", \"tree\"}}, {\"insert_level\": {\"tree\", \"code\", \"parent\"}} or {\"remove_level\": {\"tree\"}}",
       "title": "Action",
       "type": "object"
      },

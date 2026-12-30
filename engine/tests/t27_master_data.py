@@ -44,6 +44,7 @@ def main():
         {'dim': 'Entity', 'code': 'founded_in', 'type': 'list', 'allowed': ['US', 'GB', 'DE'], 'checks': {'set_once': True}},
         {'dim': 'Entity', 'code': 'reporting_class', 'type': 'list', 'allowed': ['A', 'B', 'C'], 'platform': True},
         {'dim': 'CostCentre', 'code': 'legacy_code', 'type': 'text', 'checks': {'unique': True}},
+        {'dim': 'CostCentre', 'code': 'region_note', 'type': 'text'},
         {'dim': 'CostCentre', 'code': 'region', 'type': 'list', 'allowed': ['AMER', 'EMEA', 'APAC', 'NONE'], 'inherit': 'cc_rollup', 'default': 'NONE'}]},
         'master data definitions')
     s.commit()
@@ -197,6 +198,40 @@ def main():
         ok=all(val(m, '2026-10-31') == ['APAC', 'inherited', g1] for m in g3_leaves if m != extra))
     O['an_action_outside_the_three_refused'] = refused(s, "select ul.cs_stage_op(ul.cs_open(1, 'catalogue', 'x', '2026-11-01', %s), 'CostCentre', 'leaf', %s, %s)",
                                                       (A, json.dumps({'rename': 'x'}), A), 'an operation sets an attribute')
+    # ---------------------------------------------------------------- 215, 216: copy, a lookup table, retire, a level in and out
+    go = lambda c_: (s.q("select ul.cs_submit(%s)", (c_,)), s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (c_, B, c_)), s.commit(),
+                     s.q("select ul.cs_apply(%s, %s)", (c_, A)), s.commit())
+    note = lambda code, d='2026-11-30': s.one("""select value #>> '{}' from ul.member_attr where tenant_id = ul.t() and member_id = %s and attr_id = %s
+        and tx_to is null and valid @> %s::date""", (mid('CostCentre', code), aid('region_note'), d))
+    k1 = s.one("select ul.cs_open(1, 'catalogue', 'Copy region to the note', '2026-11-01', %s)", (A,))
+    r_copy = s.one("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (k1, f'children({g2})', json.dumps({'copy': {'from': 'region', 'to': 'region_note'}}), A))
+    go(k1)
+    kids2 = sel(f'children({g2})', '2026-11-01')
+    O['copy_from_another_attribute'] = dict(result=r_copy, got=[note(c_) for c_ in kids2], ok=bool(kids2) and all(note(c_) == val(c_, '2026-11-30')[0] for c_ in kids2))
+    k2 = s.one("select ul.cs_open(1, 'catalogue', 'Notes from a table', '2026-11-01', %s)", (A,))
+    table_ = {c_: f'note {i}' for i, c_ in enumerate(kids2)}
+    O['a_table_missing_a_member_refused'] = refused(s, "select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)",
+                                                    (k2, f'children({g2})', json.dumps({'lookup': {'attr': 'region_note', 'table': dict(list(table_.items())[1:])}}), A), 'gives no value')
+    s.q("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (k2, f'children({g2})', json.dumps({'lookup': {'attr': 'region_note', 'table': table_}}), A))
+    go(k2)
+    O['set_from_a_lookup_table'] = all(note(c_) == v_ for c_, v_ in table_.items())
+    before = sorted(map(tuple, s.q("select member, parent from ul.structure_export(1, 'cc_rollup', '2026-11-30')")))
+    k3 = s.one("select ul.cs_open(1, 'reorg', 'A level under the second group', '2026-12-01', %s)", (A,))
+    r_ins = s.one("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (k3, f'children({g2})', json.dumps({'insert_level': {'tree': 'cc_rollup', 'code': 'CCG_Level', 'parent': g2}}), A))
+    go(k3)
+    O['insert_a_level'] = dict(result=r_ins, top=sel(f'children({g2})', '2026-12-05'), below=sel('children(CCG_Level)', '2026-12-05'),
+                               ok=sel(f'children({g2})', '2026-12-05') == ['CCG_Level'] and sel('children(CCG_Level)', '2026-12-05') == kids2)
+    k4 = s.one("select ul.cs_open(1, 'reorg', 'Take the level out again', '2026-12-15', %s)", (A,))
+    s.q("select ul.cs_stage_op(%s, 'CostCentre', 'member(CCG_Level)', %s, %s)", (k4, json.dumps({'remove_level': {'tree': 'cc_rollup'}}), A))
+    go(k4)
+    after = sorted(map(tuple, s.q("select member, parent from ul.structure_export(1, 'cc_rollup', '2026-12-20')")))
+    O['removing_the_level_leaves_the_tree_as_it_was'] = dict(diff=sorted(set(before) ^ set(after)), ok=after == before
+        and s.one("select ul.state_at(member_id, '2026-12-20') from ul.member where tenant_id = ul.t() and code = 'CCG_Level'") == 'retired')
+    k5 = s.one("select ul.cs_open(1, 'catalogue', 'Retire one cost centre', '2026-12-20', %s)", (A,))
+    s.q("select ul.cs_stage_op(%s, 'CostCentre', %s, '{\"retire\": true}', %s)", (k5, f'member({kids2[-1]})', A))
+    go(k5)
+    O['retire_what_the_selector_picks'] = s.one("select ul.state_at(member_id, '2026-12-25') from ul.member where tenant_id = ul.t() and code = %s", (kids2[-1],)) == 'retired' \
+        and s.one("select ul.state_at(member_id, '2026-12-19') from ul.member where tenant_id = ul.t() and code = %s", (kids2[-1],)) != 'retired'
     # ---------------------------------------------------------------- 226: validation by stage
     V = R['validation'] = {}
     s.q("update ul.attr_definition set required = true where tenant_id = ul.t() and code = 'legacy_code'"); s.commit()
