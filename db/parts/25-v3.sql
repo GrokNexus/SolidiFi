@@ -4727,6 +4727,45 @@ begin
   return v;
 end $$;
 
+-- Decision 176: the closure cache by structure epoch (see ul.closure). hierarchy_closure holds one closure per edge set;
+-- structure_epoch says which edge set a link type has on which dates, as at which commits.
+alter table ul_cache.hierarchy_closure drop column valid, drop column tx, add column edge_hash bytea not null,
+  alter column weight type numeric;
+drop index if exists ul_cache.hierarchy_closure_tenant_id_hierarchy_id_ancestor_id_idx;
+create index hierarchy_closure_by_hash on ul_cache.hierarchy_closure (tenant_id, link_type_id, edge_hash);
+create unlogged table ul_cache.structure_epoch (
+  tenant_id uuid not null, link_type_id int not null, valid daterange not null, tx int8range not null, edge_hash bytea not null);
+create index structure_epoch_lookup on ul_cache.structure_epoch (tenant_id, link_type_id);
+-- a commit on a link type closes its current epochs that reach past the earliest date it changes: reads as at earlier
+-- commits keep them, later reads build new ones. A link ended by a change set changes only from the date the change set
+-- ends it (its earlier part is written again, the same edge, while the change set applies, and is no change)
+create function ul.structure_epoch_close() returns trigger language plpgsql as $$
+declare v_cs uuid := nullif(current_setting('ul.cs_applying', true), '')::uuid;
+begin
+  update ul_cache.structure_epoch e set tx = int8range(lower(e.tx), greatest(lower(e.tx), x.t))
+  from (select n.link_type_id,
+               min(coalesce(case when tg_op = 'UPDATE' and v_cs is not null then
+                              (select lower(s.valid) from ul.link s where s.tenant_id = n.tenant_id and s.change_set_id = v_cs
+                                 and s.cs_op = 'end' and s.ends_link_id = n.link_id order by s.link_id desc limit 1) end,
+                            lower(n.valid), '-infinity'::date)) lo,
+               max(coalesce(n.tx_to, n.tx_from)) t
+        from new_rows n where n.change_set_id is null
+          and not (tg_op = 'INSERT' and v_cs is not null
+                   and exists (select 1 from ul.link e join ul.link o on o.tenant_id = e.tenant_id and o.link_id = e.ends_link_id
+                     where e.tenant_id = n.tenant_id and e.change_set_id = v_cs and e.cs_op = 'end'
+                     and o.link_type_id = n.link_type_id and o.from_member_id is not distinct from n.from_member_id
+                     and o.to_member_id is not distinct from n.to_member_id and o.qualifier_member_id is not distinct from n.qualifier_member_id
+                     and o.weight = n.weight and o.valid @> n.valid))
+        group by n.link_type_id) x
+  where e.tenant_id = ul.t() and e.link_type_id = x.link_type_id and upper_inf(e.tx)
+    and (upper(e.valid) is null or upper(e.valid) > x.lo);
+  return null;
+end $$;
+create trigger link_epoch_close_ins after insert on link referencing new table as new_rows
+  for each statement execute function ul.structure_epoch_close();
+create trigger link_epoch_close_upd after update on link referencing new table as new_rows
+  for each statement execute function ul.structure_epoch_close();
+
 -- Decision 179: each tree's coverage. Complete when its link type requires a parent for every active member
 -- (min_per_from 1, the declaration ul.run_checks already reads) or when a model names it (decision 177); partial
 -- otherwise (a presentation tree, as the default's book tree is).
@@ -5069,14 +5108,10 @@ begin
   -- leaves they had then, and the groups summed. The rows shown are the tree on the display date either way. Not yet:
   -- a context parent and parent accounts still read the display date's tree, and as_of and as_is hand no history on
   -- by lineage.
-  -- the default by basis: a grid that reads only actuals (the observed basis) reads as booked; one that reads a plan,
-  -- forecast or what-if reads as of the span's end (a projected leaf's own structure date is not kept yet)
-  v_struct := coalesce(p_view->'structure', g->'structure',
-    case when not exists (select 1 from jsonb_array_elements_text(coalesce(v_flt->'Scenario', g->'scenarios', '[]')) x
-                          left join ul.scenario sc on sc.tenant_id = b.tenant_id and sc.code = x
-                          where sc.scenario_class is distinct from 'actual')
-              and jsonb_array_length(coalesce(v_flt->'Scenario', g->'scenarios', '[]')) > 0
-         then '"as_was"'::jsonb else '"as_of"'::jsonb end);
+  -- the default: as of the span's end, declared on the page. Decision 176's gate (as_was at most 1.3x a one-date read)
+  -- measured 1.35x to 1.63x warm and 24x cold (benchmarks/structure, 2026-12-30), so a grid reads as booked only when
+  -- asked; consolidation reads as booked
+  v_struct := coalesce(p_view->'structure', g->'structure', '"as_of"'::jsonb);
   v_sdate := case when jsonb_typeof(v_struct) = 'object' then (v_struct->>'as_of')::date when v_struct #>> '{}' = 'as_is' then current_date else v_date end;
   if jsonb_typeof(v_struct) = 'object' and v_sdate is null or jsonb_typeof(v_struct) = 'string' and v_struct #>> '{}' not in ('as_was', 'as_of', 'as_is') then
     raise exception 'structure is "as_was", "as_of", "as_is" or {"as_of": date}' using errcode = 'UL422'; end if;
@@ -5088,27 +5123,49 @@ begin
   truncate _gv_leaves0;
   insert into _gv_leaves0 select n.dim, n.code, n.leaves from _gv_node n where not n.is_leaf;
   if v_struct #>> '{}' = 'as_was' and exists (select 1 from _gv_node n where not n.is_leaf and n.dim <> 'Account') then
-    for r in select p.label, p.ends from ul.period p join ul.application a on a.tenant_id = p.tenant_id and a.calendar_id = p.calendar_id
-             where a.tenant_id = b.tenant_id and a.application_id = b.application_id and p.grain = 'period'
-               and p.starts >= (select min(p0.starts) from ul.period p0 where p0.tenant_id = b.tenant_id and p0.grain = 'period' and p0.label = coalesce(p_view->>'from', g->>'from'))
-               and p.ends <= (select max(p1.ends) from ul.period p1 where p1.tenant_id = b.tenant_id and p1.grain = 'period' and p1.label = coalesce(p_view->>'to', g->>'to', p_view->>'from', g->>'from'))
-             order by p.ends loop
+    -- the periods are grouped by the edge set each tree has at their end (decision 176's epochs, one lookup each) and by
+    -- the dates the dimension's members change state; each group's tree is then read once
+    declare v_lts jsonb := '{}'; v_l int;
+    begin
       foreach d in array v_tree loop
         continue when d = 'Account';
-        insert into _gv_lv select r.ends, d, t.code, t.leaves
-          from ul.grid_tree(b.application_id, d, spec->d || coalesce(jsonb_build_object('model', coalesce(g->>'model', g->'writable'->>'model')), '{}'),
-                            p_view->'expanded'->d, r.ends, v_cut) t
-          where exists (select 1 from _gv_node n where n.dim = d and n.code = t.code and not n.is_leaf);
+        begin
+          v_l := ul.named_tree(b.application_id, (select dim_id from ul.dim where tenant_id = b.tenant_id and application_id = b.application_id and code = d),
+                               coalesce(spec->d->>'model', g->>'model', g->'writable'->>'model'), spec->d->>'hierarchy');
+        exception when sqlstate 'UL422' then v_l := null; end;
+        if v_l is not null then v_lts := v_lts || jsonb_build_object(d, v_l); end if;
       end loop;
-    end loop;
-    insert into _gv_grp
-    with sig as (select p.label, p.ends, md5(coalesce((select string_agg(l.dim || ':' || l.code || ':' || l.leaves::text, '|' order by l.dim, l.code)
-                                                       from _gv_lv l where l.ends = p.ends), '')) s
-                 from ul.period p where p.tenant_id = b.tenant_id and p.grain = 'period' and p.ends in (select distinct ends from _gv_lv)),
-         chg as (select sig.*, case when sig.s is distinct from lag(sig.s) over (order by sig.ends) then 1 else 0 end is_new from sig),
-         run as (select chg.*, sum(chg.is_new) over (order by chg.ends) grp_no from chg)
-    select run.grp_no, (array_agg(run.label order by run.ends))[1], (array_agg(run.label order by run.ends desc))[1], max(run.ends)
-    from run group by run.grp_no;
+      insert into _gv_grp
+      with per as (select p.label, p.ends from ul.period p join ul.application a on a.tenant_id = p.tenant_id and a.calendar_id = p.calendar_id
+                   where a.tenant_id = b.tenant_id and a.application_id = b.application_id and p.grain = 'period'
+                     and p.starts >= (select min(p0.starts) from ul.period p0 where p0.tenant_id = b.tenant_id and p0.grain = 'period' and p0.label = coalesce(p_view->>'from', g->>'from'))
+                     and p.ends <= (select max(p1.ends) from ul.period p1 where p1.tenant_id = b.tenant_id and p1.grain = 'period' and p1.label = coalesce(p_view->>'to', g->>'to', p_view->>'from', g->>'from'))),
+           sig as (select per.label, per.ends,
+                          (select string_agg(x.key || ':' || coalesce(encode(ul.closure_epoch(x.value::int, per.ends, v_cut), 'hex'), per.ends::text), '|' order by x.key)
+                           from jsonb_each_text(v_lts) x)
+                          || ':' || (select count(*) from ul.member_state ms join ul.member mm on mm.tenant_id = ms.tenant_id and mm.member_id = ms.member_id
+                                     join ul.dim dd on dd.tenant_id = mm.tenant_id and dd.dim_id = mm.dim_id and dd.application_id = b.application_id and dd.code = any (v_tree)
+                                     where ms.tenant_id = b.tenant_id and ms.tx_to is null and lower(ms.valid) <= per.ends) s
+                   from per),
+           chg as (select sig.*, case when sig.s is distinct from lag(sig.s) over (order by sig.ends) then 1 else 0 end is_new from sig),
+           run as (select chg.*, sum(chg.is_new) over (order by chg.ends) grp_no from chg)
+      select run.grp_no, (array_agg(run.label order by run.ends))[1], (array_agg(run.label order by run.ends desc))[1], max(run.ends)
+      from run group by run.grp_no;
+    end;
+    -- one tree read per group, at the group's last period's end
+    if (select count(*) from _gv_grp) > 1 then
+      for r in select x.ends from _gv_grp x loop
+        foreach d in array v_tree loop
+          continue when d = 'Account';
+          insert into _gv_lv select r.ends, d, t.code, t.leaves
+            from ul.grid_tree(b.application_id, d, spec->d || coalesce(jsonb_build_object('model', coalesce(g->>'model', g->'writable'->>'model')), '{}'),
+                              p_view->'expanded'->d, r.ends, v_cut) t
+            where exists (select 1 from _gv_node n where n.dim = d and n.code = t.code and not n.is_leaf);
+        end loop;
+      end loop;
+    else
+      truncate _gv_grp;   -- one tree over the whole span: read as the display date's
+    end if;
   end if;
   if not exists (select 1 from _gv_grp) then
     insert into _gv_grp values (1, null, null, v_sdate);

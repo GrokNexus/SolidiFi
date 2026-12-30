@@ -499,8 +499,9 @@ def meridian(R):
     W['the_page_names_its_structure'] = dict(was=was['structure'], now=now['structure'],
                                              ok=was['structure']['basis'] == 'as_was' and was['structure']['trees'] == 2 and now['structure']['basis'] == 'as_of')
     act = view(ap, 'cc_moved_actual')
-    W['actuals_read_as_booked_by_default_plans_as_of'] = dict(actual=act['structure'], plan=now['structure'],
-                                                             ok=act['structure']['basis'] == 'as_was' and now['structure']['basis'] == 'as_of')
+    # decision 176's gate failed (benchmarks/structure): every grid reads as of its last period unless it asks for as_was
+    W['grids_read_as_of_their_last_period_by_default'] = dict(actual=act['structure'], plan=now['structure'],
+                                                             ok=act['structure']['basis'] == 'as_of' and now['structure']['basis'] == 'as_of')
     jan = view(ap, 'cc_moved', {'structure': {'as_of': '2026-01-31'}})
     W['as_of_a_date_reads_that_tree'] = by_cc(jan).get((('CCG_OpsUS',), (q2,))) == want(old_l, q2)
     W['a_wrong_structure_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('cc_moved', json.dumps({'structure': 'sometimes'})), 'structure is')
@@ -508,6 +509,13 @@ def meridian(R):
     # read as of June, its February is handed over by those shares, split by largest remainder
     split = [c for c in old_after if want([c], q1)][0]
     s_us, s_eu = [c for c in old_after if c != split][0], new_l[0]
+    # decision 176: the closure cache by structure epoch; a commit from 1 April closes the epochs after it only
+    ccl = s.one("select ul.lt(1, 'cc_rollup')")
+    for d in ('2026-02-28', '2026-06-30'):
+        s.q("select count(*) from ul.closure(%s, %s)", (ccl, d))
+    s.commit()
+    ep = lambda d: s.one("""select upper_inf(tx) from ul_cache.structure_epoch where tenant_id = ul.t() and link_type_id = %s and valid @> %s::date
+                             order by lower(tx) desc limit 1""", (ccl, d))
     cs = s.one("select ul.cs_open(1, 'structure', 'Split a cost centre', %s, %s)", ('2026-04-01', adm))
     lid = s.one("""select l.link_id from ul.link l where l.tenant_id = ul.t() and l.change_set_id is null and l.tx_to is null
                      and l.link_type_id = ul.lt(1, 'cc_rollup') and l.from_member_id = %s and l.valid @> date '2026-04-01'""", (cid(split),))
@@ -515,6 +523,22 @@ def meridian(R):
     s.q("select ul.cs_add(%s, 'cc_lineage', %s, %s, 0.7, %s)", (cs, cid(split), cid(s_us), json.dumps({'kind': 'split'})))
     s.q("select ul.cs_add(%s, 'cc_lineage', %s, %s, 0.3, %s)", (cs, cid(split), cid(s_eu), json.dumps({'kind': 'split'})))
     s.q("select ul.cs_submit(%s)", (cs,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs, ppl[0], cs)); s.q("select ul.cs_apply(%s, %s)", (cs, adm))
+    s.commit()
+    W['a_commit_closes_only_the_later_epochs'] = dict(epochs=[f"february {'open' if ep('2026-02-28') else 'closed'}", f"june {'open' if ep('2026-06-30') else 'closed'}"],
+                                                       ok=ep('2026-02-28') is True and ep('2026-06-30') is False)
+    s.commit()
+    bad = []
+    cut = s.one("select max(tx) from ul.commit_log where tenant_id = ul.t()")
+    for d in ('2026-01-31', '2026-03-31', '2026-04-01', '2026-06-30', '2026-12-31'):
+        for tx in (None, cut):
+            for _ in range(2):   # the first read builds the epoch, the second reads it
+                a = sorted(map(tuple, s.q("select descendant_id, ancestor_id, depth, weight from ul.closure(%s, %s, %s)", (ccl, d, tx))))
+            w_ = sorted(map(tuple, s.q("select descendant_id, ancestor_id, depth, weight from ul.closure_walk(%s, %s, %s)", (ccl, d, tx))))
+            if a != w_ or not a:
+                bad.append((d, tx, len(a), len(w_)))
+    s.commit()
+    W['the_cached_closure_equals_the_walk_on_every_epoch'] = dict(bad=bad, epochs=s.one("""select count(*) from ul_cache.structure_epoch where tenant_id = ul.t()
+                                                                   and link_type_id = %s""", (ccl,)), ok=not bad)
     s.commit()
     v = int(want([split], q1) or 0)
     from fractions import Fraction as Fr

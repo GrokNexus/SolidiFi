@@ -54,7 +54,12 @@ begin raise exception '%', p_message; end $$;
 
 -- Transitive closure of one hierarchy-like link type (every ancestor of every member, with depth and product weight).
 -- Decision 101: a hierarchy deeper than 64 levels, or a cycle, is refused instead of being cut off silently.
-create function ul.closure(p_type int, p_date date, p_tx bigint default null, p_cs uuid default null)
+-- Decision 176: closures are cached per structure epoch. A tree is constant between the dates its links start or end
+-- and the commits that change them, so a read finds the epoch around its date and commit (ul_cache.structure_epoch)
+-- and reads the closure built once for that epoch's edge set (ul_cache.hierarchy_closure, by edge hash): equal trees
+-- share one. On a miss it builds both. A read of a change set's staged links is never cached. A commit on a link type
+-- closes the current epochs from its earliest changed date (ul.structure_epoch_close).
+create function ul.closure_walk(p_type int, p_date date, p_tx bigint default null, p_cs uuid default null)
 returns table (descendant_id int, ancestor_id int, depth int, weight numeric) language sql stable as $$
   with recursive lk as materialized (select from_member_id, to_member_id, weight from ul.links_at(p_date, p_tx, p_cs) where link_type_id = p_type),
   up as (
@@ -63,6 +68,58 @@ returns table (descendant_id int, ancestor_id int, depth int, weight numeric) la
     select up.d, lk.to_member_id, up.n + 1, up.w * lk.weight from up join lk on lk.from_member_id = up.a where up.n < 65)
   select d, a, n, case when n > 64 then ul.fail_numeric(format('link type %s: a hierarchy deeper than 64 levels or a cycle above member %s (decision 101)', p_type, d)) else w end
   from up $$;
+
+-- the edge set a link type has on a date as at a commit (its epoch's), building the epoch and its closure on a miss
+create function ul.closure_epoch(p_type int, p_date date, p_tx bigint default null) returns bytea language plpgsql as $$
+declare v_t uuid := ul.t(); v_hash bytea; v_lo date; v_hi date; v_tlo bigint; v_thi bigint;
+begin
+  select e.edge_hash into v_hash from ul_cache.structure_epoch e
+  where e.tenant_id = v_t and e.link_type_id = p_type and e.valid @> p_date
+    and (case when p_tx is null then upper_inf(e.tx) else e.tx @> p_tx end)
+  limit 1;
+  -- a read in its own snapshot (repeatable read, decision 102) or a read-only transaction uses the cache and builds
+  -- nothing, so that it writes nothing: the caller walks the tree instead
+  if v_hash is null and (current_setting('transaction_isolation') <> 'read committed' or current_setting('transaction_read_only') = 'on') then
+    return null;
+  end if;
+  if v_hash is null then
+    select decode(md5(coalesce(string_agg(l.from_member_id || '>' || l.to_member_id || ':' || l.weight, ',' order by l.from_member_id, l.to_member_id, l.weight), '')), 'hex')
+      into v_hash from ul.links_at(p_date, p_tx) l where l.link_type_id = p_type;
+    -- the epoch: the dates around p_date where this type's links neither start nor end, and the commits around p_tx
+    with vis as (select l.valid, l.tx_from, l.tx_to from ul.link l
+                 where l.tenant_id = v_t and l.link_type_id = p_type and l.change_set_id is null
+                   and ((p_tx is null and l.tx_to is null) or (p_tx is not null and l.tx @> p_tx))),
+         b as (select lower(valid) d from vis where lower(valid) is not null union select upper(valid) from vis where upper(valid) is not null)
+    select (select max(d) from b where d <= p_date), (select min(d) from b where d > p_date) into v_lo, v_hi;
+    with b as (select l.tx_from x from ul.link l where l.tenant_id = v_t and l.link_type_id = p_type and l.change_set_id is null
+               union select l.tx_to from ul.link l where l.tenant_id = v_t and l.link_type_id = p_type and l.change_set_id is null and l.tx_to is not null)
+    select (select max(x) from b where p_tx is null or x <= p_tx), case when p_tx is not null then (select min(x) from b where x > p_tx) end into v_tlo, v_thi;
+    -- one builder per edge set: a closure built twice would count every ancestor twice
+    perform pg_advisory_xact_lock(hashtextextended(v_t::text || ':' || p_type || ':' || encode(v_hash, 'hex'), 176));
+    if not exists (select 1 from ul_cache.structure_epoch e where e.tenant_id = v_t and e.link_type_id = p_type and e.edge_hash = v_hash) then
+      insert into ul_cache.hierarchy_closure (tenant_id, link_type_id, edge_hash, descendant_id, ancestor_id, depth, weight)
+      select v_t, p_type, v_hash, w.descendant_id, w.ancestor_id, w.depth, w.weight from ul.closure_walk(p_type, p_date, p_tx) w;
+    end if;
+    insert into ul_cache.structure_epoch (tenant_id, link_type_id, valid, tx, edge_hash)
+    values (v_t, p_type, daterange(v_lo, v_hi), int8range(coalesce(v_tlo, 0), v_thi), v_hash);
+  end if;
+  return v_hash;
+end $$;
+
+create function ul.closure(p_type int, p_date date, p_tx bigint default null, p_cs uuid default null)
+returns table (descendant_id int, ancestor_id int, depth int, weight numeric) language plpgsql as $$
+declare v_hash bytea;
+begin
+  if p_cs is not null or p_date is null then
+    return query select * from ul.closure_walk(p_type, p_date, p_tx, p_cs); return;
+  end if;
+  v_hash := ul.closure_epoch(p_type, p_date, p_tx);
+  if v_hash is null then
+    return query select * from ul.closure_walk(p_type, p_date, p_tx); return;
+  end if;
+  return query select h.descendant_id, h.ancestor_id, h.depth::int, h.weight from ul_cache.hierarchy_closure h
+    where h.tenant_id = ul.t() and h.link_type_id = p_type and h.edge_hash = v_hash;
+end $$;
 
 -- The value a member-typed attribute used to give: the one member a mapping link points at
 create function ul.mapped(p_app int, p_type_code text, p_member int, p_date date, p_tx bigint default null)
