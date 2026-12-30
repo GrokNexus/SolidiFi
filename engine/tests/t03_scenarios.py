@@ -344,6 +344,23 @@ def approval_rules(s, e):
             and l.valid @> date '2026-07-15'""", (cc,)) == other
     except Exception as x:
         s.rollback(); r['d181_the_subtree_owner_approves'] = dict(ok=False, got=str(x)[:200])
+    # decision 181: a policy on one link type, approved by a role. Moving a cost centre's location takes a location
+    # steward as well as the subtree's owner; the owner without the role is refused, and approves once given it
+    L.apply({'roles': [{'code': 'location_steward', 'name': 'Location steward'}],
+             'definitions': [dict(kind='approval_policy', code='cc_location_links', applies_to='links', link_type='cc_location',
+                                  approve='role:location_steward')]}, 'location policy')
+    s.commit()
+    cs6 = s.one("select ul.cs_open(1, 'reorg', 'Move to Lulea', %s, %s)", (date(2026, 8, 1), req))
+    s.q("select ul.cs_move(%s, 'cc_location', %s, %s)", (cs6, cc, mid(e, 'Location', 'LULEA'))); s.q("select ul.cs_submit(%s)", (cs6,)); s.commit()
+    fp6 = s.one("select ul.cs_fingerprint(%s)", (cs6,))
+    r['d181_link_type_policy_needs_the_role'] = refused(s, "select ul.cs_approve(%s, %s, %s)", (cs6, lead, fp6), 'role location_steward')
+    L.apply({'roles': [{'code': 'location_steward', 'principals': ['CC Lead'], 'from': '2026-01-01'}]}, 'a steward'); s.commit()
+    try:
+        s.q("select ul.cs_approve(%s, %s, %s)", (cs6, lead, s.one("select ul.cs_fingerprint(%s)", (cs6,)))); s.q("select ul.cs_apply(%s, %s)", (cs6, admin)); s.commit()
+        r['d181_the_role_holder_approves'] = dict(ok=e.code[[l[3] for l in e.links(date(2026, 8, 15)) if l[1] == cc
+                                                                                       and e.ltype_code[l[0]] == 'cc_location'][0]] == 'LULEA')
+    except Exception as x:
+        s.rollback(); r['d181_the_role_holder_approves'] = dict(ok=False, got=str(x)[:200])
     # decision 185: a tree exports as of any date, and a file of it comes back as one change request of its differences
     exp = lambda d: [list(x) for x in s.q("select member, parent, depth from ul.structure_export(1, 'cc_rollup', %s)", (d,))]
     before = exp(date(2026, 8, 31)); s.commit()

@@ -96,6 +96,16 @@ class Loader:
             self.upgrading = bool(s.one("select 1 from ul.vendor_pack_install where tenant_id = ul.t() and pack_code = %s", (vp['code'],)))
             s.q("select ul.vendor_pack_begin(%s, %s, %s::jsonb, %s)", (vp['code'], vp['version'], json.dumps(pack, sort_keys=True), self.actor))
             self.vendor = vp['code']
+        # function roles (decision 181's approval by a role): {code, name, principals: [names], from}
+        for r in pack.get('roles', []):
+            rid = s.one("select role_id from ul.role where tenant_id = ul.t() and application_id = %s and code = %s", (self.app, r['code']))
+            if rid is None:
+                rid = s.one("""insert into ul.role (tenant_id, role_id, application_id, code, name)
+                               select ul.t(), coalesce(max(role_id), 0) + 1, %s, %s, %s from ul.role where tenant_id = ul.t() returning role_id""",
+                            (self.app, r['code'], r.get('name', r['code'])))
+            for nm in r.get('principals', []):
+                s.q("""insert into ul.principal_role (tenant_id, principal_id, role_id, valid, tx_from)
+                       values (ul.t(), %s, %s, daterange(%s::date, null), %s)""", (self.principal(nm), rid, r.get('from'), self.tx))
         for u in pack.get('units', []):
             if self.unit(u['code']) is None:
                 s.q("insert into ul.unit (tenant_id, unit_id, code, kind, scale) values (ul.t(), %s, %s, %s, %s)",
