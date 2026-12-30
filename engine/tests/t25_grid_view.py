@@ -684,6 +684,28 @@ def meridian(R):
                                                'reads one structure date')
     Lz['a_lens_on_an_unknown_set_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('opex_tree', json.dumps({'lens': {'with': ['00000000-0000-0000-0000-000000000000']}})),
                                                      'not an open request')
+    # several sets in order: a second request moves another cost centre out, and the two read together; where two move
+    # the same member, the later in the list wins
+    mover2 = cc_leaves[1]
+    g3 = s.one("""select ul.member_code(l.to_member_id) from ul.link l where l.tenant_id = ul.t() and l.link_type_id = ul.lt(1, 'cc_rollup')
+        and l.tx_to is null and l.change_set_id is null and l.valid @> date '2026-03-31' and ul.member_code(l.to_member_id) like 'CCG%%'
+        and ul.member_code(l.to_member_id) not in ('CCG_OpsUS', %s) limit 1""", (eu_grp,))
+    mv = lambda cs_, who_, to_: s.q("select ul.cs_move(%s, 'cc_rollup', (select member_id from ul.member where tenant_id = ul.t() and code = %s), (select member_id from ul.member where tenant_id = ul.t() and code = %s))", (cs_, who_, to_))
+    csl2 = s.one("select ul.cs_open(1, 'structure', 'What if a second one moved', '2026-01-01', %s)", (adm,)); mv(csl2, mover2, eu_grp)
+    csl3 = s.one("select ul.cs_open(1, 'structure', 'What if the first went elsewhere', '2026-01-01', %s)", (adm,)); mv(csl3, mover_l, g3 or eu_grp); s.commit()
+    both = view(ap, 'opex_tree', {'structure': 'as_of', 'lens': {'with': [str(csl), str(csl2)]}})
+    want_b = claims_sum(s, 'Plan', ['OpsUS'], ['Rent'], ['FY2026 P03'], {'CostCentre': [c_ for c_ in cc_leaves if c_ not in (mover_l, mover2)]})
+    Lz['two_sets_read_together'] = dict(got=table(both).get((('CCG_OpsUS', 'Rent'), ('FY2026 P03',))), want=want_b,
+        ok=want_b not in (want_l, want_p) and table(both).get((('CCG_OpsUS', 'Rent'), ('FY2026 P03',))) == want_b
+           and [x['title'] for x in both['structure']['with']] == ['What if one cost centre moved', 'What if a second one moved'])
+    par_ = lambda sets: s.one("""select ul.member_code(to_member_id) from ul.links_at_sets('2026-03-31', null, %s::uuid[])
+        where link_type_id = ul.lt(1, 'cc_rollup') and from_member_id = (select member_id from ul.member where tenant_id = ul.t() and code = %s)""", (sets, mover_l))
+    Lz['the_later_set_wins'] = dict(first_then_third=par_([csl, csl3]), third_then_first=par_([csl3, csl]),
+                                    ok=par_([csl, csl3]) == (g3 or eu_grp) and par_([csl3, csl]) == eu_grp and g3 is not None)
+    Lz['a_set_named_twice_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('opex_tree', json.dumps({'lens': {'with': [str(csl), str(csl)]}})), 'each change set once')
+    for c_ in (csl2, csl3):
+        s.q("update ul.change_set set status = 'withdrawn' where tenant_id = ul.t() and change_set_id = %s", (c_,))
+    s.commit()
 
     # ---------------------------------------------------------------- 208: compare today with after through the request
     Cz = R['compare'] = {}

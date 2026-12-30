@@ -4840,11 +4840,46 @@ create function ul.tree_outside(p_lt int, p_date date, p_tx bigint default null)
                     and st.semantic = 'lineage' where s.from_member_id = m.member_id)
     and not ul.is_derived_tree(p_lt)) z $$;
 
+-- Decision 207: a lens reads through several unapplied change sets, in order. The main line less every link any of them
+-- ends, plus every link they add; where two sets give a member a parent in the same tree, the later set's wins.
+create function ul.links_at_sets(p_date date, p_tx bigint, p_sets uuid[])
+returns table (link_id bigint, link_type_id int, from_member_id int, to_member_id int, weight numeric, props jsonb, staged bool)
+language sql stable as $$
+  select l.link_id, l.link_type_id, l.from_member_id, l.to_member_id, l.weight, l.props, false
+  from ul.link l
+  where l.tenant_id = ul.t() and l.change_set_id is null and l.valid @> p_date
+    and ((p_tx is null and l.tx_to is null) or (p_tx is not null and l.tx @> p_tx))
+    and not exists (select 1 from ul.link e where e.tenant_id = l.tenant_id and e.change_set_id = any (p_sets)
+                      and e.cs_op = 'end' and e.ends_link_id = l.link_id and e.valid @> p_date)
+  union all
+  select a.link_id, a.link_type_id, a.from_member_id, a.to_member_id, a.weight, a.props, true
+  from (select a.*, row_number() over (partition by a.link_type_id, a.from_member_id, case when t.semantic = 'hierarchy' then 0 else a.link_id end
+                                       order by array_position(p_sets, a.change_set_id) desc) rn
+        from ul.link a join ul.link_type t on t.tenant_id = a.tenant_id and t.link_type_id = a.link_type_id
+        where a.tenant_id = ul.t() and a.change_set_id = any (p_sets) and a.cs_op = 'add' and a.valid @> p_date) a
+  where a.rn = 1 $$;
+
+-- the closure a lens reads: today's (cached) with no set, the one set's walk, or the walk over several sets
+create function ul.closure_lens(p_type int, p_date date, p_tx bigint, p_sets uuid[])
+returns table (descendant_id int, ancestor_id int, depth int, weight numeric) language plpgsql as $$
+begin
+  if coalesce(cardinality(p_sets), 0) <= 1 then
+    return query select * from ul.closure(p_type, p_date, p_tx, p_sets[1]); return;
+  end if;
+  return query with recursive lk as materialized (select x.from_member_id lf, x.to_member_id lt_, x.weight lw from ul.links_at_sets(p_date, p_tx, p_sets) x
+                                                 where x.link_type_id = p_type),
+    up as (select lk.lf ud, lk.lt_ ua, 1 as un, lk.lw uw from lk
+           union all
+           select up.ud, lk.lt_, up.un + 1, up.uw * lk.lw from up join lk on lk.lf = up.ua where up.un < 65)
+    select up.ud, up.ua, up.un, case when up.un > 64 then ul.fail_numeric(format('link type %s: a hierarchy deeper than 64 levels or a cycle above member %s (decision 101)', p_type, up.ud)) else up.uw end
+    from up;
+end $$;
+
 create function ul.grid_tree(p_app int, p_dim text, p_spec jsonb, p_expanded jsonb, p_date date, p_tx bigint)
 returns table (code text, ord int, depth int, is_leaf bool, has_children bool, expanded bool, parent text, leaves text[])
 language plpgsql as $$
 declare v_dim int; v_lt int; s text; fn text; arg text; v_top text[]; v_exp text; v_lv int := 0; m text[];
-        v_cs uuid := nullif(current_setting('ul.lens_cs', true), '')::uuid;   -- decision 207: a lens's change set
+        v_sets uuid[] := string_to_array(nullif(current_setting('ul.lens_cs', true), ''), ',')::uuid[];   -- decision 207: a lens's change sets
 begin
   select d.dim_id into v_dim from ul.dim d where d.tenant_id = ul.t() and d.application_id = p_app and d.code = p_dim;
   if v_dim is null then raise exception 'no dimension %', p_dim; end if;
@@ -4869,7 +4904,7 @@ begin
     -- decision 182: a derived tree's edges come from its members' list attributes on the date
     insert into _gt_edge select d.child, d.parent, 0 from ul.derived_edges(v_lt, p_date, p_tx) d;
   elsif v_lt is not null then
-    insert into _gt_edge select l.from_member_id, l.to_member_id, coalesce(k.sort, 0) from ul.links_at(p_date, p_tx, v_cs) l
+    insert into _gt_edge select l.from_member_id, l.to_member_id, coalesce(k.sort, 0) from ul.links_at_sets(p_date, p_tx, coalesce(v_sets, '{}')) l
       left join ul.link k on k.tenant_id = ul.t() and k.link_id = l.link_id where l.link_type_id = v_lt;
   end if;
   if jsonb_typeof(p_spec->'set') = 'array' then
@@ -4917,7 +4952,7 @@ begin
     from w join _gt_edge e on e.parent = w.id
     where w.depth < 64 and (v_exp = 'all' or (v_exp = 'levels' and w.depth < v_lv) or coalesce(p_expanded, '[]') ? ul.member_code(w.id))),
   lf as (select c.ancestor_id, array_agg(ul.member_code(c.descendant_id) order by ul.member_code(c.descendant_id)) l
-         from ul.closure(coalesce(v_lt, -1), p_date, p_tx, v_cs) c where not exists (select 1 from _gt_edge e where e.parent = c.descendant_id)
+         from ul.closure_lens(coalesce(v_lt, -1), p_date, p_tx, v_sets) c where not exists (select 1 from _gt_edge e where e.parent = c.descendant_id)
          group by c.ancestor_id)
   select ul.member_code(w.id), w.path, w.depth,
          not exists (select 1 from _gt_edge e where e.parent = w.id),
@@ -5072,7 +5107,7 @@ declare b ul.login_binding := ul.bind_login(); g jsonb; v_defv int; v_rows text[
         v_page int := greatest(coalesce((p_view->>'page')::int, 1), 1); v_sz int; v_total int; v_lt int; v_tx bigint := 0;
         v_flt jsonb; v_rw text[]; v_cl text[]; v_cur text; v_sup text; out jsonb; v_hasvar bool;
         v_keys jsonb; v_vals text[]; v_ok bool; v_capped bool := false; v_pers text[]; ax text; v_dl text[];
-        v_struct jsonb; v_sdate date; v_grp jsonb; v_lens uuid; v_lens_meta jsonb := '[]'; v_after jsonb;
+        v_struct jsonb; v_sdate date; v_grp jsonb; v_lens uuid[]; v_lens_meta jsonb := '[]'; v_after jsonb;
 begin
   -- decision 208 (first part): compare reads the same page through the request (the lens) first, then today's, and
   -- adds the after value and the change of every cell today's page shows
@@ -5080,18 +5115,24 @@ begin
     if p_view ? 'lens' then raise exception 'compare reads today against a request: give the request in compare, not in lens' using errcode = 'UL422'; end if;
     v_after := ledger.grid_view(p_grid, (p_view - 'compare') || jsonb_build_object('lens', p_view->'compare'));
   end if;
-  -- decision 207 (first part): a lens reads the same leaf facts through an unapplied change set's structure, nothing
-  -- copied; one set for now, applied to the overlay of the structure date. It reads with the reader's access as it is.
+  -- decision 207: a lens reads the same leaf facts through unapplied change sets' structure, in the order given (where two
+  -- move the same member, the later wins), nothing copied, over the structure date. It reads with the reader's access as it is.
   if p_view ? 'lens' then
-    if jsonb_typeof(p_view->'lens'->'with') <> 'array' or jsonb_array_length(p_view->'lens'->'with') <> 1 then
-      raise exception 'a lens names one change set for now: {"with": [change set]}' using errcode = 'UL422'; end if;
-    begin v_lens := (p_view->'lens'->'with'->>0)::uuid;
+    if jsonb_typeof(p_view->'lens'->'with') <> 'array' or jsonb_array_length(p_view->'lens'->'with') = 0 then
+      raise exception 'a lens names its change sets in order: {"with": [change set, ...]}' using errcode = 'UL422'; end if;
+    begin v_lens := array(select x::uuid from jsonb_array_elements_text(p_view->'lens'->'with') with ordinality j(x, o) order by o);
     exception when invalid_text_representation then raise exception 'a lens names a change set by its id' using errcode = 'UL422'; end;
-    select jsonb_build_array(jsonb_build_object('change_set', c.change_set_id, 'title', c.title, 'status', c.status)) into v_lens_meta
-    from ul.change_set c where c.tenant_id = b.tenant_id and c.application_id = b.application_id and c.change_set_id = v_lens
+    if cardinality(v_lens) <> (select count(distinct x) from unnest(v_lens) x) then
+      raise exception 'a lens names each change set once' using errcode = 'UL422'; end if;
+    select jsonb_agg(jsonb_build_object('change_set', c.change_set_id, 'title', c.title, 'status', c.status) order by array_position(v_lens, c.change_set_id))
+    into v_lens_meta from ul.change_set c where c.tenant_id = b.tenant_id and c.application_id = b.application_id and c.change_set_id = any (v_lens)
       and c.status in ('draft', 'submitted', 'approved');
-    if v_lens_meta is null then raise exception 'change set % is not an open request of this application', v_lens using errcode = 'UL422'; end if;
-    perform set_config('ul.lens_cs', v_lens::text, true);
+    if coalesce(jsonb_array_length(v_lens_meta), 0) <> cardinality(v_lens) then
+      raise exception 'change set % is not an open request of this application',
+        (select x from unnest(v_lens) x where not exists (select 1 from ul.change_set c where c.tenant_id = b.tenant_id and c.application_id = b.application_id
+                                                           and c.change_set_id = x and c.status in ('draft', 'submitted', 'approved')) limit 1)
+        using errcode = 'UL422'; end if;
+    perform set_config('ul.lens_cs', array_to_string(v_lens, ','), true);
   else
     perform set_config('ul.lens_cs', '', true);
   end if;
@@ -5173,7 +5214,7 @@ begin
                               left join ul.member pa on pa.tenant_id = b.tenant_id and pa.code = e.key
                                 and pa.dim_id = (select dd.dim_id from ul.dim dd where dd.tenant_id = b.tenant_id and dd.application_id = b.application_id and dd.role = 'account')
                               left join ul.member pd on pd.tenant_id = b.tenant_id and pd.code = u.code and pd.dim_id = pa.dim_id
-                              left join ul.closure(v_lt, v_date, v_cut, v_lens) w on w.ancestor_id = pa.member_id and w.descendant_id = pd.member_id)
+                              left join ul.closure_lens(v_lt, v_date, v_cut, v_lens) w on w.ancestor_id = pa.member_id and w.descendant_id = pd.member_id)
      where u.dim = 'Account';
   end if;
   -- decision 175: one structure argument. "as_of" rolls every period up through
@@ -5347,7 +5388,7 @@ begin
     from _gv_node n
     join ul.member pm on pm.tenant_id = b.tenant_id and pm.code = n.code
     join ul.dim pd on pd.tenant_id = pm.tenant_id and pd.dim_id = pm.dim_id and pd.application_id = b.application_id and pd.role = 'account'
-    join ul.closure(v_lt, v_date, v_cut, v_lens) w on w.ancestor_id = pm.member_id
+    join ul.closure_lens(v_lt, v_date, v_cut, v_lens) w on w.ancestor_id = pm.member_id
     join ul.member m on m.tenant_id = b.tenant_id and m.member_id = w.descendant_id
     join (select (case when 'Account' = any (v_rows) then c0.rk - 'Account' else c0.rk end) rk,
                  (case when 'Account' = any (v_cols) then c0.ck - 'Account' else c0.ck end) ck,
