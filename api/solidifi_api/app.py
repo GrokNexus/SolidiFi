@@ -458,6 +458,13 @@ def create_app(settings: Settings) -> FastAPI:
         cols, rows = call(request, login, 'select * from ledger.member_select(%s, %s, %s::date, %s)', (dimension, expr, date, hierarchy))
         return Rows(columns=cols, rows=rows)
 
+    @app.get('/v1/members/match', tags=['structure'], response_model=Rows, responses=R)
+    def member_match(request: Request, dimension: str, code: Optional[str] = None, name: Optional[str] = None, system: Optional[str] = None,
+                     key: Optional[str] = None, date: Optional[str] = None, login: str = Depends(who)):
+        """Decision 219: candidates for a new member before it is added: by a source key, a normalised name and the code's pattern."""
+        cols, rows = call(request, login, 'select * from ledger.match_candidates(%s, %s, %s, %s, %s, %s::date)', (dimension, code, name, system, key, date))
+        return Rows(columns=cols, rows=rows)
+
     @app.get('/v1/structure/dimensions', tags=['structure'], responses=R)
     def structure_dimensions(request: Request, date: Optional[str] = None, login: str = Depends(who)) -> list[dict[str, Any]]:
         """The Structure workspace's dimension list: members, label sets and trees with their coverage (decisions 179, 182, 184)."""

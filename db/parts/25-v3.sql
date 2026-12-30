@@ -8765,3 +8765,47 @@ begin
   return v_kept;
 end $$;
 
+-- Decision 219 (first part): match before add and before import. Candidates for a new member among the dimension's
+-- members on a date: by a source system's key (score 100), by a label equal once normalised (case, & and "and",
+-- punctuation and spacing ignored: 90), by the code's pattern (letters and numbers alike, leading zeros, separators and
+-- case ignored: 70). Ranking with AI, accept, reject and skip, and the merge by a lineage link are not built yet.
+create function ul.norm_name(p_text text) returns text language sql immutable as $$
+  select btrim(regexp_replace(regexp_replace(lower(replace(coalesce(p_text, ''), '&', ' and ')), '[^[:alnum:]]+', ' ', 'g'), '\s+', ' ', 'g')) $$;
+create function ul.norm_code(p_code text) returns text language sql immutable as $$
+  select regexp_replace(regexp_replace(lower(coalesce(p_code, '')), '[^[:alnum:]]+', '', 'g'), '(^|[^0-9])0+([0-9])', '\1\2', 'g') $$;
+
+create function ul.match_candidates(p_app int, p_dim text, p_code text, p_name text, p_system text default null, p_key text default null,
+                                    p_date date default current_date)
+returns table (member text, label text, score int, reasons text[]) language sql stable as $$
+  with d as (select dim_id from ul.dim where tenant_id = ul.t() and application_id = p_app and code = p_dim),
+  hit as (
+    select ul.member_by_source((select system_id from ul.external_system where tenant_id = ul.t() and code = p_system), (select dim_id from d), p_key, p_date) mid,
+           100 sc, 'source key' why
+    where p_system is not null and p_key is not null
+    union all
+    select ma.member_id, 90, 'same name, normalised' from ul.member_attr ma
+    join ul.attr_definition a on a.tenant_id = ma.tenant_id and a.attr_id = ma.attr_id and a.role = 'label' and a.dim_id = (select dim_id from d)
+    where ma.tenant_id = ul.t() and ma.tx_to is null and ma.model_id is null and ma.valid @> p_date and p_name is not null
+      and ul.norm_name(ma.value #>> '{}') = ul.norm_name(p_name)
+    union all
+    select m.member_id, 70, 'code pattern' from ul.member m
+    where m.tenant_id = ul.t() and m.dim_id = (select dim_id from d) and p_code is not null and ul.norm_code(m.code) = ul.norm_code(p_code)
+      and m.code <> p_code)
+  select ul.member_code(h.mid), (select ma.value #>> '{}' from ul.member_attr ma join ul.attr_definition a on a.tenant_id = ma.tenant_id and a.attr_id = ma.attr_id
+                                 and a.role = 'label' and a.source_system_id is null
+                                 where ma.tenant_id = ul.t() and ma.member_id = h.mid and ma.tx_to is null and ma.valid @> p_date order by a.code limit 1),
+         max(h.sc), array_agg(distinct h.why order by h.why)
+  from hit h where h.mid is not null group by h.mid order by 3 desc, 1 $$;
+
+create function ledger.match_candidates(p_dim text, p_code text default null, p_name text default null, p_system text default null,
+                                        p_key text default null, p_date date default null)
+returns table (member text, label text, score int, reasons text[]) language plpgsql stable security definer
+set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login(); v_sens text;
+begin
+  select d.sensitivity into v_sens from ul.dim d where d.tenant_id = b.tenant_id and d.application_id = b.application_id and d.code = p_dim;
+  if v_sens is null then raise exception 'no dimension %', p_dim using errcode = 'UL404'; end if;
+  if not ul.cleared(v_sens) then raise exception 'dimension % is of % data; this caller may not read it', p_dim, v_sens using errcode = 'UL403'; end if;
+  return query select * from ul.match_candidates(b.application_id, p_dim, p_code, p_name, p_system, p_key, coalesce(p_date, current_date));
+end $$;
+

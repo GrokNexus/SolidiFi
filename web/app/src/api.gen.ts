@@ -155,6 +155,10 @@ export const setLabelSet = (query: { set?: string | null } = {}) =>
 export const members = (query: { dimension: string; parent?: string | null; search?: string | null; hierarchy?: string | null; labels?: string | null; date?: string | null }) =>
   call<Rows>('GET', `/v1/members`, query);
 
+/** Member Match */
+export const memberMatch = (query: { dimension: string; code?: string | null; name?: string | null; system?: string | null; key?: string | null; date?: string | null }) =>
+  call<Rows>('GET', `/v1/members/match`, query);
+
 /** Member Select */
 export const memberSelect = (query: { dimension: string; expr: string; date?: string | null; hierarchy?: string | null }) =>
   call<Rows>('GET', `/v1/members/select`, query);

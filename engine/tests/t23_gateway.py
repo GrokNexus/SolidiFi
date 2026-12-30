@@ -206,6 +206,9 @@ def main():
     ls1, ls2 = pl.put('/v1/me/label-set', params={'set': 'no_such_set'}), pl.put('/v1/me/label-set')
     G['a_readers_label_set_is_checked_and_cleared'] = dict(unknown=ls1.status_code, cleared=ls2.status_code,
                                                            ok=ls1.status_code == 422 and ls2.status_code == 200 and ls2.json() == {'label_set': None})
+    mm = pl.get('/v1/members/match', params=dict(dimension='CostCentre', code=ccs[0].upper()))
+    G['match_candidates_before_an_add'] = dict(status=mm.status_code, rows=mm.json().get('rows'),
+        ok=mm.status_code == 200 and mm.json()['columns'] == ['member', 'label', 'score', 'reasons'] and [r['member'] for r in mm.json()['rows']] == [ccs[0]])
     G['members'] = dict(got=[r['code'] for r in mb['rows']], ok=[r['code'] for r in mb['rows']] == ccs[:4] and mb['columns'][0] == 'code')
     v1 = pl.post('/v1/grids/opex_tree/view', json={'expanded': {'CostCentre': ['CCG_OpsUS']}}).json()
     keys = [(r['key']['CostCentre'], r['key']['Account']) for r in v1['rows']]

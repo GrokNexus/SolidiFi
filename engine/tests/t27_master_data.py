@@ -317,6 +317,19 @@ def main():
            and s.one("select ul.map_inbound_member(%s, 'cost_centre', 'CostCentre', 'plat-ops', '2027-08-15')", (erp,)) is None)
     M['a_source_label_set_takes_a_label_only'] = refused(s, "update ul.attr_definition set source_system_id = %s where tenant_id = ul.t() and code = 'region_note'", (erp,), 'source_label')
     s.q("update ul.change_set set status = 'withdrawn' where tenant_id = ul.t() and change_set_id = %s", (k15,)); s.commit()
+    # 219: match before add: a normalised name, the code's pattern and the source key find the existing member
+    t4 = s.begin(A)
+    s.q("select ul.dated_set('ul.member_attr', %s, %s, '2027-01-01', %s)",
+        (json.dumps({'member_id': mid('CostCentre', picked[2]), 'attr_id': aid('cc_name')}), json.dumps({'value': 'Freight and haulage'}), t4)); s.commit()
+    mc = lambda **k: [list(r_) for r_ in s.q("select * from ul.match_candidates(1, 'CostCentre', %s, %s, %s, %s, '2027-09-15')",
+                                               (k.get('code'), k.get('name'), k.get('system'), k.get('key')))]
+    M['a_new_name_finds_the_same_name_normalised'] = dict(got=mc(name='Freight & Haulage'), ok=[r_[0] for r_ in mc(name='Freight & Haulage')] == [picked[2]]
+                                                         and mc(name='Freight & Haulage')[0][2] == 90)
+    M['a_code_finds_its_pattern'] = dict(got=mc(code=picked[2].upper().replace('_', '-').replace('-0', '-')),
+        ok=[r_[0] for r_ in mc(code=picked[2].upper().replace('_', '-').replace('-0', '-'))] == [picked[2]])
+    M['a_source_key_ranks_first'] = dict(got=mc(name='Freight & Haulage', system='ERP', key='plat-ops'),
+        ok=[r_[0] for r_ in mc(name='Freight & Haulage', system='ERP', key='plat-ops')] == [tmpl, picked[2]])
+    M['nothing_like_it_finds_nothing'] = mc(name='Snow removal', code='CC_Snow_01') == []
     # ---------------------------------------------------------------- 226: validation by stage
     V = R['validation'] = {}
     s.q("update ul.attr_definition set required = true where tenant_id = ul.t() and code = 'legacy_code'"); s.commit()
