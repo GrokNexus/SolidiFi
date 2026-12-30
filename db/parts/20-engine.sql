@@ -591,9 +591,12 @@ create unlogged table ul_cache.agent_capability (
   built_tx bigint not null,
   primary key (tenant_id, application_id, principal_id, capability, member_id));
 
-create function ul.derive_security(p_app int, p_date date) returns int language plpgsql as $$
+-- Decision 186: access through a hierarchy reads the structure as it is (as_is): with no date the trees of today, so
+-- whoever owns a member now reads its whole history; a date is the structure date (a test or a replay)
+create function ul.derive_security(p_app int, p_date date default null) returns int language plpgsql as $$
 declare n int; tx bigint := (select max(tx) from ul.commit_log where tenant_id = ul.t());
 begin
+  p_date := coalesce(p_date, current_date);
   delete from ul_cache.security_allow where tenant_id = ul.t()
     and model_id in (select model_id from ul.model where tenant_id = ul.t() and application_id = p_app);
   insert into ul_cache.security_allow (tenant_id, principal_id, model_id, dim_id, member_id, access, built_tx)

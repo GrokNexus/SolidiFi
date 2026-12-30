@@ -143,6 +143,33 @@ def security(s, e):
     r['planner_scoped_entities_in_claims'] = sorted(e.code[x] for (x,) in pl.q("select distinct entity_id from ul.claim where tenant_id = ul.t()"))
     r['planner_scoped_tb_entities'] = sorted({e.code[x[0]] for x in ep.local_tb(sc, p)})
     pl.close(); ad.close()
+    # decision 186: access through a hierarchy reads the tree as it is: after an entity moves to another segment, its
+    # new segment's controller reads its history and the old one's does not
+    segs = sorted(x[0] for x in s.q("""select distinct pm.code from ul.link l join ul.member pm on pm.tenant_id = l.tenant_id and pm.member_id = l.to_member_id
+        where l.tenant_id = ul.t() and l.link_type_id = ul.lt(1, 'entity_rollup') and l.tx_to is null and left(pm.code, 2) = 'S_'"""))
+    sa, sb = segs[0], segs[1]
+    mover = s.one("""select f.code from ul.link l join ul.member f on f.tenant_id = l.tenant_id and f.member_id = l.from_member_id
+        join ul.member t on t.tenant_id = l.tenant_id and t.member_id = l.to_member_id
+        where l.tenant_id = ul.t() and l.link_type_id = ul.lt(1, 'entity_rollup') and l.tx_to is null and t.code = %s order by f.code limit 1""", (sa,))
+    owners = {}
+    for nm in ('Owner A', 'Owner B'):
+        owners[nm] = s.one("insert into ul.principal (tenant_id, principal_id, kind, display_name) values (ul.t(), gen_random_uuid(), 'person', %s) returning principal_id", (nm,))
+    s.commit()
+    L.apply({'links': [{'type': 'entity_controller', 'from': sa, 'to': 'Owner A'}, {'type': 'entity_controller', 'from': sb, 'to': 'Owner B'}]}, 'segment owners')
+    s.commit()
+    adm = who(s, 'Admin')
+    cs = s.one("select ul.cs_open(1, 'structure', 'Move an entity to another segment', %s, %s)", (date(2026, 4, 1), adm))
+    s.q("select ul.cs_move(%s, 'entity_rollup', %s, %s)", (cs, node(e, mover), node(e, sb)))
+    s.q("select ul.cs_submit(%s)", (cs,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs, who(s, 'Approver'), cs))
+    s.q("select ul.cs_apply(%s, %s)", (cs, adm)); s.commit()
+    s.one("select ul.derive_security(1)"); s.commit()      # no date: the tree as it is today
+    sc_of = lambda nm: [e.code[int(x)] for x in s.one("select ul.entity_scope_for(%s, 1)", (owners[nm],)).strip('{}').split(',') if x]
+    a_scope, b_scope = sc_of('Owner A'), sc_of('Owner B')
+    jan = s.one("""select count(*) from ul.claim c where c.tenant_id = ul.t() and c.entity_id = %s
+                     and c.period_id = (select period_id from ul.period where tenant_id = ul.t() and label = 'FY2026 P01')""", (node(e, mover),))
+    r['d186_new_owner_reads_the_moved_history'] = dict(mover=mover, new_segment=sb, january_claims=jan,
+                                                       ok=mover in b_scope and mover not in a_scope and jan > 0)
+    s.commit()
     return r
 
 
