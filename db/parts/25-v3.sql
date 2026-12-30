@@ -7240,7 +7240,8 @@ create function ledger.catalogue_health() returns setof jsonb language plpgsql s
 set search_path = pg_catalog, ul, pg_temp as $$
 declare b ul.login_binding := ul.bind_login();
 begin
-  return query select to_jsonb(x) from ul.catalogue_health(b.application_id) x;
+  return query select to_jsonb(x) from ul.catalogue_health(b.application_id) x
+               union all select to_jsonb(y) from ul.health_typed_values(b.application_id, current_date) y;   -- decision 214
 end $$;
 
 -- =====================================================================================================
@@ -8030,6 +8031,24 @@ begin
                                 (array_agg(g.nx order by g.d desc))[1]), (array_agg(g.value))[1], (array_agg(g.origin))[1], (array_agg(g.origin_member_id))[1]
   from g group by g.member_id, g.grp;
 end $$;
+
+-- Decision 214: a typed value that disagrees with its tree is a health finding (204): the member's value of an inherited
+-- attribute is typed and differs from its parent's in the attribute's tree, where the parent's own value is typed or
+-- inherited (not the default). An exception may be meant; the finding says so and offers to clear it to inherited.
+create function ul.health_typed_values(p_app int, p_date date default current_date)
+returns table (severity text, finding text, kind text, object text, detail text, fix text) language sql stable as $$
+  select 'warning', 'typed_value_disagrees_with_tree', 'member', d.code || ' ' || m.code,
+         format('%s is typed %s here; its parent %s in %s has %s', a.code, v.value #>> '{}', ul.member_code(l.to_member_id), a.inherit_tree, pv.value #>> '{}'),
+         'clear it to inherited, or keep it as a known exception'
+  from ul.attr_definition a join ul.dim d on d.tenant_id = a.tenant_id and d.dim_id = a.dim_id and d.application_id = p_app
+  join ul.member_attr v on v.tenant_id = a.tenant_id and v.attr_id = a.attr_id and v.tx_to is null and v.model_id is null and v.valid @> p_date
+   and v.origin = 'typed'
+  join ul.member m on m.tenant_id = v.tenant_id and m.member_id = v.member_id
+  join ul.links_at(p_date) l on l.link_type_id = ul.lt(p_app, a.inherit_tree) and l.from_member_id = v.member_id
+  join ul.member_attr pv on pv.tenant_id = a.tenant_id and pv.attr_id = a.attr_id and pv.member_id = l.to_member_id and pv.tx_to is null
+   and pv.model_id is null and pv.valid @> p_date and pv.origin in ('typed', 'inherited')
+  where a.tenant_id = ul.t() and a.source = 'inherit' and pv.value is distinct from v.value
+  order by 4 $$;
 
 create function ul.attr_reresolve(p_attr int, p_from date, p_t bigint) returns int language plpgsql as $$
 declare f date := coalesce(p_from, '-infinity'::date); n int; r record;

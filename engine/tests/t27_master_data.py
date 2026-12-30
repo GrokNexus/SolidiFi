@@ -281,6 +281,19 @@ def main():
     want = {c_: 'EU' if c_ in eu else 'leaf' if c_ in lf else 'other' for c_ in under}
     O['set_by_a_formula_with_case'] = dict(result=r14, got={c_: note(c_, '2027-08-15') for c_ in under}, want=want,
                                            ok=len(set(want.values())) >= 2 and all(note(c_, '2027-08-15') == v_ for c_, v_ in want.items()))
+    # ---------------------------------------------------------------- 214: a typed value that disagrees with its tree
+    odd = others_g1[1]
+    pv_ = s.one("""select pv.value #>> '{}' from ul.links_at('2026-06-30') l join ul.member_attr pv on pv.tenant_id = ul.t() and pv.member_id = l.to_member_id
+        and pv.attr_id = %s and pv.tx_to is null and pv.valid @> date '2026-06-30' where l.link_type_id = ul.lt(1, 'cc_rollup') and l.from_member_id = %s""",
+                (aid('region'), mid('CostCentre', odd)))
+    oddv = [x for x in ('AMER', 'EMEA', 'APAC') if x != pv_][0]
+    t2 = s.begin(A)
+    s.q("select ul.dated_set('ul.member_attr', %s, %s, '2026-06-15', %s)",
+        (json.dumps({'member_id': mid('CostCentre', odd), 'attr_id': aid('region')}), json.dumps({'value': oddv}), t2)); s.commit()
+    hl = [r_ for r_ in s.q("select * from ul.health_typed_values(1, '2026-06-30')") if r_[3] == f'CostCentre {odd}']
+    H['a_typed_value_that_disagrees_with_its_tree_is_a_health_finding'] = dict(got=[list(r_) for r_ in hl], parent_value=pv_,
+        ok=len(hl) == 1 and hl[0][1] == 'typed_value_disagrees_with_tree' and oddv in hl[0][4] and str(pv_) in hl[0][4]
+           and all(r_[3] != f'CostCentre {odd}' for r_ in s.q("select * from ul.health_typed_values(1, '2026-06-14')")))
     # ---------------------------------------------------------------- 226: validation by stage
     V = R['validation'] = {}
     s.q("update ul.attr_definition set required = true where tenant_id = ul.t() and code = 'legacy_code'"); s.commit()
