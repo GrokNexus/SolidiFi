@@ -145,9 +145,14 @@ class Loader:
         for a in pack.get('attrs', []):
             if self.upgrading and s.one("select 1 from ul.attr_definition where tenant_id = ul.t() and dim_id = %s and code = %s", (self.dim(a['dim']), a['code'])):
                 continue
-            s.q("insert into ul.attr_definition (tenant_id, attr_id, dim_id, code, data_type, allowed, sensitivity, role) values (ul.t(), %s, %s, %s, %s, %s, %s, %s)",
+            # decision 213: checks, a source (value, or inherit along a named tree), a default and the platform flag
+            s.q("""insert into ul.attr_definition (tenant_id, attr_id, dim_id, code, data_type, allowed, sensitivity, role, required,
+                                                    checks, source, inherit_tree, default_value, platform)
+                   values (ul.t(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 (self.next_id('attr_definition', 'attr_id'), self.dim(a['dim']), a['code'], a['type'],
-                 json.dumps(a['allowed']) if 'allowed' in a else None, a.get('sensitivity', 'none'), a.get('role')))   # role 'label': decision 184
+                 json.dumps(a['allowed']) if 'allowed' in a else None, a.get('sensitivity', 'none'), a.get('role'),   # role 'label': decision 184
+                 a.get('required', False), json.dumps(a['checks']) if 'checks' in a else None, 'inherit' if a.get('inherit') else 'value',
+                 a.get('inherit'), json.dumps(a['default']) if 'default' in a else None, a.get('platform', False)))
             self._n('attrs')
         for dim_code, members in pack.get('members', {}).items():
             for m in members:
@@ -238,6 +243,10 @@ class Loader:
         if self.cs:
             s.q("select ul.cs_submit(%s)", (self.cs,))
             self.counts['change_set'] = str(self.cs)
+        elif self.tx and s.one("""select 1 from ul.attr_definition a join ul.dim d on d.tenant_id = a.tenant_id and d.dim_id = a.dim_id
+                                 where a.tenant_id = ul.t() and d.application_id = %s and a.source = 'inherit' limit 1""", (self.app,)):
+            # decision 214: written directly before go-live, inherited values resolve here (a change set resolves at apply)
+            self.counts['resolved'] = s.one("select ul.attr_resolve_all(%s, null, %s)", (self.app, self.tx))
         return self.counts
 
     def _stage(self, kind, op, key, after=None):

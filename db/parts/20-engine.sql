@@ -362,6 +362,8 @@ begin
     insert into ul.vendor_pack_install (tenant_id, pack_code, version, manifest_sha256, installed_by, tx)
     values (ul.t(), c.source->>'pack', (c.source->>'version')::int, decode(c.source->>'sha256', 'hex'), p_actor, t);
   end if;
+  -- decision 214: inherited attributes whose tree or typed values the set changes resolve again in the same commit
+  perform ul.cs_resolve(p_cs, t);
   -- decision 200: the catalogue image of this commit, compiled in the same transaction (an error rolls the set back)
   perform ul.catalogue_publish(c.application_id, t);
   update ul.change_set set status = 'applied', applied_tx = t where tenant_id = ul.t() and change_set_id = p_cs;

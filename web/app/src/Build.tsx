@@ -9,7 +9,8 @@ type Doc = { model: string; kind: string; dimensions: unknown[]; measures: Measu
 type Measure = { dim?: string; code: string; role?: string; type?: string; unit?: string; rollup?: string; meaning?: Record<string, unknown> };
 type Preview = { change_set: string; title: string; status: string; fingerprint: string; created_by: string;
   items: { item: number; kind: string; op: string; key: Record<string, string>; after: unknown; outcome: string | null }[];
-  links?: { op: string; type: string; member: string; parent: string | null; from: string | null }[] };
+  links?: { op: string; type: string; member: string; parent: string | null; from: string | null }[];
+  follow_ons?: { attribute: string; member: string; before: unknown; after: unknown; from_member: string | null }[] };
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -108,6 +109,8 @@ export function Tray({ open, setOpen, kind, title = 'Change tray' }: { open: str
             <li key={i.item}>{i.kind} {i.op} {i.key.code ?? i.key.dim ?? ''}{i.outcome ? ` · ${i.outcome}` : ''}</li>)}</ol>
           {(p.links ?? []).length > 0 && <ol aria-label="Staged links">{p.links!.map((l, i) =>
             <li key={i}>{l.op === 'end' ? `${l.member} leaves ${l.parent}` : `${l.member} under ${l.parent}`} <span className="meta">{l.type} from {l.from ?? 'the start'}</span></li>)}</ol>}
+          {(p.follow_ons ?? []).length > 0 && <ol aria-label="Follow-on values">{p.follow_ons!.map((f, i) =>
+            <li key={i}>{f.member} {f.attribute}: {JSON.stringify(f.before)} to {JSON.stringify(f.after)} <span className="meta">inherited{f.from_member ? ` from ${f.from_member}` : ''}</span></li>)}</ol>}
           <p className="meta">Fingerprint {p.fingerprint.slice(0, 12)}…</p>
           <div className="actions">
             {p.status === 'draft' && <button onClick={() => act.mutate('submit')}>Submit</button>}
