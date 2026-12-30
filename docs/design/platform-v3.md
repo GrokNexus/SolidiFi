@@ -2650,6 +2650,13 @@ the Python path; the SQL product above reads 18M claims in 0.14 s but does not s
     as_is (186's access part), migration 0029. DH1 is done but for 186's planning units, which wait on 166. DH2 started:
     labels (184), migration 0030; the change request's policy (181), migration 0031. DH3 started: tree export and
     import through a diff (185), migration 0032. DH4 started: derived trees from list attributes (182), migration 0033.
+    DH5 started: the Structure workspace (a third mode beside Plan and Build): the dimension list with each tree's
+    coverage, a tree as of a date with a slider over the period ends and a compare of two dates, a member's page
+    (labels, dated attributes, placements, open requests), a pasted tree file staged as one request, and the request
+    inbox showing a request's staged links (`ledger.structure_dimensions`, `ledger.member_page`,
+    `ledger.structure_compare`; gateway `/v1/structure/dimensions`, `/v1/dimensions/{dimension}/members/{code}`,
+    `/v1/trees/{tree}/compare`; web `Structure.tsx`, browser test `structure.spec.ts`), migration 0034. Not yet:
+    editing in the tree (drag to move, add or end a member there), the side-by-side compare and the label editor.
     Gates: (a) the epoch cache passes
     only if an as_was read at 50k cost centres, 3 trees, 24 months and 4 reorgs takes at most 1.3x today's
     single-date read; otherwise grids default to as_of their last period, declared and labelled, and as_was stays for

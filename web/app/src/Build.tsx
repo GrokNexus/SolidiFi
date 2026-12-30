@@ -8,7 +8,8 @@ import * as api from './api.gen';
 type Doc = { model: string; kind: string; dimensions: unknown[]; measures: Measure[] };
 type Measure = { dim?: string; code: string; role?: string; type?: string; unit?: string; rollup?: string; meaning?: Record<string, unknown> };
 type Preview = { change_set: string; title: string; status: string; fingerprint: string; created_by: string;
-  items: { item: number; kind: string; op: string; key: Record<string, string>; after: unknown; outcome: string | null }[] };
+  items: { item: number; kind: string; op: string; key: Record<string, string>; after: unknown; outcome: string | null }[];
+  links?: { op: string; type: string; member: string; parent: string | null; from: string | null }[] };
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -77,7 +78,8 @@ function MeasureEditor({ onStaged }: { onStaged: (cs: string) => void }) {
   );
 }
 
-function Tray({ open, setOpen }: { open: string | null; setOpen: (cs: string | null) => void }) {
+// The change tray; the Structure workspace shows it as the request inbox, its structure requests only (DH5)
+export function Tray({ open, setOpen, kind, title = 'Change tray' }: { open: string | null; setOpen: (cs: string | null) => void; kind?: string; title?: string }) {
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ['tray'], queryFn: () => api.csList() });
   const pv = useQuery({ queryKey: ['cs', open], queryFn: () => api.csPreview(open!) as Promise<Preview>, enabled: !!open });
@@ -95,8 +97,8 @@ function Tray({ open, setOpen }: { open: string | null; setOpen: (cs: string | n
   const p = pv.data;
   return (
     <>
-      <h2>Change tray</h2>
-      <ul aria-label="Open change sets">{(list.data?.rows ?? []).map((r) =>
+      <h2>{title}</h2>
+      <ul aria-label="Open change sets">{(list.data?.rows ?? []).filter((r) => !kind || r.kind === kind).map((r) =>
         <li key={String(r.change_set)}><button onClick={() => { setOpen(String(r.change_set)); setNote(''); }}>
           {String(r.title)}</button> <span className="meta">{String(r.status)} · {String(r.items)} item(s) · {String(r.author)}</span></li>)}</ul>
       {p && (
@@ -104,6 +106,8 @@ function Tray({ open, setOpen }: { open: string | null; setOpen: (cs: string | n
           <h3>{p.title} <span className="meta">({p.status})</span></h3>
           <ol aria-label="Change items">{p.items.map((i) =>
             <li key={i.item}>{i.kind} {i.op} {i.key.code ?? i.key.dim ?? ''}{i.outcome ? ` · ${i.outcome}` : ''}</li>)}</ol>
+          {(p.links ?? []).length > 0 && <ol aria-label="Staged links">{p.links!.map((l, i) =>
+            <li key={i}>{l.op === 'end' ? `${l.member} leaves ${l.parent}` : `${l.member} under ${l.parent}`} <span className="meta">{l.type} from {l.from ?? 'the start'}</span></li>)}</ol>}
           <p className="meta">Fingerprint {p.fingerprint.slice(0, 12)}…</p>
           <div className="actions">
             {p.status === 'draft' && <button onClick={() => act.mutate('submit')}>Submit</button>}

@@ -433,6 +433,25 @@ def create_app(settings: Settings) -> FastAPI:
             return Response(content=buf.getvalue(), media_type='text/csv')
         return Rows(columns=cols, rows=rows)
 
+    @app.get('/v1/trees/{tree}/compare', tags=['structure'], response_model=Rows, responses=R)
+    def tree_compare(request: Request, tree: str, from_: str = Query(..., alias='from', description='YYYY-MM-DD'),
+                     to: str = Query(..., description='YYYY-MM-DD'), tx: Optional[int] = None, login: str = Depends(who)):
+        """Decision 175's screens (DH5): one tree on two dates, each member that moved, was added or left."""
+        cols, rows = call(request, login, 'select * from ledger.structure_compare(%s, %s::date, %s::date, %s)', (tree, from_, to, tx))
+        return Rows(columns=cols, rows=rows)
+
+    @app.get('/v1/structure/dimensions', tags=['structure'], responses=R)
+    def structure_dimensions(request: Request, date: Optional[str] = None, login: str = Depends(who)) -> list[dict[str, Any]]:
+        """The Structure workspace's dimension list: members, label sets and trees with their coverage (decisions 179, 182, 184)."""
+        _, rows = call(request, login, 'select ledger.structure_dimensions(%s::date) d', (date,))
+        return rows[0]['d']
+
+    @app.get('/v1/dimensions/{dimension}/members/{code}', tags=['structure'], responses=R)
+    def member_page(request: Request, dimension: str, code: str, date: Optional[str] = None, login: str = Depends(who)) -> dict[str, Any]:
+        """A member's page: state, labels, dated attributes, its parent and placements in each tree, open requests."""
+        _, rows = call(request, login, 'select ledger.member_page(%s, %s, %s::date) p', (dimension, code, date))
+        return rows[0]['p']
+
     @app.post('/v1/trees/{tree}/import', tags=['grid'], responses=R)
     def tree_import(request: Request, tree: str, body: TreeImport = Body(...), login: str = Depends(who)) -> dict[str, Any]:
         """Decision 185: a tree file diffed against the tree on its date into one change request (a draft to submit)."""

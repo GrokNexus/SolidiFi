@@ -2010,6 +2010,106 @@
     ]
    }
   },
+  "/v1/dimensions/{dimension}/members/{code}": {
+   "get": {
+    "description": "A member's page: state, labels, dated attributes, its parent and placements in each tree, open requests.",
+    "operationId": "member_page_v1_dimensions__dimension__members__code__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "dimension",
+      "required": true,
+      "schema": {
+       "title": "Dimension",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "code",
+      "required": true,
+      "schema": {
+       "title": "Code",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Date"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Member Page V1 Dimensions  Dimension  Members  Code  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Member Page",
+    "tags": [
+     "structure"
+    ]
+   }
+  },
   "/v1/explain": {
    "get": {
     "operationId": "explain_v1_explain_get",
@@ -3126,6 +3226,202 @@
     "summary": "Sign Out",
     "tags": [
      "identity"
+    ]
+   }
+  },
+  "/v1/structure/dimensions": {
+   "get": {
+    "description": "The Structure workspace's dimension list: members, label sets and trees with their coverage (decisions 179, 182, 184).",
+    "operationId": "structure_dimensions_v1_structure_dimensions_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Date"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response Structure Dimensions V1 Structure Dimensions Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Structure Dimensions",
+    "tags": [
+     "structure"
+    ]
+   }
+  },
+  "/v1/trees/{tree}/compare": {
+   "get": {
+    "description": "Decision 175's screens (DH5): one tree on two dates, each member that moved, was added or left.",
+    "operationId": "tree_compare_v1_trees__tree__compare_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "tree",
+      "required": true,
+      "schema": {
+       "title": "Tree",
+       "type": "string"
+      }
+     },
+     {
+      "description": "YYYY-MM-DD",
+      "in": "query",
+      "name": "from",
+      "required": true,
+      "schema": {
+       "description": "YYYY-MM-DD",
+       "title": "From",
+       "type": "string"
+      }
+     },
+     {
+      "description": "YYYY-MM-DD",
+      "in": "query",
+      "name": "to",
+      "required": true,
+      "schema": {
+       "description": "YYYY-MM-DD",
+       "title": "To",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "tx",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Tx"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rows"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Tree Compare",
+    "tags": [
+     "structure"
     ]
    }
   },

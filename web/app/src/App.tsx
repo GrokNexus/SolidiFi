@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import * as api from './api.gen';
 import { Grid } from './Grid';
 import { Build } from './Build';
+import { Structure } from './Structure';
 import './grid.css';
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true } } });
@@ -29,13 +30,15 @@ function Shell({ person, onSignOut }: { person: string; onSignOut: () => void })
   const [grid, setGrid] = useState<string | null>(null);
   const open = grid ?? (new URLSearchParams(location.search).get('grid') || grids.find((g) => g.form)?.code || grids[0]?.code || null);
   // decision 205: Build mode holds the Build workspace; Plan mode the grids
-  const [mode, setMode] = useState<'plan' | 'build'>(new URLSearchParams(location.search).get('mode') === 'build' ? 'build' : 'plan');
+  const q = new URLSearchParams(location.search).get('mode');
+  const [mode, setMode] = useState<'plan' | 'build' | 'structure'>(q === 'build' || q === 'structure' ? q : 'plan');
   return (
     <main>
       <header className="top">
         <span>SolidiFi · {person}</span>
         <button aria-pressed={mode === 'plan'} onClick={() => setMode('plan')}>Plan</button>
         <button aria-pressed={mode === 'build'} onClick={() => setMode('build')}>Build</button>
+        <button aria-pressed={mode === 'structure'} onClick={() => setMode('structure')}>Structure</button>
         {mode === 'plan' && <label>Grid <select aria-label="Grid" value={open ?? ''} onChange={(e) => setGrid(e.target.value)}>
           {grids.map((g) => <option key={g.code} value={g.code}>{g.title}{g.form ? ' (form)' : ''}</option>)}</select></label>}
         <button onClick={onSignOut}>Sign out</button>
@@ -43,6 +46,7 @@ function Shell({ person, onSignOut }: { person: string; onSignOut: () => void })
       {m.error && <p role="alert">{(m.error as Error).message}</p>}
       {mode === 'plan' && open && <Grid key={open} grid={open} />}
       {mode === 'build' && <Build />}
+      {mode === 'structure' && <Structure />}
     </main>
   );
 }

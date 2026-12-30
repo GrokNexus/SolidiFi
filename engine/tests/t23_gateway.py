@@ -140,6 +140,25 @@ def main():
                                         imported=im.json() if im.status_code == 200 else im.text[:200],
                                         ok=ej.status_code == 200 and ec.text.startswith('member,parent,label') and el.text.startswith('level_1')
                                         and im.status_code == 200 and im.json().get('changes') == 1 and im.json().get('moved') == [ccs[0]])
+    # dimensions step DH5: the Structure workspace's dimension list, a member's page and a compare of two dates
+    sd = pl.get('/v1/structure/dimensions', params=dict(date='2026-06-30'))
+    cc_dim = next((d for d in (sd.json() if sd.status_code == 200 else []) if d['code'] == 'CostCentre'), {})
+    mp = pl.get(f'/v1/dimensions/CostCentre/members/{ccs[0]}', params=dict(date='2026-06-30'))
+    mpj = mp.json() if mp.status_code == 200 else {}
+    cc_tree = next((x for x in mpj.get('trees', []) if x['tree'] == 'cc_rollup'), {})
+    cp = pl.get('/v1/trees/cc_rollup/compare', params={'from': '2026-01-01', 'to': '2026-06-30'})
+    ilinks = pl.get(f"/v1/change-sets/{im.json().get('change_set')}").json().get('links', []) if im.status_code == 200 else []
+    G['a_structure_request_shows_its_staged_links'] = dict(links=ilinks, ok=sorted(l['op'] for l in ilinks) == ['add', 'end']
+                                                           and {l['member'] for l in ilinks} == {ccs[0]}
+                                                           and next(l['parent'] for l in ilinks if l['op'] == 'add') == other_grp)
+    G['structure_workspace_reads'] = dict(
+        dims=sd.status_code, trees=[x['code'] for x in cc_dim.get('trees', [])], member=mp.status_code, parent=cc_tree.get('parent'),
+        requests=[r['title'] for r in mpj.get('requests', [])], compare=cp.status_code,
+        missing=pl.get('/v1/dimensions/CostCentre/members/NoSuchCC').json(),
+        ok=sd.status_code == 200 and 'cc_rollup' in [x['code'] for x in cc_dim.get('trees', [])] and cc_dim.get('members', 0) >= len(ccs)
+           and mp.status_code == 200 and cc_tree.get('parent') == (leaf or {}).get('parent') and 'Move one cost centre' in [r['title'] for r in mpj.get('requests', [])]
+           and cp.status_code == 200 and isinstance(cp.json().get('rows'), list)
+           and 'is not a member of CostCentre' in pl.get('/v1/dimensions/CostCentre/members/NoSuchCC').json().get('message', ''))
     # decision 184: the picker asks for a label set and a date; a dimension without that set gives no label
     ml = pl.get('/v1/members', params=dict(dimension='CostCentre', parent='CCG_OpsUS', labels='name', date='2026-06-30'))
     G['members_take_a_label_set'] = dict(status=ml.status_code, columns=ml.json().get('columns'),

@@ -94,6 +94,10 @@ export const changes = (query: { after?: number; limit?: number } = {}) =>
 export const devSignIn = (body: SignIn) =>
   call<Person>('POST', `/v1/dev/sign-in`, undefined, body);
 
+/** Member Page */
+export const memberPage = (dimension: string, code: string, query: { date?: string | null } = {}) =>
+  call<Record<string, unknown>>('GET', `/v1/dimensions/${encodeURIComponent(dimension)}/members/${encodeURIComponent(code)}`, query);
+
 /** Explain */
 export const explain = (query: { scenario: string; period: string; cell: string; cut?: number | null; limit?: number }) =>
   call<Rows>('GET', `/v1/explain`, query);
@@ -149,6 +153,14 @@ export const modelDocument = (model: string) =>
 /** Sign Out */
 export const signOut = () =>
   call<Record<string, unknown>>('POST', `/v1/sign-out`);
+
+/** Structure Dimensions */
+export const structureDimensions = (query: { date?: string | null } = {}) =>
+  call<Record<string, unknown>[]>('GET', `/v1/structure/dimensions`, query);
+
+/** Tree Compare */
+export const treeCompare = (tree: string, query: { from: string; to: string; tx?: number | null }) =>
+  call<Rows>('GET', `/v1/trees/${encodeURIComponent(tree)}/compare`, query);
 
 /** Tree Export */
 export const treeExport = (tree: string, query: { date?: string | null; tx?: number | null; labels?: string | null; layout?: string; format?: string } = {}) =>

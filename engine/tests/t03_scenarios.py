@@ -369,6 +369,14 @@ def approval_rules(s, e):
         again = s.one("select ul.structure_import(1, 'cc_rollup', %s, %s, 'Same file again', %s)", (date(2026, 9, 15), json.dumps(rows), req))
         r['d185_the_same_file_again_changes_nothing'] = again['changes'] == 0
         s.rollback()
+        # the Structure workspace (DH5): a compare of the two dates lists the two moves and the new member, nothing else
+        cmp = sorted(map(tuple, s.q("select member, before, after, change from ul.structure_compare(1, 'cc_rollup', %s, %s)",
+                                    (date(2026, 8, 31), date(2026, 9, 15)))))
+        r['dh5_compare_lists_what_changed_between_two_dates'] = dict(got=cmp, ok=cmp == sorted([
+            (a['member'], next(p_ for m, p_, d_ in before if m == a['member']), a['parent'], 'moved'),
+            (b_['member'], next(p_ for m, p_, d_ in before if m == b_['member']), b_['parent'], 'moved'),
+            ('CC_IMPORTED', None, groups[0], 'added')]))
+        s.rollback()
     except Exception as x:
         s.rollback(); r['d185_a_file_with_three_changes_is_one_request_of_three'] = dict(ok=False, got=str(x)[:300])
     return r
