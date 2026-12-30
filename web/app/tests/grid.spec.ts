@@ -127,3 +127,17 @@ for (const [choice, typed] of [['Keep mine', '1234'], ['Take now', '5678']] as c
     await expect(page.locator(`[data-cell="${where}"]`)).toHaveText(choice === 'Keep mine' ? '1,234.00' : '7.77');
   });
 }
+
+test('a grid read through an open structure request says so', async ({ page }) => {
+  // decision 207: the lens reads the same facts through an unapplied change set; nothing is applied
+  await signIn(page);
+  const rows = (await (await page.request.get('/v1/trees/cc_rollup/export?date=2026-06-30')).json()).rows as { member: string; parent: string | null }[];
+  const leaf = rows.find((r) => r.parent === 'CCG_OpsUS')!;
+  const other = rows.find((r) => r.member.startsWith('CCG') && r.member !== 'CCG_OpsUS' && r.parent)!;
+  const cs = (await (await page.request.post('/v1/change-sets', { data: { kind: 'structure', title: 'Lens test move', effective: '2026-01-01' } })).json()).change_set;
+  await page.request.post(`/v1/change-sets/${cs}/operations`, { data: { dimension: 'CostCentre', selector: `member(${leaf.member})`, action: { move_under: { parent: other.member, tree: 'cc_rollup' } } } });
+  await page.reload();
+  await page.getByRole('combobox', { name: 'Grid' }).selectOption('opex_tree');
+  await page.getByRole('combobox', { name: 'Lens' }).selectOption({ label: 'Lens test move (draft)' });
+  await expect(page.getByText('with Lens test move (draft)')).toBeVisible();
+});

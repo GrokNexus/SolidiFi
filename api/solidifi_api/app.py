@@ -104,6 +104,7 @@ class GridView(BaseModel):
     structure: Optional[Union[str, dict[str, str]]] = Field(None, description='decision 175: the tree totals roll up through: '
                                                             '"as_was" (each period\'s own), "as_of" (the span\'s end), "as_is" (today) '
                                                             'or {"as_of": "YYYY-MM-DD"}')
+    lens: Optional[dict[str, list[str]]] = Field(None, description='decision 207: {"with": [change set]}: read through an unapplied change set')
     page: int = Field(1, ge=1)
     page_size: Optional[int] = Field(None, ge=1, le=1000)
 

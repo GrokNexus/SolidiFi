@@ -4844,6 +4844,7 @@ create function ul.grid_tree(p_app int, p_dim text, p_spec jsonb, p_expanded jso
 returns table (code text, ord int, depth int, is_leaf bool, has_children bool, expanded bool, parent text, leaves text[])
 language plpgsql as $$
 declare v_dim int; v_lt int; s text; fn text; arg text; v_top text[]; v_exp text; v_lv int := 0; m text[];
+        v_cs uuid := nullif(current_setting('ul.lens_cs', true), '')::uuid;   -- decision 207: a lens's change set
 begin
   select d.dim_id into v_dim from ul.dim d where d.tenant_id = ul.t() and d.application_id = p_app and d.code = p_dim;
   if v_dim is null then raise exception 'no dimension %', p_dim; end if;
@@ -4868,7 +4869,7 @@ begin
     -- decision 182: a derived tree's edges come from its members' list attributes on the date
     insert into _gt_edge select d.child, d.parent, 0 from ul.derived_edges(v_lt, p_date, p_tx) d;
   elsif v_lt is not null then
-    insert into _gt_edge select l.from_member_id, l.to_member_id, coalesce(k.sort, 0) from ul.links_at(p_date, p_tx) l
+    insert into _gt_edge select l.from_member_id, l.to_member_id, coalesce(k.sort, 0) from ul.links_at(p_date, p_tx, v_cs) l
       left join ul.link k on k.tenant_id = ul.t() and k.link_id = l.link_id where l.link_type_id = v_lt;
   end if;
   if jsonb_typeof(p_spec->'set') = 'array' then
@@ -4916,7 +4917,7 @@ begin
     from w join _gt_edge e on e.parent = w.id
     where w.depth < 64 and (v_exp = 'all' or (v_exp = 'levels' and w.depth < v_lv) or coalesce(p_expanded, '[]') ? ul.member_code(w.id))),
   lf as (select c.ancestor_id, array_agg(ul.member_code(c.descendant_id) order by ul.member_code(c.descendant_id)) l
-         from ul.closure(coalesce(v_lt, -1), p_date, p_tx) c where not exists (select 1 from _gt_edge e where e.parent = c.descendant_id)
+         from ul.closure(coalesce(v_lt, -1), p_date, p_tx, v_cs) c where not exists (select 1 from _gt_edge e where e.parent = c.descendant_id)
          group by c.ancestor_id)
   select ul.member_code(w.id), w.path, w.depth,
          not exists (select 1 from _gt_edge e where e.parent = w.id),
@@ -5071,8 +5072,23 @@ declare b ul.login_binding := ul.bind_login(); g jsonb; v_defv int; v_rows text[
         v_page int := greatest(coalesce((p_view->>'page')::int, 1), 1); v_sz int; v_total int; v_lt int; v_tx bigint := 0;
         v_flt jsonb; v_rw text[]; v_cl text[]; v_cur text; v_sup text; out jsonb; v_hasvar bool;
         v_keys jsonb; v_vals text[]; v_ok bool; v_capped bool := false; v_pers text[]; ax text; v_dl text[];
-        v_struct jsonb; v_sdate date; v_grp jsonb;
+        v_struct jsonb; v_sdate date; v_grp jsonb; v_lens uuid; v_lens_meta jsonb := '[]';
 begin
+  -- decision 207 (first part): a lens reads the same leaf facts through an unapplied change set's structure, nothing
+  -- copied; one set for now, applied to the overlay of the structure date. It reads with the reader's access as it is.
+  if p_view ? 'lens' then
+    if jsonb_typeof(p_view->'lens'->'with') <> 'array' or jsonb_array_length(p_view->'lens'->'with') <> 1 then
+      raise exception 'a lens names one change set for now: {"with": [change set]}' using errcode = 'UL422'; end if;
+    begin v_lens := (p_view->'lens'->'with'->>0)::uuid;
+    exception when invalid_text_representation then raise exception 'a lens names a change set by its id' using errcode = 'UL422'; end;
+    select jsonb_build_array(jsonb_build_object('change_set', c.change_set_id, 'title', c.title, 'status', c.status)) into v_lens_meta
+    from ul.change_set c where c.tenant_id = b.tenant_id and c.application_id = b.application_id and c.change_set_id = v_lens
+      and c.status in ('draft', 'submitted', 'approved');
+    if v_lens_meta is null then raise exception 'change set % is not an open request of this application', v_lens using errcode = 'UL422'; end if;
+    perform set_config('ul.lens_cs', v_lens::text, true);
+  else
+    perform set_config('ul.lens_cs', '', true);
+  end if;
   select body, version into g, v_defv from ul.definition where tenant_id = b.tenant_id and application_id = b.application_id and kind = 'grid' and code = p_grid
      and status = 'active' and tx_to is null;
   if g is null then raise exception 'no grid %', p_grid; end if;
@@ -5151,7 +5167,7 @@ begin
                               left join ul.member pa on pa.tenant_id = b.tenant_id and pa.code = e.key
                                 and pa.dim_id = (select dd.dim_id from ul.dim dd where dd.tenant_id = b.tenant_id and dd.application_id = b.application_id and dd.role = 'account')
                               left join ul.member pd on pd.tenant_id = b.tenant_id and pd.code = u.code and pd.dim_id = pa.dim_id
-                              left join ul.closure(v_lt, v_date, v_cut) w on w.ancestor_id = pa.member_id and w.descendant_id = pd.member_id)
+                              left join ul.closure(v_lt, v_date, v_cut, v_lens) w on w.ancestor_id = pa.member_id and w.descendant_id = pd.member_id)
      where u.dim = 'Account';
   end if;
   -- decision 175: one structure argument. "as_of" rolls every period up through
@@ -5167,6 +5183,8 @@ begin
   v_sdate := case when jsonb_typeof(v_struct) = 'object' then (v_struct->>'as_of')::date when v_struct #>> '{}' = 'as_is' then current_date else v_date end;
   if jsonb_typeof(v_struct) = 'object' and v_sdate is null or jsonb_typeof(v_struct) = 'string' and v_struct #>> '{}' not in ('as_was', 'as_of', 'as_is') then
     raise exception 'structure is "as_was", "as_of", "as_is" or {"as_of": date}' using errcode = 'UL422'; end if;
+  if v_lens is not null and v_struct #>> '{}' = 'as_was' then
+    raise exception 'a lens reads one structure date: ask for as_of or as_is with it' using errcode = 'UL422'; end if;
   create temp table if not exists _gv_lv (ends date, dim text, code text, leaves text[]) on commit drop;
   truncate _gv_lv;
   create temp table if not exists _gv_grp (i int, "from" text, "to" text, ends date) on commit drop;
@@ -5323,7 +5341,7 @@ begin
     from _gv_node n
     join ul.member pm on pm.tenant_id = b.tenant_id and pm.code = n.code
     join ul.dim pd on pd.tenant_id = pm.tenant_id and pd.dim_id = pm.dim_id and pd.application_id = b.application_id and pd.role = 'account'
-    join ul.closure(v_lt, v_date, v_cut) w on w.ancestor_id = pm.member_id
+    join ul.closure(v_lt, v_date, v_cut, v_lens) w on w.ancestor_id = pm.member_id
     join ul.member m on m.tenant_id = b.tenant_id and m.member_id = w.descendant_id
     join (select (case when 'Account' = any (v_rows) then c0.rk - 'Account' else c0.rk end) rk,
                  (case when 'Account' = any (v_cols) then c0.ck - 'Account' else c0.ck end) ck,
@@ -5439,7 +5457,7 @@ begin
     -- decision 175: the structure the totals were rolled up through, for the context bar's Structure date
     'structure', jsonb_build_object('basis', case when jsonb_typeof(v_struct) = 'object' then 'as_of' else v_struct #>> '{}' end,
                                     'date', case when v_struct #>> '{}' = 'as_was' then null else v_sdate end,
-                                    'trees', (select count(*) from _gv_grp)),
+                                    'trees', (select count(*) from _gv_grp), 'with', v_lens_meta),
     'writable', g ? 'writable', 'scenarios', coalesce(g->'scenarios', '[]'),
     'context', coalesce((select jsonb_agg(jsonb_build_object('dim', x, 'member', ctxsel->>x, 'set', spec->x->'set')) from unnest(v_ctx) x), '[]'),
     'axes', jsonb_build_object('rows', to_jsonb(v_rows), 'columns', to_jsonb(v_cols),
@@ -5460,6 +5478,7 @@ begin
     'empty_rows', case when not g ? 'writable' or v_sup <> 'none' then 'not_shown' when v_capped then 'capped' else 'shown' end)
   into out
   from (select 1) one;
+  perform set_config('ul.lens_cs', '', true);
   return out;
 end $$;
 

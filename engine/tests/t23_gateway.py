@@ -159,6 +159,13 @@ def main():
            and mp.status_code == 200 and cc_tree.get('parent') == (leaf or {}).get('parent') and 'Move one cost centre' in [r['title'] for r in mpj.get('requests', [])]
            and cp.status_code == 200 and isinstance(cp.json().get('rows'), list)
            and 'is not a member of CostCentre' in pl.get('/v1/dimensions/CostCentre/members/NoSuchCC').json().get('message', ''))
+    # decision 207: a grid read through the imported (unapplied) request names it and moves the cost centre's total
+    lv = pl.post('/v1/grids/opex_tree/view', json={'expanded': {'CostCentre': ['CCG_OpsUS']}, 'from': 'FY2026 P07', 'to': 'FY2026 P07',
+                                                   'lens': {'with': [im.json().get('change_set')]}}) if im.status_code == 200 else None
+    lkeys = {r['key']['CostCentre'] for r in lv.json().get('rows', [])} if lv is not None and lv.status_code == 200 else set()
+    G['a_grid_through_a_lens'] = dict(status=lv.status_code if lv is not None else None, with_=(lv.json().get('structure') or {}).get('with') if lv is not None else None,
+        ok=lv is not None and lv.status_code == 200 and [w['title'] for w in lv.json()['structure']['with']] == ['Move one cost centre']
+           and ccs[0] not in lkeys and 'CCG_OpsUS' in lkeys)
     # decision 225: one selector language; a broken one is refused with its fault named
     ms = pl.get('/v1/members/select', params=dict(dimension='CostCentre', expr='leaf and ancestor = CCG_OpsUS', date='2026-06-30'))
     mb_ = pl.get('/v1/members/select', params=dict(dimension='CostCentre', expr='leaf and', date='2026-06-30'))

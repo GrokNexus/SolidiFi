@@ -11,7 +11,7 @@ import {
 } from './grid';
 
 type View = { context: Record<string, string>; rows?: string[]; columns?: string[]; expanded: Record<string, string[]>; page: number; page_size: number;
-  structure?: 'as_was' | 'as_of' | 'as_is' };
+  structure?: 'as_was' | 'as_of' | 'as_is'; lens?: { with: string[] } };
 const ROW_H = 28, COL_W = 120, LABEL_W = 180, HEAD_H = 30;
 
 type Received = { account: string; received_through: { contract: string; title: string; from_model: string; timing: string;
@@ -215,11 +215,14 @@ export function Grid({ grid }: { grid: string }) {
             <option value="as_is">as the tree is today</option>
           </select>
         </label>
+        <Lens value={view.lens?.with[0] ?? ''} onPick={(cs) => setView({ ...view, lens: cs ? { with: [cs] } : undefined,
+          structure: cs && view.structure === 'as_was' ? 'as_of' : view.structure, page: 1 })} />
       </header>
       <div className="meta" aria-live="polite">
         As of commit {p.as_of_tx ?? '—'}
         {p.structure ? (p.structure.basis === 'as_was' ? ` · totals as booked${p.structure.trees > 1 ? `, through ${p.structure.trees} trees` : ''}`
-          : ` · totals through the tree of ${p.structure.date}`) : ''}{p.hidden_as_of && Object.values(p.hidden_as_of).some((v) => v === null) ? ' · detail you are not cleared for is left out until it is approved' : ''}
+          : ` · totals through the tree of ${p.structure.date}`) : ''}
+        {p.structure?.with?.length ? ` · with ${p.structure.with.map((w) => `${w.title} (${w.status})`).join(', ')}` : ''}{p.hidden_as_of && Object.values(p.hidden_as_of).some((v) => v === null) ? ' · detail you are not cleared for is left out until it is approved' : ''}
         {' · '}rows {(p.page - 1) * p.page_size + 1}–{(p.page - 1) * p.page_size + nRows} of {p.total_rows}
         {p.empty_rows === 'capped' ? ' · too many combinations to list every empty row: open fewer members' : ''}
         {p.page > 1 && <button onClick={() => setView({ ...view, page: view.page - 1 })}>Previous</button>}
@@ -378,4 +381,19 @@ function Layout({ p, onMove }: { p: Page; onMove: (d: string, to: 'rows' | 'colu
     {dims.map((d) => <div key={d}>{d}: <select aria-label={`Place of ${d}`} value={place(d)} onChange={(e) => onMove(d, e.target.value as 'rows' | 'columns' | 'context')}>
       <option value="rows">rows</option><option value="columns">columns</option><option value="context">context</option></select></div>)}
   </details>;
+}
+
+// Decision 207: read the grid through an open structure request, nothing copied and nothing applied
+function Lens({ value, onPick }: { value: string; onPick: (cs: string) => void }) {
+  const list = useQuery({ queryKey: ['tray'], queryFn: () => api.csList() });
+  const sets = (list.data?.rows ?? []).filter((r) => ['structure', 'reorg', 'acquisition', 'disposal', 'merger'].includes(String(r.kind)));
+  if (sets.length === 0 && !value) return null;
+  return (
+    <label>Lens{' '}
+      <select aria-label="Lens" value={value} onChange={(e) => onPick(e.target.value)}>
+        <option value="">none (the structure as it is)</option>
+        {sets.map((r) => <option key={String(r.change_set)} value={String(r.change_set)}>{String(r.title)} ({String(r.status)})</option>)}
+      </select>
+    </label>
+  );
 }

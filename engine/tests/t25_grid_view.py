@@ -639,6 +639,31 @@ def meridian(R):
         s.rollback()
         G['a_link_into_it_refused'] = dict(ok='computed from attributes' in str(x), got=str(x).splitlines()[0][:200])
 
+    # ---------------------------------------------------------------- 207: a lens reads through an unapplied change set
+    Lz = R['lens'] = {}
+    mover_l = cc_leaves[0]
+    eu_grp = s.one("""select ul.member_code(l.to_member_id) from ul.link l where l.tenant_id = ul.t() and l.link_type_id = ul.lt(1, 'cc_rollup')
+        and l.tx_to is null and l.change_set_id is null and l.valid @> date '2026-03-31'
+        and ul.member_code(l.to_member_id) like 'CCG%%' and ul.member_code(l.to_member_id) <> 'CCG_OpsUS' limit 1""")
+    csl = s.one("select ul.cs_open(1, 'structure', 'What if one cost centre moved', '2026-01-01', %s)", (adm,))
+    s.q("select ul.cs_move(%s, 'cc_rollup', (select member_id from ul.member where tenant_id = ul.t() and code = %s), (select member_id from ul.member where tenant_id = ul.t() and code = %s))",
+        (csl, mover_l, eu_grp)); s.commit()
+    plain, lensed = view(ap, 'opex_tree', {'structure': 'as_of'}), view(ap, 'opex_tree', {'structure': 'as_of', 'lens': {'with': [str(csl)]}})
+    tp, tl = table(plain), table(lensed)
+    rest = [c_ for c_ in cc_leaves if c_ != mover_l]
+    want_l = claims_sum(s, 'Plan', ['OpsUS'], ['Rent'], ['FY2026 P03'], {'CostCentre': rest})
+    want_p = claims_sum(s, 'Plan', ['OpsUS'], ['Rent'], ['FY2026 P03'], {'CostCentre': cc_leaves})
+    Lz['the_group_reads_without_the_moved_cost_centre'] = dict(plain=tp.get((('CCG_OpsUS', 'Rent'), ('FY2026 P03',))), lensed=tl.get((('CCG_OpsUS', 'Rent'), ('FY2026 P03',))),
+        want=[want_p, want_l], ok=want_p != want_l and tp.get((('CCG_OpsUS', 'Rent'), ('FY2026 P03',))) == want_p and tl.get((('CCG_OpsUS', 'Rent'), ('FY2026 P03',))) == want_l)
+    Lz['the_page_names_its_lens'] = dict(got=lensed['structure'].get('with'), ok=[x['title'] for x in lensed['structure'].get('with', [])] == ['What if one cost centre moved']
+                                         and plain['structure'].get('with') == [])
+    Lz['nothing_was_applied'] = s.one("select status from ul.change_set where tenant_id = ul.t() and change_set_id = %s", (csl,)) == 'draft' \
+        and table(view(ap, 'opex_tree', {'structure': 'as_of'})) == tp
+    Lz['a_lens_with_as_was_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('opex_tree', json.dumps({'structure': 'as_was', 'lens': {'with': [str(csl)]}})),
+                                               'reads one structure date')
+    Lz['a_lens_on_an_unknown_set_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('opex_tree', json.dumps({'lens': {'with': ['00000000-0000-0000-0000-000000000000']}})),
+                                                     'not an open request')
+
 
 def anthropic(R):
     """The same grid code on another application: GPU hours by model family and cluster (packs/anthropic_like)."""
