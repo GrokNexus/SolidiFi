@@ -17,7 +17,7 @@ Configuration is read from the environment only; no secret is ever in the repo o
 """
 import base64, datetime, hashlib, hmac, json, logging, os, re, time, uuid
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 import psycopg
 from fastapi import Body, Depends, FastAPI, Query, Request, Response
@@ -101,6 +101,9 @@ class GridView(BaseModel):
     to: Optional[str] = Field(None, description='last period of the span')
     suppress: Optional[str] = Field(None, description='"empty" hides rows with no value')
     cut: Optional[int] = Field(None, description='read as at this commit (a page of an earlier read)')
+    structure: Optional[Union[str, dict[str, str]]] = Field(None, description='decision 175: the tree totals roll up through: '
+                                                            '"as_was" (each period\'s own), "as_of" (the span\'s end), "as_is" (today) '
+                                                            'or {"as_of": "YYYY-MM-DD"}')
     page: int = Field(1, ge=1)
     page_size: Optional[int] = Field(None, ge=1, le=1000)
 
@@ -119,6 +122,8 @@ class GridPageV2(BaseModel):
     as_of_tx: Optional[int] = None
     hidden_as_of: Optional[dict[str, Any]] = None
     read_from: Optional[str] = None
+    structure: Optional[dict[str, Any]] = Field(None, description='decision 175: basis (as_was, as_of or as_is), date (null for as_was) '
+                                                                  'and trees (how many trees the span read through)')
     context: list[dict[str, Any]]
     axes: dict[str, list[str]]
     page: int

@@ -408,6 +408,19 @@
       "title": "States",
       "type": "array"
      },
+     "structure": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "decision 175: basis (as_was, as_of or as_is), date (null for as_was) and trees (how many trees the span read through)",
+      "title": "Structure"
+     },
      "title": {
       "anyOf": [
        {
@@ -570,6 +583,24 @@
       ],
       "description": "the dimensions on the rows, from the grid's own dimensions",
       "title": "Rows"
+     },
+     "structure": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "decision 175: the tree totals roll up through: \"as_was\" (each period's own), \"as_of\" (the span's end), \"as_is\" (today) or {\"as_of\": \"YYYY-MM-DD\"}",
+      "title": "Structure"
      },
      "suppress": {
       "anyOf": [

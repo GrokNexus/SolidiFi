@@ -457,6 +457,48 @@ def meridian(R):
     U['an_account_names_its_parent_with_its_weight'] = dict(got=aups.get('Rent'), closure=str(w),
                                                            ok=w is not None and aups.get('Rent') == {'Operating_Expense': float(w) if w % 1 else int(w)})
 
+    # ---------------------------------------------------------------- 175: one structure argument (as_was, as_of, as_is)
+    W = R['structure'] = {}
+    mover = kids(s, 'cc_rollup', 'CCG_OpsUS')[-1]
+    old_l, new_l = leaves(s, 'cc_rollup', 'CCG_OpsUS'), leaves(s, 'cc_rollup', 'CCG_OpsEU')
+    ppl = [x[0] for x in s.q("select principal_id from ul.principal where tenant_id = ul.t() and kind = 'person' and display_name <> 'Admin' order by display_name")]
+    cs = s.one("select ul.cs_open(1, 'structure', 'Move a cost centre', %s, %s)", ('2026-04-01', adm))
+    cid = lambda c: s.one("select member_id from ul.member where tenant_id = ul.t() and code = %s", (c,))
+    s.q("select ul.cs_move(%s, 'cc_rollup', %s, %s)", (cs, cid(mover), cid('CCG_OpsEU')))
+    s.q("select ul.cs_submit(%s)", (cs,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs, ppl[0], cs)); s.q("select ul.cs_apply(%s, %s)", (cs, adm))
+    Ln.apply({'definitions': [dict(kind='grid', code='cc_moved', source='ledger', scenarios=['Plan'], **{'from': 'FY2026 P01', 'to': 'FY2026 P06'},
+                                   context=[{'dim': 'Account', 'select': 'Rent'}, {'dim': 'Scenario', 'select': 'Plan'}],
+                                   rows=[{'dim': 'CostCentre', 'set': ['CCG_OpsUS', 'CCG_OpsEU'], 'hierarchy': 'cc_rollup'}], columns=[{'dim': 'Period'}])]}, 'moved')
+    s.commit()
+    ents = [x[0] for x in s.q("select m.code from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id where m.tenant_id = ul.t() and d.code = 'Entity'")]
+    s.commit()
+    want = lambda ccs, per: claims_sum(s, 'Plan', ents, ['Rent'], [per], {'CostCentre': ccs})
+    was, now = view(ap, 'cc_moved', {'structure': 'as_was'}), view(ap, 'cc_moved')
+    def by_cc(page):
+        # one row per unit (the EU group books in euros and, after the move, in dollars): the claims are summed the same way
+        out = {}
+        for r, vals in zip(page['rows'], page['values']):
+            for col, v in zip(page['columns'], vals):
+                if v is not None:
+                    k = ((r['key']['CostCentre'],), (col['key']['Period'],))
+                    out[k] = str(int(out.get(k, 0)) + int(v))
+        return out
+    tw, tn = by_cc(was), by_cc(now)
+    q1, q2 = 'FY2026 P02', 'FY2026 P05'
+    old_after = [c for c in old_l if c != mover]
+    W['as_was_q1_under_the_old_parent'] = dict(got=tw.get((('CCG_OpsUS',), (q1,))), want=want(old_l, q1), ok=tw.get((('CCG_OpsUS',), (q1,))) == want(old_l, q1)
+                                                and want(old_l, q1) != want(old_after, q1))
+    W['as_was_q2_under_the_new_parent'] = (tw.get((('CCG_OpsUS',), (q2,))) == want(old_after, q2)
+                                           and tw.get((('CCG_OpsEU',), (q2,))) == want(new_l + [mover], q2)
+                                           and tw.get((('CCG_OpsEU',), (q1,))) == want(new_l, q1))
+    W['as_of_the_end_reads_every_month_under_the_new_parent'] = (tn.get((('CCG_OpsUS',), (q1,))) == want(old_after, q1)
+                                                                 and tn.get((('CCG_OpsEU',), (q1,))) == want(new_l + [mover], q1))
+    W['the_page_names_its_structure'] = dict(was=was['structure'], now=now['structure'],
+                                             ok=was['structure']['basis'] == 'as_was' and was['structure']['trees'] == 2 and now['structure']['basis'] == 'as_of')
+    jan = view(ap, 'cc_moved', {'structure': {'as_of': '2026-01-31'}})
+    W['as_of_a_date_reads_that_tree'] = by_cc(jan).get((('CCG_OpsUS',), (q2,))) == want(old_l, q2)
+    W['a_wrong_structure_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('cc_moved', json.dumps({'structure': 'sometimes'})), 'structure is')
+
 
 def anthropic(R):
     """The same grid code on another application: GPU hours by model family and cluster (packs/anthropic_like)."""

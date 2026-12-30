@@ -10,7 +10,8 @@ import {
   previewTotals, range, resolve, scaleAt,
 } from './grid';
 
-type View = { context: Record<string, string>; rows?: string[]; columns?: string[]; expanded: Record<string, string[]>; page: number; page_size: number };
+type View = { context: Record<string, string>; rows?: string[]; columns?: string[]; expanded: Record<string, string[]>; page: number; page_size: number;
+  structure?: 'as_was' | 'as_of' | 'as_is' };
 const ROW_H = 28, COL_W = 120, LABEL_W = 180, HEAD_H = 30;
 
 type Received = { account: string; received_through: { contract: string; title: string; from_model: string; timing: string;
@@ -205,9 +206,20 @@ export function Grid({ grid }: { grid: string }) {
         {p.context.map((c) => <Context key={c.dim} dim={c.dim} member={c.member} scenarios={p.scenarios}
           onPick={(m) => setView({ ...view, context: { ...view.context, [c.dim]: m }, page: 1 })} />)}
         <Layout p={p} onMove={moveDim} />
+        <label className="structure">Structure{' '}
+          {/* decision 175: which tree the totals roll up through */}
+          <select aria-label="Structure" value={p.structure?.basis ?? 'as_of'}
+            onChange={(e) => setView({ ...view, structure: e.target.value as View['structure'], page: 1 })}>
+            <option value="as_was">as booked (each month's tree)</option>
+            <option value="as_of">as of the last period</option>
+            <option value="as_is">as the tree is today</option>
+          </select>
+        </label>
       </header>
       <div className="meta" aria-live="polite">
-        As of commit {p.as_of_tx ?? '—'}{p.hidden_as_of && Object.values(p.hidden_as_of).some((v) => v === null) ? ' · detail you are not cleared for is left out until it is approved' : ''}
+        As of commit {p.as_of_tx ?? '—'}
+        {p.structure ? (p.structure.basis === 'as_was' ? ` · totals as booked${p.structure.trees > 1 ? `, through ${p.structure.trees} trees` : ''}`
+          : ` · totals through the tree of ${p.structure.date}`) : ''}{p.hidden_as_of && Object.values(p.hidden_as_of).some((v) => v === null) ? ' · detail you are not cleared for is left out until it is approved' : ''}
         {' · '}rows {(p.page - 1) * p.page_size + 1}–{(p.page - 1) * p.page_size + nRows} of {p.total_rows}
         {p.empty_rows === 'capped' ? ' · too many combinations to list every empty row: open fewer members' : ''}
         {p.page > 1 && <button onClick={() => setView({ ...view, page: view.page - 1 })}>Previous</button>}

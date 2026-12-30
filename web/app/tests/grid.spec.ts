@@ -21,6 +21,15 @@ test('edit, submit, reload, persisted', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Submit 0 changes' })).toBeDisabled();
 });
 
+test('the structure the totals roll up through is chosen and named', async ({ page }) => {
+  // decision 175: as booked reads each month under its own tree; the page says which it read
+  await signIn(page);
+  await page.getByRole('combobox', { name: 'Grid' }).selectOption('opex_tree');
+  await expect(page.getByText('totals through the tree of')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Structure' }).selectOption('as_was');
+  await expect(page.getByText('totals as booked')).toBeVisible();
+});
+
 test('a cell that is not open for input is read-only', async ({ page }) => {
   await signIn(page);
   await expect(page.locator('[role=gridcell][aria-readonly="true"]').first()).toBeVisible();

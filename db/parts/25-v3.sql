@@ -4897,6 +4897,7 @@ declare b ul.login_binding := ul.bind_login(); g jsonb; v_defv int; v_rows text[
         v_page int := greatest(coalesce((p_view->>'page')::int, 1), 1); v_sz int; v_total int; v_lt int; v_tx bigint := 0;
         v_flt jsonb; v_rw text[]; v_cl text[]; v_cur text; v_sup text; out jsonb; v_hasvar bool;
         v_keys jsonb; v_vals text[]; v_ok bool; v_capped bool := false; v_pers text[]; ax text; v_dl text[];
+        v_struct jsonb; v_sdate date; v_grp jsonb;
 begin
   select body, version into g, v_defv from ul.definition where tenant_id = b.tenant_id and application_id = b.application_id and kind = 'grid' and code = p_grid
      and status = 'active' and tx_to is null;
@@ -4979,59 +4980,129 @@ begin
                               left join ul.closure(v_lt, v_date, v_cut) w on w.ancestor_id = pa.member_id and w.descendant_id = pd.member_id)
      where u.dim = 'Account';
   end if;
-  -- the reads: for every tree dimension (accounts aside) either its visible leaves, or one visible parent folded over its
-  -- leaves; one ledger.pivot read per combination, every one at the same commit
-  v_calls := '[{}]';
-  foreach d in array v_tree loop
-    continue when d = 'Account';
-    select jsonb_agg(c0 || x) into v_calls from jsonb_array_elements(v_calls) c0 cross join lateral (
-      select jsonb_build_object(d, jsonb_build_object('leaves', coalesce(to_jsonb(array_agg(n.code order by n.ord) filter (where n.is_leaf)), '[]'))) x from _gv_node n where n.dim = d
-      union all
-      select jsonb_build_object(d, jsonb_build_object('parent', n.code, 'leaves', to_jsonb(n.leaves))) from _gv_node n where n.dim = d and not n.is_leaf) z
-      where jsonb_array_length(coalesce(z.x->d->'leaves', '[]')) > 0;
-  end loop;
-  for c in select x from jsonb_array_elements(coalesce(v_calls, '[]')) x loop
-    declare f jsonb := v_flt; params jsonb; k text;
-    begin
-      v_rw := array(select x from unnest(v_rows) x where not (c ? x and c->x ? 'parent'));
-      v_cl := array(select x from unnest(v_cols) x where not (c ? x and c->x ? 'parent'));
-      for k in select jsonb_object_keys(c) loop f := f || jsonb_build_object(k, c->k->'leaves'); end loop;
-      if 'Account' = any (v_tree) then
-        f := f || jsonb_build_object('Account', (select to_jsonb(array_agg(distinct l)) from _gv_node n cross join unnest(n.leaves) l where n.dim = 'Account'));
-      end if;
-      if cardinality(v_cl) = 0 then v_cl := array['Scenario']; end if;
-      params := jsonb_build_object('rows', to_jsonb(v_rw), 'columns', to_jsonb(v_cl), 'filters', f)
-                || case when v_ledger then jsonb_build_object('cut', v_cut) else '{}' end
-                || case when p_view ? 'from' then jsonb_build_object('from', p_view->'from') else '{}' end
-                || case when p_view ? 'to' then jsonb_build_object('to', p_view->'to') else '{}' end;
-      v_cur := null;
-      loop
-        for r in select * from ledger.pivot(p_grid, case when v_cur is null then params else jsonb_build_object('cursor', v_cur) end, '[]', 1, 1000) loop
-          v_tx := greatest(v_tx, r.as_of_tx); v_hid := coalesce(v_hid, r.hidden_as_of); v_read := r.read_from; v_cur := r.next_cursor;
-          insert into _gv_cell
-          select r.row_key || coalesce((select jsonb_object_agg(k2, c->k2->>'parent') from jsonb_object_keys(c) k2 where c->k2 ? 'parent' and k2 = any (v_rows)), '{}'),
-                 (coalesce((select jsonb_object_agg(v_cl[i], nullif(p, '')) from unnest(string_to_array(cc.key, ' | ')) with ordinality u(p, i) where cc.key <> 'variance'), '{}')
-                    -- every column dimension folded to a parent: the read had Scenario as its column, which is not the grid's
-                    - case when cardinality(array(select x from unnest(v_cols) x where not (c ? x and c->x ? 'parent'))) = 0 then 'Scenario' else '' end)
-                   || coalesce((select jsonb_object_agg(k2, c->k2->>'parent') from jsonb_object_keys(c) k2 where c->k2 ? 'parent' and k2 = any (v_cols)), '{}'),
-                 case when jsonb_typeof(cc.value) = 'number' then (cc.value #>> '{}')::numeric end,
-                 -- a parent's cell is a total: it is entered by spreading to its children, never typed into
-                 coalesce(r.cell_states->cc.key, '{}') || case when c <> '{}' and exists (select 1 from jsonb_object_keys(c) k2 where c->k2 ? 'parent') then
-                   jsonb_build_object('via', 'rollup') || case when g ? 'writable' then jsonb_build_object('editable', false, 'why', 'not_at_write_grain') else '{}' end
-                   else '{}' end,
-                 r.hidden_detail
-          from jsonb_each(r.cells) cc where cc.key <> 'variance';
-          -- a variance grid: its four measures become columns of their own
-          if v_hasvar and r.cells ? 'variance' then
-            insert into _gv_cell select r.row_key, jsonb_build_object('Variance', vv.key), case when jsonb_typeof(vv.value) = 'number' then (vv.value #>> '{}')::numeric end,
-                   jsonb_build_object('state', case when jsonb_typeof(vv.value) = 'number' then 'value' else 'missing' end, 'via', 'variance'), r.hidden_detail
-            from jsonb_each(r.cells->'variance') vv;
-          end if;
-        end loop;
-        exit when v_cur is null;
+  -- decision 175: one structure argument. "as_of" (the default until the defaults land) rolls every period up through
+  -- the tree on one date (the span's end, or {"as_of": date}); "as_is" through today's; "as_was" through the tree in
+  -- force at each period's end: the periods are read in groups that share a tree, each group's parents folded over the
+  -- leaves they had then, and the groups summed. The rows shown are the tree on the display date either way. Not yet:
+  -- a context parent and parent accounts still read the display date's tree, and as_of and as_is hand no history on
+  -- by lineage.
+  v_struct := coalesce(p_view->'structure', g->'structure', '"as_of"'::jsonb);
+  v_sdate := case when jsonb_typeof(v_struct) = 'object' then (v_struct->>'as_of')::date when v_struct #>> '{}' = 'as_is' then current_date else v_date end;
+  if jsonb_typeof(v_struct) = 'object' and v_sdate is null or jsonb_typeof(v_struct) = 'string' and v_struct #>> '{}' not in ('as_was', 'as_of', 'as_is') then
+    raise exception 'structure is "as_was", "as_of", "as_is" or {"as_of": date}' using errcode = 'UL422'; end if;
+  create temp table if not exists _gv_lv (ends date, dim text, code text, leaves text[]) on commit drop;
+  truncate _gv_lv;
+  create temp table if not exists _gv_grp (i int, "from" text, "to" text, ends date) on commit drop;
+  truncate _gv_grp;
+  create temp table if not exists _gv_leaves0 (dim text, code text, leaves text[]) on commit drop;
+  truncate _gv_leaves0;
+  insert into _gv_leaves0 select n.dim, n.code, n.leaves from _gv_node n where not n.is_leaf;
+  if v_struct #>> '{}' = 'as_was' and exists (select 1 from _gv_node n where not n.is_leaf and n.dim <> 'Account') then
+    for r in select p.label, p.ends from ul.period p join ul.application a on a.tenant_id = p.tenant_id and a.calendar_id = p.calendar_id
+             where a.tenant_id = b.tenant_id and a.application_id = b.application_id and p.grain = 'period'
+               and p.starts >= (select min(p0.starts) from ul.period p0 where p0.tenant_id = b.tenant_id and p0.grain = 'period' and p0.label = coalesce(p_view->>'from', g->>'from'))
+               and p.ends <= (select max(p1.ends) from ul.period p1 where p1.tenant_id = b.tenant_id and p1.grain = 'period' and p1.label = coalesce(p_view->>'to', g->>'to', p_view->>'from', g->>'from'))
+             order by p.ends loop
+      foreach d in array v_tree loop
+        continue when d = 'Account';
+        insert into _gv_lv select r.ends, d, t.code, t.leaves
+          from ul.grid_tree(b.application_id, d, spec->d || coalesce(jsonb_build_object('model', coalesce(g->>'model', g->'writable'->>'model')), '{}'),
+                            p_view->'expanded'->d, r.ends, v_cut) t
+          where exists (select 1 from _gv_node n where n.dim = d and n.code = t.code and not n.is_leaf);
       end loop;
-    end;
+    end loop;
+    insert into _gv_grp
+    with sig as (select p.label, p.ends, md5(coalesce((select string_agg(l.dim || ':' || l.code || ':' || l.leaves::text, '|' order by l.dim, l.code)
+                                                       from _gv_lv l where l.ends = p.ends), '')) s
+                 from ul.period p where p.tenant_id = b.tenant_id and p.grain = 'period' and p.ends in (select distinct ends from _gv_lv)),
+         chg as (select sig.*, case when sig.s is distinct from lag(sig.s) over (order by sig.ends) then 1 else 0 end is_new from sig),
+         run as (select chg.*, sum(chg.is_new) over (order by chg.ends) grp_no from chg)
+    select run.grp_no, (array_agg(run.label order by run.ends))[1], (array_agg(run.label order by run.ends desc))[1], max(run.ends)
+    from run group by run.grp_no;
+  end if;
+  if not exists (select 1 from _gv_grp) then
+    insert into _gv_grp values (1, null, null, v_sdate);
+    if v_sdate is distinct from v_date then
+      foreach d in array v_tree loop
+        continue when d = 'Account';
+        insert into _gv_lv select v_sdate, d, t.code, t.leaves
+          from ul.grid_tree(b.application_id, d, spec->d || coalesce(jsonb_build_object('model', coalesce(g->>'model', g->'writable'->>'model')), '{}'),
+                            p_view->'expanded'->d, v_sdate, v_cut) t
+          where exists (select 1 from _gv_node n where n.dim = d and n.code = t.code and not n.is_leaf);
+      end loop;
+    end if;
+  end if;
+  for v_grp in select to_jsonb(x) from _gv_grp x order by x.i loop
+    if exists (select 1 from _gv_lv l where l.ends = (v_grp->>'ends')::date) then
+      -- the parents as they stood on that date: a parent with no member under it then reads nothing
+      update _gv_node n set leaves = coalesce((select l.leaves from _gv_lv l where l.ends = (v_grp->>'ends')::date and l.dim = n.dim and l.code = n.code), '{}')
+        where not n.is_leaf and n.dim <> 'Account';
+    end if;
+    -- the reads: for every tree dimension (accounts aside) either its visible leaves, or one visible parent folded over its
+    -- leaves; one ledger.pivot read per combination, every one at the same commit
+    v_calls := '[{}]';
+    foreach d in array v_tree loop
+      continue when d = 'Account';
+      select jsonb_agg(c0 || x) into v_calls from jsonb_array_elements(v_calls) c0 cross join lateral (
+        select jsonb_build_object(d, jsonb_build_object('leaves', coalesce(to_jsonb(array_agg(n.code order by n.ord) filter (where n.is_leaf)), '[]'))) x from _gv_node n where n.dim = d
+        union all
+        select jsonb_build_object(d, jsonb_build_object('parent', n.code, 'leaves', to_jsonb(n.leaves))) from _gv_node n where n.dim = d and not n.is_leaf) z
+        where jsonb_array_length(coalesce(z.x->d->'leaves', '[]')) > 0;
+    end loop;
+    for c in select x from jsonb_array_elements(coalesce(v_calls, '[]')) x loop
+      declare f jsonb := v_flt; params jsonb; k text;
+      begin
+        v_rw := array(select x from unnest(v_rows) x where not (c ? x and c->x ? 'parent'));
+        v_cl := array(select x from unnest(v_cols) x where not (c ? x and c->x ? 'parent'));
+        for k in select jsonb_object_keys(c) loop f := f || jsonb_build_object(k, c->k->'leaves'); end loop;
+        if 'Account' = any (v_tree) then
+          f := f || jsonb_build_object('Account', (select to_jsonb(array_agg(distinct l)) from _gv_node n cross join unnest(n.leaves) l where n.dim = 'Account'));
+        end if;
+        if cardinality(v_cl) = 0 then v_cl := array['Scenario']; end if;
+        params := jsonb_build_object('rows', to_jsonb(v_rw), 'columns', to_jsonb(v_cl), 'filters', f)
+                  || case when v_ledger then jsonb_build_object('cut', v_cut) else '{}' end
+                  || case when v_grp->>'from' is not null then jsonb_build_object('from', v_grp->'from', 'to', v_grp->'to')
+                        else case when p_view ? 'from' then jsonb_build_object('from', p_view->'from') else '{}' end
+                          || case when p_view ? 'to' then jsonb_build_object('to', p_view->'to') else '{}' end end;
+        v_cur := null;
+        loop
+          for r in select * from ledger.pivot(p_grid, case when v_cur is null then params else jsonb_build_object('cursor', v_cur) end, '[]', 1, 1000) loop
+            v_tx := greatest(v_tx, r.as_of_tx); v_hid := coalesce(v_hid, r.hidden_as_of); v_read := r.read_from; v_cur := r.next_cursor;
+            insert into _gv_cell
+            select r.row_key || coalesce((select jsonb_object_agg(k2, c->k2->>'parent') from jsonb_object_keys(c) k2 where c->k2 ? 'parent' and k2 = any (v_rows)), '{}'),
+                   (coalesce((select jsonb_object_agg(v_cl[i], nullif(p, '')) from unnest(string_to_array(cc.key, ' | ')) with ordinality u(p, i) where cc.key <> 'variance'), '{}')
+                      -- every column dimension folded to a parent: the read had Scenario as its column, which is not the grid's
+                      - case when cardinality(array(select x from unnest(v_cols) x where not (c ? x and c->x ? 'parent'))) = 0 then 'Scenario' else '' end)
+                     || coalesce((select jsonb_object_agg(k2, c->k2->>'parent') from jsonb_object_keys(c) k2 where c->k2 ? 'parent' and k2 = any (v_cols)), '{}'),
+                   case when jsonb_typeof(cc.value) = 'number' then (cc.value #>> '{}')::numeric end,
+                   -- a parent's cell is a total: it is entered by spreading to its children, never typed into
+                   coalesce(r.cell_states->cc.key, '{}') || case when c <> '{}' and exists (select 1 from jsonb_object_keys(c) k2 where c->k2 ? 'parent') then
+                     jsonb_build_object('via', 'rollup') || case when g ? 'writable' then jsonb_build_object('editable', false, 'why', 'not_at_write_grain') else '{}' end
+                     else '{}' end,
+                   r.hidden_detail
+            from jsonb_each(r.cells) cc where cc.key <> 'variance';
+            -- a variance grid: its four measures become columns of their own
+            if v_hasvar and r.cells ? 'variance' then
+              insert into _gv_cell select r.row_key, jsonb_build_object('Variance', vv.key), case when jsonb_typeof(vv.value) = 'number' then (vv.value #>> '{}')::numeric end,
+                     jsonb_build_object('state', case when jsonb_typeof(vv.value) = 'number' then 'value' else 'missing' end, 'via', 'variance'), r.hidden_detail
+              from jsonb_each(r.cells->'variance') vv;
+            end if;
+          end loop;
+          exit when v_cur is null;
+        end loop;
+      end;
+    end loop;
   end loop;
+  update _gv_node n set leaves = z.leaves from _gv_leaves0 z where z.dim = n.dim and z.code = n.code;
+  -- as_was over more than one tree: the same cell read in several groups (periods folded) is their sum
+  if (select count(*) from _gv_grp) > 1 then
+    create temp table if not exists _gv_sum (rk jsonb, ck jsonb, v numeric, st jsonb, h bool) on commit drop;
+    truncate _gv_sum;
+    insert into _gv_sum select rk, ck, sum(v), (array_agg(st order by (v is null), st::text))[1]
+                                 || case when count(v) > 0 then jsonb_build_object('state', 'value') else '{}' end, bool_or(h)
+      from _gv_cell group by rk, ck;
+    truncate _gv_cell; insert into _gv_cell select * from _gv_sum;
+  end if;
   -- parent accounts: the weighted sum of their leaf accounts, per unit, in the same cell
   if v_acc_tree then
     insert into _gv_cell
@@ -5159,6 +5230,10 @@ begin
   select jsonb_build_object(
     'grid', p_grid, 'version', v_defv, 'title', g->>'title', 'model', g->>'model', 'source', coalesce(g->>'source', 'ledger'),
     'as_of_tx', case when v_ledger then v_cut else nullif(v_tx, 0) end, 'hidden_as_of', v_hid, 'read_from', v_read,
+    -- decision 175: the structure the totals were rolled up through, for the context bar's Structure date
+    'structure', jsonb_build_object('basis', case when jsonb_typeof(v_struct) = 'object' then 'as_of' else v_struct #>> '{}' end,
+                                    'date', case when v_struct #>> '{}' = 'as_was' then null else v_sdate end,
+                                    'trees', (select count(*) from _gv_grp)),
     'writable', g ? 'writable', 'scenarios', coalesce(g->'scenarios', '[]'),
     'context', coalesce((select jsonb_agg(jsonb_build_object('dim', x, 'member', ctxsel->>x, 'set', spec->x->'set')) from unnest(v_ctx) x), '[]'),
     'axes', jsonb_build_object('rows', to_jsonb(v_rows), 'columns', to_jsonb(v_cols),

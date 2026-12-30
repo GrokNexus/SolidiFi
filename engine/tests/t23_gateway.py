@@ -159,6 +159,11 @@ def main():
     # decisions 155 and 156: a form lists the rows it can take; each member names the totals it adds into
     G['view_lists_empty_rows_and_ancestors'] = dict(empty_rows=v4.get('empty_rows'),
         ok=v4.get('empty_rows') == 'shown' and any(r['nodes'].get('CostCentre', {}).get('up') == {'CCG_OpsUS': 1} for r in v4['rows']))
+    # decision 175: the structure argument goes through the gateway and the page names it
+    vs = pl.post('/v1/grids/opex_tree/view', json={'structure': 'as_was'})
+    vb = pl.post('/v1/grids/opex_tree/view', json={'structure': 'sometimes'})
+    G['view_takes_a_structure'] = dict(status=vs.status_code, structure=vs.json().get('structure'), wrong=vb.status_code,
+                                       ok=vs.status_code == 200 and vs.json().get('structure', {}).get('basis') == 'as_was' and vb.status_code == 422)
     # decision 165 (WP1): a spread is a preview that books nothing; the values go through the one door with the read commit
     v0 = pl.post('/v1/grids/opex_tree/view', json={}).json()
     pcell = dict(scenario='Plan', period='FY2026 P02', entity='OpsUS', account='Rent', dims={'CostCentre': 'CCG_OpsUS'}, over='CostCentre')
