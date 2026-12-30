@@ -577,6 +577,13 @@ def create_app(settings: Settings) -> FastAPI:
         _, rows = call(request, login, 'select ledger.cs_acknowledge(%s, %s, %s, %s) t', (cs, item, check, note))
         return Commit(commit=rows[0]['t'])
 
+    @app.put('/v1/me/label-set', tags=['identity'], responses=R)
+    def set_label_set(request: Request, set_: Optional[str] = Query(None, alias='set', description='a label set of this application; empty clears it'),
+                      login: str = Depends(who)):
+        """Decision 184: the reader's own label set, used by every read that asks for none."""
+        _, rows = call(request, login, 'select ledger.set_label_set(%s) s', (set_ or None,))
+        return {'label_set': rows[0]['s']}
+
     @app.get('/v1/my-issues', tags=['catalogue'], response_model=Rows, responses=R)
     def my_issues(request: Request, login: str = Depends(who)):
         """Decision 226: the open findings in the change sets this person wrote."""

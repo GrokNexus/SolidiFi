@@ -147,6 +147,10 @@ export const health = () =>
 export const me = () =>
   call<Person>('GET', `/v1/me`);
 
+/** Set Label Set */
+export const setLabelSet = (query: { set?: string | null } = {}) =>
+  call<unknown>('PUT', `/v1/me/label-set`, query);
+
 /** Members */
 export const members = (query: { dimension: string; parent?: string | null; search?: string | null; hierarchy?: string | null; labels?: string | null; date?: string | null }) =>
   call<Rows>('GET', `/v1/members`, query);

@@ -3184,6 +3184,86 @@
     ]
    }
   },
+  "/v1/me/label-set": {
+   "put": {
+    "description": "Decision 184: the reader's own label set, used by every read that asks for none.",
+    "operationId": "set_label_set_v1_me_label_set_put",
+    "parameters": [
+     {
+      "description": "a label set of this application; empty clears it",
+      "in": "query",
+      "name": "set",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "a label set of this application; empty clears it",
+       "title": "Set"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Set Label Set",
+    "tags": [
+     "identity"
+    ]
+   }
+  },
   "/v1/members": {
    "get": {
     "description": "Decision 148: a picker's members: a parent's children, the top of the hierarchy, or a search.",

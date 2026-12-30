@@ -5691,7 +5691,7 @@ begin
   where t.tenant_id = b.tenant_id and t.link_type_id = ul.lt(b.application_id, p_tree) and t.semantic = 'hierarchy';
   if v_sens is null then raise exception 'no tree %', p_tree using errcode = 'UL404'; end if;
   if not ul.cleared(v_sens) then raise exception 'tree % is of % data; this caller may not export it', p_tree, v_sens using errcode = 'UL403'; end if;
-  return query select * from ul.structure_export(b.application_id, p_tree, p_date, p_tx, p_labels);
+  return query select * from ul.structure_export(b.application_id, p_tree, p_date, p_tx, coalesce(p_labels, ul.reader_label_set(b.principal_id)));
 end $$;
 
 create function ledger.structure_import(p_tree text, p_date date, p_rows jsonb, p_title text default null, p_absent text default 'keep')
@@ -5787,6 +5787,25 @@ begin
                                               and (l.from_member_id = v_m or l.to_member_id = v_m)))), '[]'));
 end $$;
 
+-- Decision 184: the reader's own label set, kept on their principal and used wherever a read asks for no set
+alter table principal add column label_set text;
+drop trigger principal_guard on principal;
+create trigger principal_guard before update or delete on principal
+  for each row execute function ul.only_columns('display_name', 'active', 'clearance', 'label_set');
+
+create function ledger.set_label_set(p_set text) returns text language plpgsql security definer
+set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  if p_set is not null and not exists (select 1 from ul.attr_definition a join ul.dim d on d.tenant_id = a.tenant_id and d.dim_id = a.dim_id
+                                       where a.tenant_id = b.tenant_id and d.application_id = b.application_id and a.code = p_set and a.role = 'label') then
+    raise exception 'no label set % in this application', p_set using errcode = 'UL422'; end if;
+  update ul.principal set label_set = p_set where tenant_id = b.tenant_id and principal_id = b.principal_id;
+  return p_set;
+end $$;
+create function ul.reader_label_set(p_principal uuid) returns text language sql stable as $$
+  select label_set from ul.principal where tenant_id = ul.t() and principal_id = p_principal $$;
+
 -- Decision 148: members of one dimension for a picker: the children of a parent (the top of the hierarchy without
 -- one), or the members whose code contains the text searched, each with its parent, whether it has children and its
 -- place (the hierarchy link's sort, then code). A dimension above the caller's clearance is refused.
@@ -5799,6 +5818,7 @@ language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $
 #variable_conflict use_column
 declare b ul.login_binding := ul.bind_login(); v_dim int; v_sens text; v_lt int; v_date date := coalesce(p_date, current_date);
 begin
+  p_labels := coalesce(p_labels, ul.reader_label_set(b.principal_id));   -- decision 184: the reader's own set when none is asked
   select d.dim_id, d.sensitivity into v_dim, v_sens from ul.dim d where d.tenant_id = b.tenant_id and d.application_id = b.application_id and d.code = p_dim;
   if v_dim is null then raise exception 'no dimension %', p_dim; end if;
   if not ul.cleared(v_sens) then raise exception 'dimension % is % data; this caller may not list its members', p_dim, v_sens; end if;

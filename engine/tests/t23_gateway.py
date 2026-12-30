@@ -203,6 +203,9 @@ def main():
     ml = pl.get('/v1/members', params=dict(dimension='CostCentre', parent='CCG_OpsUS', labels='name', date='2026-06-30'))
     G['members_take_a_label_set'] = dict(status=ml.status_code, columns=ml.json().get('columns'),
                                          ok=ml.status_code == 200 and 'label' in ml.json().get('columns', []) and len(ml.json().get('rows', [])) == len(mb.get('rows', [])))
+    ls1, ls2 = pl.put('/v1/me/label-set', params={'set': 'no_such_set'}), pl.put('/v1/me/label-set')
+    G['a_readers_label_set_is_checked_and_cleared'] = dict(unknown=ls1.status_code, cleared=ls2.status_code,
+                                                           ok=ls1.status_code == 422 and ls2.status_code == 200 and ls2.json() == {'label_set': None})
     G['members'] = dict(got=[r['code'] for r in mb['rows']], ok=[r['code'] for r in mb['rows']] == ccs[:4] and mb['columns'][0] == 'code')
     v1 = pl.post('/v1/grids/opex_tree/view', json={'expanded': {'CostCentre': ['CCG_OpsUS']}}).json()
     keys = [(r['key']['CostCentre'], r['key']['Account']) for r in v1['rows']]

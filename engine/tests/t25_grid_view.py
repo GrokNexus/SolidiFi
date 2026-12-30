@@ -479,6 +479,15 @@ def meridian(R):
     B['a_search_finds_a_label'] = dict(found=found, ok=list(found) == [c0])
     B['no_set_asked_no_label'] = mem(parent='CCG_OpsUS').get(c0) is None
     ap.commit()
+    # the reader's own set: kept on their principal and used when a read asks for none
+    ap.execute("select ledger.set_label_set('name')"); ap.commit()
+    B['the_readers_own_set_is_used_when_none_is_asked'] = dict(got=mem(parent='CCG_OpsUS', date='2026-06-01').get(c0),
+                                                             ok=mem(parent='CCG_OpsUS', date='2026-06-01').get(c0) == 'Ops US Central')
+    ap.commit()
+    B['an_unknown_set_refused'] = refused(ap, "select ledger.set_label_set('nickname')", (), 'no label set')
+    ap.execute("select ledger.set_label_set(null)"); ap.commit()
+    B['cleared_it_reads_codes_again'] = mem(parent='CCG_OpsUS').get(c0) is None
+    ap.commit()
     def clash():
         label(c2, 'ops us central', '2026-05-01', None)
     try:
