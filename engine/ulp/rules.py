@@ -1165,6 +1165,7 @@ class Calc:
 
     def _run(self):
         self.set_based = []                   # decision 130: the rules worked a column at a time
+        self.kernel_rules = []                # decision 157: the rules the one kernel worked
         self.steps = self._order()
         self.step_findings = []
         for d in self.steps:
@@ -1872,6 +1873,12 @@ class Calc:
         if self.SET_BASED and _linear(x) and self._rule_columns(d, m, tgt, x, drive):
             self.set_based.append(d['code'])
             return
+        if self.SET_BASED:
+            # decision 157 (R0, first part): every other rule is worked by the one kernel, a period at a time over all
+            # the cells it drives; Calc.ev stays as the oracle the tests compare it with (SET_BASED off)
+            self._rule_kernel(d, m, tgt, x, drive)
+            self.kernel_rules.append(d['code'])
+            return
         out = self.cells[(m, tgt)]
         for pid in sorted(drive, key=self.pidx.get):          # in time order: a rule may read its own earlier months
             if self.closed(pid):
@@ -1890,6 +1897,198 @@ class Calc:
                 out[pid][k] = self.value_of(self.amount_of(v, unit), unit)    # rounded once, where it is made
                 self.unitof[(m, tgt, k)] = unit
                 self.src[(m, tgt, k, pid)] = ('rule', [d['code'], d['version']])
+
+    # ---- decision 157 (R0, first part): the one kernel
+    def _rule_kernel(self, d, m, tgt, x, drive):
+        """Work a rule a period at a time over every cell it drives: each node is a column of exact rationals (Python
+        integers over a positive denominator) with a missing mask, or a column of conditions (true, false, missing).
+        The language's meaning of missing, three-valued logic and short-circuits are kept by an active mask, so a
+        branch or a right-hand side a cell does not evaluate is not read for it (and records no finding). Plain
+        references read their column at once; a reference through a qualifier, a function call and an aggregation are
+        read cell by cell through Calc.ev, the same reads the oracle makes. The target rounds half-even once."""
+        out = self.cells[(m, tgt)]
+        for pid in sorted(drive, key=self.pidx.get):          # in time order: a rule may read its own earlier months
+            if self.closed(pid):
+                continue
+            keys = list(drive[pid])
+            act = []
+            for k in keys:
+                ov = self.overrides.get((m, tgt, k, pid))
+                if ov:
+                    out[pid][k] = ov[0]
+                    self.unitof[(m, tgt, k)] = ov[1]
+                    self.src[(m, tgt, k, pid)] = ('override', [ov[2]])
+                act.append(not ov)
+            if not any(act):
+                continue
+            r = self._kn(x, m, pid, keys, act)
+            vals = self._kn_values(r, len(keys))
+            for i, k in enumerate(keys):
+                if not act[i] or vals[i] is None:
+                    continue
+                v = vals[i]
+                unit = self._unit_for(tgt, k)
+                out[pid][k] = self.value_of(self.amount_of(v, unit), unit)    # rounded once, where it is made
+                self.unitof[(m, tgt, k)] = unit
+                self.src[(m, tgt, k, pid)] = ('rule', [d['code'], d['version']])
+
+    @staticmethod
+    def _kn_values(r, n):
+        """A node's column as Python values (Fraction, bool or None), as Calc.ev would give them."""
+        if r[0] == 'n':
+            _, num, den, mask = r
+            return [F(num[i], den[i]) if mask[i] else None for i in range(n)]
+        _, val, mask = r
+        return [bool(val[i]) if mask[i] else None for i in range(n)]
+
+    @staticmethod
+    def _kn_from(vals):
+        """A column from Python values: numbers, or conditions when every value present is true or false."""
+        import numpy as np
+        n = len(vals)
+        mask = np.array([v is not None for v in vals], bool)
+        if any(isinstance(v, bool) for v in vals if v is not None) and all(isinstance(v, bool) for v in vals if v is not None):
+            return ('b', np.array([bool(v) if v is not None else False for v in vals], bool), mask)
+        num = np.empty(n, object); den = np.empty(n, object)
+        for i, v in enumerate(vals):
+            if v is None:
+                num[i], den[i] = 0, 1
+            else:
+                fv = F(v)
+                num[i], den[i] = fv.numerator, fv.denominator
+        return ('n', num, den, mask)
+
+    def _kn_cells(self, x, m, pid, keys, act):
+        """A node read cell by cell through the oracle's evaluator, for the active cells only."""
+        return self._kn_from([self.ev(x, m, k, pid) if a else None for k, a in zip(keys, act)])
+
+    def _kn(self, x, m, pid, keys, act):
+        import numpy as np
+        n, t = len(keys), x[0]
+        act = np.asarray(act, bool)
+        if t == 'num':
+            return ('n', np.full(n, x[1][0], object), np.full(n, x[1][1], object), np.ones(n, bool))
+        if t == 'missing':
+            return ('n', np.zeros(n, object), np.ones(n, object), np.zeros(n, bool))
+        if t == 'ref':
+            spec = x[5] if len(x) > 5 else None
+            if x[2] or (spec and spec['p'] in ('qtd', 'htd')):
+                return self._kn_cells(x, m, pid, keys, act)      # a qualifier moves the cell, and a quarter read may record a finding
+            ps = self._ref_periods(x[3], x[4], spec, pid)
+            c = self.cells.get((m, x[1]))
+            if not c or not ps:
+                return ('n', np.zeros(n, object), np.ones(n, object), np.zeros(n, bool))
+            several = x[4] or (spec and spec['p'] in ('range', 'ttm'))
+            vals = []
+            for k, a in zip(keys, act):
+                if not a:
+                    vals.append(None)
+                elif several:
+                    got = [c[p][k] for p in ps if k in c.get(p, {})]
+                    vals.append(sum(got) if got else None)
+                else:
+                    vals.append(c.get(ps[0], {}).get(k))
+            return self._kn_from(vals)
+        if t in ('call', 'agg'):
+            return self._kn_cells(x, m, pid, keys, act)
+        if t == 'neg':
+            a = self._kn(x[1], m, pid, keys, act)
+            if a[0] != 'n':
+                return self._kn_cells(x, m, pid, keys, act)
+            return ('n', -a[1], a[2], a[3])
+        if t == 'round':
+            a = self._kn(x[1], m, pid, keys, act)
+            if a[0] != 'n':
+                return self._kn_cells(x, m, pid, keys, act)
+            sc = 10 ** x[2]
+            num = np.array([rnd(F(a[1][i] * sc, a[2][i])) if a[3][i] else 0 for i in range(n)], object)
+            return ('n', num, np.full(n, sc, object), a[3])
+        if t in ('min', 'max'):
+            cols = [self._kn(y, m, pid, keys, act) for y in x[1]]
+            if any(c_[0] != 'n' for c_ in cols):
+                return self._kn_cells(x, m, pid, keys, act)
+            vals = []
+            for i in range(n):
+                vs = [F(c_[1][i], c_[2][i]) for c_ in cols if c_[3][i]]
+                vals.append((min if t == 'min' else max)(vs) if vs else None)
+            return self._kn_from(vals)
+        if t == 'if':
+            c = self._kn(x[1], m, pid, keys, act)
+            if c[0] != 'b':
+                return self._kn_cells(x, m, pid, keys, act)
+            on = act & c[2]
+            a = self._kn(x[2], m, pid, keys, on & c[1])
+            b = self._kn(x[3], m, pid, keys, on & ~c[1])
+            if a[0] != b[0]:
+                return self._kn_cells(x, m, pid, keys, act)
+            pick = c[1]
+            if a[0] == 'n':
+                return ('n', np.where(pick, a[1], b[1]), np.where(pick, a[2], b[2]), c[2] & np.where(pick, a[3], b[3]))
+            return ('b', np.where(pick, a[1], b[1]), c[2] & np.where(pick, a[2], b[2]))
+        if t == 'not':
+            a = self._kn(x[1], m, pid, keys, act)
+            if a[0] != 'b':
+                return self._kn_cells(x, m, pid, keys, act)
+            return ('b', ~a[1], a[2])
+        if t in ('and', 'or'):
+            a = self._kn(x[1], m, pid, keys, act)
+            if a[0] != 'b':
+                return self._kn_cells(x, m, pid, keys, act)
+            decided = a[2] & (~a[1] if t == 'and' else a[1])          # false and ..., true or ...: the right side is not read
+            b = self._kn(x[2], m, pid, keys, act & ~decided)
+            if b[0] != 'b':
+                return self._kn_cells(x, m, pid, keys, act)
+            if t == 'and':
+                bfalse = b[2] & ~b[1]
+                val = ~(decided | bfalse)
+                mask = decided | bfalse | (a[2] & b[2])
+            else:
+                btrue = b[2] & b[1]
+                val = decided | btrue
+                mask = decided | btrue | (a[2] & b[2])
+            return ('b', val, mask)
+        if t == 'ismissing':
+            a = self._kn(x[1], m, pid, keys, act)
+            miss = ~(a[3] if a[0] == 'n' else a[2])
+            return ('b', miss != bool(x[2]), np.ones(n, bool))
+        if t == 'cmp':
+            a, b = self._kn(x[2], m, pid, keys, act), self._kn(x[3], m, pid, keys, act)
+            if a[0] != 'n' or b[0] != 'n':
+                return self._kn_cells(x, m, pid, keys, act)
+            mask = a[3] & b[3]
+            lhs, rhs = a[1] * b[2], b[1] * a[2]                    # both denominators are positive
+            op = x[1]
+            val = {'=': lhs == rhs, '<>': lhs != rhs, '<': lhs < rhs, '<=': lhs <= rhs, '>': lhs > rhs, '>=': lhs >= rhs}[op]
+            return ('b', np.asarray(val, bool) & mask, mask)
+        if t in ('+', '-', '*', '/'):
+            a, b = self._kn(x[1], m, pid, keys, act), self._kn(x[2], m, pid, keys, act)
+            if a[0] != 'n' or b[0] != 'n':
+                return self._kn_cells(x, m, pid, keys, act)
+            if t in '+-':
+                an = np.where(a[3], a[1], 0); bn = np.where(b[3], b[1], 0)
+                ad = np.where(a[3], a[2], 1); bd = np.where(b[3], b[2], 1)
+                num = an * bd + bn * ad if t == '+' else an * bd - bn * ad
+                return self._kn_norm(num, ad * bd, a[3] | b[3])
+            mask = a[3] & b[3]
+            if t == '*':
+                return self._kn_norm(a[1] * b[1], a[2] * b[2], mask)
+            zero = mask & (b[1] == 0)
+            for i in np.nonzero(zero & act)[0]:                      # decision 101: still an empty cell, but recorded
+                self.findings.append(dict(kind='division_by_zero', model=m, cell=keys[i], period=pid))
+            mask = mask & ~zero
+            num = np.where(mask, a[1] * b[2], 0)
+            den = np.where(mask, a[2] * b[1], 1)
+            neg = den < 0
+            return self._kn_norm(np.where(neg, -num, num), np.where(neg, -den, den), mask)
+        return self._kn_cells(x, m, pid, keys, act)
+
+    @staticmethod
+    def _kn_norm(num, den, mask):
+        """Reduce each rational by its greatest common divisor, so integers stay as small as the values allow."""
+        import numpy as np
+        g = np.frompyfunc(gcd, 2, 1)(num, den)
+        g = np.where(g == 0, 1, g)
+        return ('n', num // g, den // g, np.asarray(mask, bool))
 
     # ---- decision 130: a linear rule is worked a column at a time
     SET_BASED = True

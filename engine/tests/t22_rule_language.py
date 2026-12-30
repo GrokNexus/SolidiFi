@@ -321,6 +321,11 @@ def set_based_checks(e):
     a, b = snapshot(fast), snapshot(slow)
     R['columns_used'] = sorted(fast.set_based)
     R['some_rules_worked_by_column'] = len(fast.set_based) >= 3
+    # decision 157 (R0, first part): every other rule is worked by the one kernel, with the oracle's cells and findings
+    R['kernel_used'] = sorted(fast.kernel_rules)
+    R['every_rule_worked_by_columns_or_the_kernel'] = dict(columns=len(fast.set_based), kernel=len(fast.kernel_rules), rules=len(RULES),
+        ok=set(RULES) <= set(fast.set_based) | set(fast.kernel_rules) and len(fast.kernel_rules) >= len(RULES) and slow.kernel_rules == []
+           and not set(fast.set_based) & set(fast.kernel_rules))
     R['same_cells_both_ways'] = a[0] == b[0]
     R['same_sources_and_findings'] = a[1] == b[1] and a[2] == b[2]
     R['cells'] = len(a[0])
