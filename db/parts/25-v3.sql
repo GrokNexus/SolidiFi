@@ -7326,6 +7326,61 @@ begin
   end loop;
 end $$;
 
+-- Decision 229: structure freeze windows. A freeze_window definition {"dimension": code | "tree": code, and either
+-- "from"/"to" dates, or "recurring": "period_end" with "days_before"/"days_after" around every period end of the
+-- application's calendar, and optionally "exempt_role": code} stops ul.cs_apply, on the day it applies, for a change set
+-- that touches a member of the dimension or a link of the tree while a window is open, unless the person applying holds
+-- the exempt role. The set can still be drafted, submitted and approved; it is checked again in full when applied after.
+alter table definition drop constraint definition_kind_check;
+alter table definition add constraint definition_kind_check check (kind in (
+    'rule','rule_set','check','member_set','form','report','book','variance','data_contract','export',
+    'approval_policy','ai_policy','ai_prompt','journal_template','materiality','allocation','spread_profile',
+    'workflow','close_task_template','notification_rule','smart_list','consolidation_settings','test',
+    'promotion_package','json_schema','control','extension_pack','consolidation_journal',
+    'model_contract','rolling_forecast','transform','grid','freeze_window'));
+
+create function ul.cs_frozen_by(p_cs uuid, p_actor uuid, p_day date default current_date)
+returns table (window_code text, member text, until date) language sql stable as $$
+  with c as (select * from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs),
+       fw as (select d.code, d.body from ul.definition d, c
+              where d.tenant_id = ul.t() and d.application_id = c.application_id and d.kind = 'freeze_window' and d.status = 'active' and d.tx_to is null),
+       touched as (select t.member_id from ul.cs_touched(p_cs) t
+                   union
+                   select m.member_id from ul.change_item i join c on true
+                   join ul.dim dd on dd.tenant_id = i.tenant_id and dd.application_id = c.application_id and dd.code = i.object_key->>'dim'
+                   join ul.member m on m.tenant_id = i.tenant_id and m.dim_id = dd.dim_id and m.code = i.object_key->>'code'
+                   where i.tenant_id = ul.t() and i.change_set_id = p_cs),
+       open_now as (
+         select fw.code, fw.body, (fw.body->>'to')::date until from fw
+         where not fw.body ? 'recurring' and (fw.body->>'from')::date <= p_day and (fw.body->>'to' is null or p_day <= (fw.body->>'to')::date)
+         union all
+         select fw.code, fw.body, max(p.ends + coalesce((fw.body->>'days_after')::int, 0)) from fw, c
+         join ul.application a on a.tenant_id = ul.t() and a.application_id = c.application_id
+         join ul.period p on p.tenant_id = ul.t() and p.calendar_id = a.calendar_id and p.grain = 'period'
+         where fw.body->>'recurring' = 'period_end'
+           and p_day between p.ends - coalesce((fw.body->>'days_before')::int, 0) and p.ends + coalesce((fw.body->>'days_after')::int, 0)
+         group by fw.code, fw.body),
+       exempt as (select ro.code from ul.principal_role pr join ul.role ro on ro.tenant_id = pr.tenant_id and ro.role_id = pr.role_id, c
+                  where pr.tenant_id = ul.t() and pr.principal_id = p_actor and pr.tx_to is null and pr.valid @> p_day and ro.application_id = c.application_id)
+  select o.code, m.code, o.until from open_now o, c
+  join touched x on true join ul.member m on m.tenant_id = ul.t() and m.member_id = x.member_id
+  where not exists (select 1 from exempt e where e.code = o.body->>'exempt_role')
+    and ((o.body ? 'dimension' and m.dim_id = (select dim_id from ul.dim where tenant_id = ul.t() and application_id = c.application_id and code = o.body->>'dimension'))
+      or (o.body ? 'tree' and exists (select 1 from ul.link l where l.tenant_id = ul.t() and l.change_set_id = p_cs
+                                       and l.link_type_id = ul.lt(c.application_id, o.body->>'tree')
+                                       and m.member_id in (l.from_member_id, l.to_member_id))))
+  order by 1, 2 $$;
+
+create function ul.cs_freeze_check(p_cs uuid, p_actor uuid) returns void language plpgsql as $$
+declare f record;
+begin
+  select * into f from ul.cs_frozen_by(p_cs, p_actor) limit 1;
+  if f.window_code is not null then
+    raise exception 'change set % touches %, which freeze window % holds %; it applies once the window closes',
+      (select title from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs), f.member, f.window_code,
+      coalesce('until ' || f.until, 'until it is ended') using errcode = 'UL423'; end if;
+end $$;
+
 create function ul.cs_of_login(p_cs uuid) returns ul.change_set language plpgsql stable
 set search_path = pg_catalog, ul, pg_temp as $$
 declare b ul.login_binding := ul.bind_login(); c ul.change_set;
@@ -8226,7 +8281,7 @@ alter table change_item add column change_op int;
 create function ul.cs_stage_op(p_cs uuid, p_dim text, p_selector text, p_action jsonb, p_author uuid, p_evidence jsonb default null)
 returns jsonb language plpgsql as $$
 declare c ul.change_set := ul.cs_draft(p_cs); d date; codes text[]; n int; k int; m text; v_dim int; items int := 0; tree text; par int;
-        v_lt int; mid int; lk record; ch record; v jsonb; dcode text; miss text[];
+        v_lt int; mid int; lk record; ch record; v jsonb; dcode text; miss text[]; tl record; cur text; nv text;
 begin
   d := coalesce(c.effective, current_date);
   select dim_id into v_dim from ul.dim where tenant_id = ul.t() and application_id = c.application_id and code = p_dim;
@@ -8235,9 +8290,14 @@ begin
   codes := array(select s.member from ul.member_select(c.application_id, p_dim, p_selector, d, tree) s order by 1);
   if cardinality(codes) = 0 then raise exception 'selector "%" picks no member of % on %', p_selector, p_dim, d using errcode = 'UL422'; end if;
   if not (p_action ? 'set' or p_action ? 'clear' or p_action ? 'move_under' or p_action ? 'copy' or p_action ? 'lookup' or p_action ? 'retire'
-          or p_action ? 'insert_level' or p_action ? 'remove_level') then
-    raise exception 'an operation sets an attribute, clears one to inherited, copies one, sets one from a table, retires members, moves members under a parent, or inserts or removes a level' using errcode = 'UL422'; end if;
-  tree := coalesce(tree, p_action->'insert_level'->>'tree', p_action->'remove_level'->>'tree');
+          or p_action ? 'insert_level' or p_action ? 'remove_level' or p_action ? 'reparent' or p_action ? 'add_like' or p_action ? 'rename') then
+    raise exception 'an operation sets an attribute, clears one to inherited, copies one, sets one from a table, renames by a pattern, retires members, adds one like another, moves or reparents members, or inserts or removes a level' using errcode = 'UL422'; end if;
+  tree := coalesce(tree, p_action->'insert_level'->>'tree', p_action->'remove_level'->>'tree', p_action->'reparent'->>'tree');
+  if p_action ? 'reparent' then
+    miss := array(select x from unnest(codes) x where not (p_action->'reparent'->'table') ? x);
+    if cardinality(miss) > 0 then
+      raise exception 'the table gives no parent for % member(s) the selector picks: %', cardinality(miss), array_to_string(miss[1:5], ', ') using errcode = 'UL422'; end if;
+  end if;
   dcode := p_dim;
   if p_action ? 'lookup' then
     miss := array(select x from unnest(codes) x where not (p_action->'lookup'->'table') ? x);
@@ -8284,6 +8344,58 @@ begin
         items := items + 1;
       end loop;
     end if;
+  elsif p_action ? 'reparent' then
+    -- decision 216: reparent by a table of member code to parent code; a member already under its parent is left alone
+    v_lt := ul.lt(c.application_id, tree);
+    if v_lt is null then raise exception 'a reparent names its tree' using errcode = 'UL422'; end if;
+    foreach m in array codes loop
+      mid := (select member_id from ul.member where tenant_id = ul.t() and dim_id = v_dim and code = m);
+      par := (select member_id from ul.member where tenant_id = ul.t() and dim_id = v_dim and code = p_action->'reparent'->'table'->>m);
+      if par is null then raise exception 'no parent % in % for %', p_action->'reparent'->'table'->>m, p_dim, m using errcode = 'UL422'; end if;
+      continue when exists (select 1 from ul.links_at(d) l where l.link_type_id = v_lt and l.from_member_id = mid and l.to_member_id = par);
+      perform ul.cs_move(p_cs, tree, mid, par); items := items + 1;
+    end loop;
+  elsif p_action ? 'add_like' then
+    -- decision 216: add like: a new member copied from the one member the selector picks, with its typed properties (not
+    -- labels or unique ones, which are its own) and its place in every tree of the dimension on the set's date
+    if cardinality(codes) <> 1 then
+      raise exception 'add like copies one member: the selector picks %', cardinality(codes) using errcode = 'UL422'; end if;
+    if exists (select 1 from ul.member where tenant_id = ul.t() and dim_id = v_dim and code = p_action->'add_like'->>'code') then
+      raise exception '% is already a member of %', p_action->'add_like'->>'code', p_dim using errcode = 'UL422'; end if;
+    mid := (select member_id from ul.member where tenant_id = ul.t() and dim_id = v_dim and code = codes[1]);
+    perform ul.ci_stage(p_cs, 'member', 'add', jsonb_build_object('dim', p_dim, 'code', p_action->'add_like'->>'code'), '{"state": "active"}',
+                        'add like ' || codes[1], p_author, p_evidence);
+    items := 1;
+    for tl in select t.code tcode, ul.member_code(l.to_member_id) par_code from ul.links_at(d) l
+              join ul.link_type t on t.tenant_id = ul.t() and t.link_type_id = l.link_type_id
+              where l.from_member_id = mid and t.semantic = 'hierarchy' and t.from_dim_id = v_dim order by t.code loop
+      perform ul.ci_stage(p_cs, 'link', 'add', jsonb_build_object('type', tl.tcode, 'from', p_action->'add_like'->>'code', 'to', tl.par_code), '{}',
+                          'add like ' || codes[1], p_author, p_evidence);
+      items := items + 1;
+    end loop;
+    perform set_config('ul.change_op', n::text, true);
+    for tl in select a.code acode, ma.value from ul.member_attr ma join ul.attr_definition a on a.tenant_id = ma.tenant_id and a.attr_id = ma.attr_id
+              where ma.tenant_id = ul.t() and ma.member_id = mid and ma.tx_to is null and ma.model_id is null and ma.valid @> d and ma.origin = 'typed'
+                and a.role is distinct from 'label' and not coalesce((a.checks->>'unique')::bool, false) order by a.code loop
+      perform ul.ci_stage(p_cs, 'attribute', 'set', jsonb_build_object('dim', p_dim, 'code', p_action->'add_like'->>'code', 'attr', tl.acode),
+                          jsonb_build_object('value', tl.value), null, p_author, p_evidence);
+      items := items + 1;
+    end loop;
+    perform set_config('ul.change_op', '', true);
+  elsif p_action ? 'rename' then
+    -- decision 216: rename by pattern: a label set's value rewritten by a regular expression (the code never changes, 184)
+    if (select role from ul.attr_definition where tenant_id = ul.t() and dim_id = v_dim and code = p_action->'rename'->>'attr') is distinct from 'label' then
+      raise exception 'a rename rewrites a label set; % is not one (a code never changes, decision 184)', p_action->'rename'->>'attr' using errcode = 'UL422'; end if;
+    perform set_config('ul.change_op', n::text, true);
+    foreach m in array codes loop
+      cur := ul.member_label((select member_id from ul.member where tenant_id = ul.t() and dim_id = v_dim and code = m), p_action->'rename'->>'attr', d);
+      nv := regexp_replace(cur, p_action->'rename'->>'pattern', coalesce(p_action->'rename'->>'replace', ''), coalesce(p_action->'rename'->>'flags', ''));
+      continue when cur is null or nv = cur;
+      perform ul.ci_stage(p_cs, 'attribute', 'set', jsonb_build_object('dim', p_dim, 'code', m, 'attr', p_action->'rename'->>'attr'),
+                          jsonb_build_object('value', nv), null, p_author, p_evidence);
+      items := items + 1;
+    end loop;
+    perform set_config('ul.change_op', '', true);
   elsif p_action ? 'retire' then
     foreach m in array codes loop
       perform ul.ci_stage(p_cs, 'member_state', 'set', jsonb_build_object('dim', p_dim, 'code', m), '{"state": "retired"}', null, p_author, p_evidence);

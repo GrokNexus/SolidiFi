@@ -13,6 +13,7 @@ sys.path.insert(0, __import__('os').environ.get('UL_ROOT', '.'))
 from tests.common import *
 from tests.t01_dayone import OUT
 from ulp.pack import Loader
+from datetime import timedelta
 
 RESULTS = 'results'
 
@@ -45,6 +46,7 @@ def main():
         {'dim': 'Entity', 'code': 'reporting_class', 'type': 'list', 'allowed': ['A', 'B', 'C'], 'platform': True},
         {'dim': 'CostCentre', 'code': 'legacy_code', 'type': 'text', 'checks': {'unique': True}},
         {'dim': 'CostCentre', 'code': 'region_note', 'type': 'text'},
+        {'dim': 'CostCentre', 'code': 'cc_name', 'type': 'text', 'role': 'label'},
         {'dim': 'CostCentre', 'code': 'region', 'type': 'list', 'allowed': ['AMER', 'EMEA', 'APAC', 'NONE'], 'inherit': 'cc_rollup', 'default': 'NONE'}]},
         'master data definitions')
     s.commit()
@@ -196,8 +198,8 @@ def main():
         ok=r4['matched'] == len(g3_leaves) and set(g3_leaves) <= set(under(g1, '2026-10-31')) and under(g3, '2026-10-31') == [] and under(g3, '2026-09-30') == g3_leaves)
     O['moved_members_inherit_from_their_new_parent'] = dict(got=[val(m, '2026-10-31') for m in g3_leaves if m != extra][:3],
         ok=all(val(m, '2026-10-31') == ['APAC', 'inherited', g1] for m in g3_leaves if m != extra))
-    O['an_action_outside_the_three_refused'] = refused(s, "select ul.cs_stage_op(ul.cs_open(1, 'catalogue', 'x', '2026-11-01', %s), 'CostCentre', 'leaf', %s, %s)",
-                                                      (A, json.dumps({'rename': 'x'}), A), 'an operation sets an attribute')
+    O['an_action_it_does_not_know_refused'] = refused(s, "select ul.cs_stage_op(ul.cs_open(1, 'catalogue', 'x', '2026-11-01', %s), 'CostCentre', 'leaf', %s, %s)",
+                                                      (A, json.dumps({'paint': 'x'}), A), 'an operation sets an attribute')
     # ---------------------------------------------------------------- 215, 216: copy, a lookup table, retire, a level in and out
     go = lambda c_: (s.q("select ul.cs_submit(%s)", (c_,)), s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (c_, B, c_)), s.commit(),
                      s.q("select ul.cs_apply(%s, %s)", (c_, A)), s.commit())
@@ -232,6 +234,36 @@ def main():
     go(k5)
     O['retire_what_the_selector_picks'] = s.one("select ul.state_at(member_id, '2026-12-25') from ul.member where tenant_id = ul.t() and code = %s", (kids2[-1],)) == 'retired' \
         and s.one("select ul.state_at(member_id, '2026-12-19') from ul.member where tenant_id = ul.t() and code = %s", (kids2[-1],)) != 'retired'
+    # ---------------------------------------------------------------- 216: reparent by a table, add like, rename by pattern
+    picked = sel(f'children({g2})', '2027-01-01')
+    k6 = s.one("select ul.cs_open(1, 'reorg', 'Reparent by a table', '2027-01-01', %s)", (A,))
+    O['a_reparent_table_missing_a_member_refused'] = refused(s, "select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)",
+        (k6, f'children({g2})', json.dumps({'reparent': {'tree': 'cc_rollup', 'table': {m_: g1 for m_ in picked[1:]}}}), A), 'gives no parent')
+    r6 = s.one("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (k6, f'children({g2})', json.dumps({'reparent': {'tree': 'cc_rollup', 'table': {m_: g1 for m_ in picked}}}), A))
+    go(k6)
+    O['reparent_by_a_table'] = dict(result=r6, picked=picked, under_g1=sel(f'children({g1})', '2027-01-15'),
+                                    ok=bool(picked) and set(picked) <= set(sel(f'children({g1})', '2027-01-15')) and not sel(f'children({g2})', '2027-01-15'))
+    tmpl = picked[0]
+    k7 = s.one("select ul.cs_open(1, 'catalogue', 'A cost centre like another', '2027-02-01', %s)", (A,))
+    O['add_like_copies_one_member_only'] = refused(s, "select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)",
+        (k7, f'children({g1})', json.dumps({'add_like': {'code': 'CC_Like_01'}}), A), 'copies one member')
+    s.q("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (k7, f'member({tmpl})', json.dumps({'add_like': {'code': 'CC_Like_01'}}), A))
+    go(k7)
+    par = lambda code, d: s.one("""select ul.member_code(l.to_member_id) from ul.links_at(%s::date) l where l.link_type_id = ul.lt(1, 'cc_rollup')
+        and l.from_member_id = %s""", (d, mid('CostCentre', code)))
+    O['add_like_copies_place_and_properties'] = dict(parent=par('CC_Like_01', '2027-02-15'), note=note('CC_Like_01', '2027-02-15'),
+        ok=par('CC_Like_01', '2027-02-15') == par(tmpl, '2027-02-15') and note('CC_Like_01', '2027-02-15') == note(tmpl, '2027-02-15') is not None
+           and s.one("select count(*) from ul.member_attr where tenant_id = ul.t() and member_id = %s and attr_id = %s", (mid('CostCentre', 'CC_Like_01'), aid('legacy_code'))) == 0)
+    k8 = s.one("select ul.cs_open(1, 'catalogue', 'Name one', '2027-03-01', %s)", (A,))
+    s.q("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (k8, f'member({tmpl})', json.dumps({'set': {'attr': 'cc_name', 'value': 'Ops UK 01'}}), A)); go(k8)
+    k9 = s.one("select ul.cs_open(1, 'catalogue', 'Rename by a pattern', '2027-04-01', %s)", (A,))
+    O['rename_takes_a_label_set'] = refused(s, "select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)",
+        (k9, f'children({g1})', json.dumps({'rename': {'attr': 'region_note', 'pattern': 'x', 'replace': 'y'}}), A), 'not one')
+    r9 = s.one("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (k9, f'children({g1})', json.dumps({'rename': {'attr': 'cc_name', 'pattern': '^Ops UK', 'replace': 'Ops Britain'}}), A))
+    go(k9)
+    lab = lambda d: s.one("select ul.member_label(%s, 'cc_name', %s)", (mid('CostCentre', tmpl), d))
+    O['rename_by_a_pattern'] = dict(result=r9, before=lab('2027-03-15'), after=lab('2027-04-15'),
+                                    ok=r9['items'] == 1 and lab('2027-03-15') == 'Ops UK 01' and lab('2027-04-15') == 'Ops Britain 01')
     # ---------------------------------------------------------------- 226: validation by stage
     V = R['validation'] = {}
     s.q("update ul.attr_definition set required = true where tenant_id = ul.t() and code = 'legacy_code'"); s.commit()
@@ -262,6 +294,39 @@ def main():
     s.q("insert into ul.check_severity values (ul.t(), 1, 'required_missing', 'warn', 'warn')"); s.commit()
     s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs6, B, cs6)); s.commit()
     V['an_application_sets_its_own_severity'] = s.one("select status from ul.change_set where tenant_id = ul.t() and change_set_id = %s", (cs6,)) == 'approved'
+
+    # ---------------------------------------------------------------- 229: structure freeze windows
+    F = R['freeze'] = {}
+    today = s.one("select current_date")
+    La.apply({'roles': [{'code': 'structure_emergency', 'name': 'Structure emergency'}],
+              'definitions': [dict(kind='freeze_window', code='cc_freeze', dimension='CostCentre', exempt_role='structure_emergency',
+                                   **{'from': str(today - timedelta(days=1)), 'to': str(today + timedelta(days=1))})]}, 'a freeze'); s.commit()
+    def staged(title, d, action, selector):
+        k_ = s.one("select ul.cs_open(1, 'catalogue', %s, %s, %s)", (title, d, A))
+        s.q("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (k_, selector, json.dumps(action), A))
+        s.q("select ul.cs_submit(%s)", (k_,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (k_, B, k_)); s.commit()
+        return k_
+    k10 = staged('Note during the freeze', '2027-05-01', {'set': {'attr': 'region_note', 'value': 'frozen?'}}, f'member({tmpl})')
+    F['a_set_can_be_drafted_submitted_and_approved_in_a_freeze'] = s.one("select status from ul.change_set where tenant_id = ul.t() and change_set_id = %s", (k10,)) == 'approved'
+    F['the_apply_is_refused_while_the_window_is_open'] = refused(s, "select ul.cs_apply(%s, %s)", (k10, A), 'freeze window cc_freeze')
+    F['the_preview_names_the_window'] = [list(map(str, x)) for x in s.q("select * from ul.cs_frozen_by(%s, %s)", (k10, A))] == [['cc_freeze', tmpl, str(today + timedelta(days=1))]]
+    La.apply({'roles': [{'code': 'structure_emergency', 'principals': ['Admin'], 'from': '2020-01-01'}]}, 'an emergency role'); s.commit()
+    try:
+        s.q("select ul.cs_apply(%s, %s)", (k10, A)); s.commit()
+        F['the_exempt_role_applies_it'] = note(tmpl, '2027-05-15') == 'frozen?'
+    except Exception as x:
+        s.rollback(); F['the_exempt_role_applies_it'] = dict(ok=False, got=str(x)[:200])
+    # a recurring window around every period end, on one tree, with no exemption: read on days of its own (the apply
+    # takes today's date, so the test reads the check on fixed days and stays true whatever day it runs)
+    La.apply({'definitions': [dict(kind='freeze_window', code='cc_period_end', tree='cc_rollup', recurring='period_end', days_before=3, days_after=5)]},
+             'a period-end freeze'); s.commit()
+    k11 = staged('A move at period end', '2027-06-01', {'move_under': {'parent': g2, 'tree': 'cc_rollup'}}, f'member({tmpl})')
+    held = lambda k_, d: [list(map(str, x)) for x in s.q("select * from ul.cs_frozen_by(%s, %s, %s)", (k_, A, d))]
+    F['a_recurring_window_holds_a_tree_change_at_period_end'] = dict(got=held(k11, '2026-06-28'), ok=bool(held(k11, '2026-06-28'))
+        and all(h[0] == 'cc_period_end' and h[2] == '2026-07-05' for h in held(k11, '2026-06-28')))
+    F['and_not_in_the_middle_of_a_period'] = held(k11, '2026-06-15') == []
+    k12 = staged('A note outside the tree', '2027-06-01', {'set': {'attr': 'region_note', 'value': 'not a move'}}, f'member({tmpl})')
+    F['a_set_that_does_not_touch_the_tree_is_not_held'] = held(k12, '2026-06-28') == []
     return finish(R, f'{RESULTS}/t27_master_data.json')
 
 

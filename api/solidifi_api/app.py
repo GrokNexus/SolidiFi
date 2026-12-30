@@ -179,7 +179,7 @@ class ChangeOpStage(BaseModel):
     """Decision 215: one operation: the members a selector picks, and what to do to each."""
     dimension: str = Field(min_length=1)
     selector: str = Field(min_length=1, max_length=2000)
-    action: dict[str, Any] = Field(description='{"set": {"attr", "value"}}, {"clear": attr}, {"copy": {"from", "to"}}, {"lookup": {"attr", "table"}}, {"retire": true}, {"move_under": {"parent", "tree"}}, {"insert_level": {"tree", "code", "parent"}} or {"remove_level": {"tree"}}')
+    action: dict[str, Any] = Field(description='{"set": {"attr", "value"}}, {"clear": attr}, {"copy": {"from", "to"}}, {"lookup": {"attr", "table"}}, {"rename": {"attr", "pattern", "replace"}}, {"retire": true}, {"add_like": {"code"}}, {"move_under": {"parent", "tree"}}, {"reparent": {"tree", "table"}}, {"insert_level": {"tree", "code", "parent"}} or {"remove_level": {"tree"}}')
 
 
 class ChangeSetOpen(BaseModel):

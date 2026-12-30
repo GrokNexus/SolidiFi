@@ -323,6 +323,8 @@ begin
   if c.status <> 'approved' then raise exception 'change set % is %, not approved', c.title, c.status; end if;
   select kind into ak from ul.principal where tenant_id = ul.t() and principal_id = p_actor;
   if ak = 'agent' then raise exception 'an AI agent cannot apply a structure change'; end if;
+  -- decision 229: a freeze window open today stops the apply (UL423), unless the person applying holds its exempt role
+  perform ul.cs_freeze_check(p_cs, p_actor);
   -- decision 215: an operation's selector must pick the members it picked when staged (UL409 names the difference)
   perform ul.cs_ops_check(p_cs);
   -- decision 199: an item whose object changed after it was staged is refused first, naming it (UL409)
