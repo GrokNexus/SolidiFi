@@ -5433,14 +5433,46 @@ begin
                        from ul.definition x where x.tenant_id = b.tenant_id and x.application_id = b.application_id and x.kind = 'grid' and x.status = 'active' and x.tx_to is null), '[]'));
 end $$;
 
+-- Decision 184: members have labels. A code never changes; a label set (name, short name, one per language, one per
+-- source system) is a dated attribute whose definition has the role label, unique within its set and dimension on any
+-- date (case ignored) among live values: ul.member_label_unique refuses a second member with the same label.
+alter table attr_definition add column role text check (role in ('label'));
+create index member_attr_label on member_attr (tenant_id, attr_id, (lower(value #>> '{}'))) where tx_to is null;
+create function ul.member_label_unique() returns trigger language plpgsql as $$
+declare bad record;
+begin
+  select n.member_id, o.member_id other, a.code set_code, n.value #>> '{}' lbl, lower(n.valid * o.valid) d into bad
+  from new_rows n
+  join ul.attr_definition a on a.tenant_id = n.tenant_id and a.attr_id = n.attr_id and a.role = 'label'
+  join ul.member_attr o on o.tenant_id = n.tenant_id and o.attr_id = n.attr_id and o.member_id <> n.member_id and o.tx_to is null
+    and lower(o.value #>> '{}') = lower(n.value #>> '{}') and o.valid && n.valid
+  where n.tx_to is null
+  limit 1;
+  if bad.member_id is not null then
+    raise exception 'the label "%" in set % is %''s already on % (decision 184): a label names one member of its dimension on a date',
+      bad.lbl, bad.set_code, ul.member_code(bad.other), coalesce(bad.d::text, 'every date') using errcode = 'UL422'; end if;
+  return null;
+end $$;
+create trigger member_label_unique after insert on member_attr referencing new table as new_rows
+  for each statement execute function ul.member_label_unique();
+
+-- a member's label in one set on a date (null when it has none)
+create function ul.member_label(p_member int, p_set text, p_date date default current_date) returns text language sql stable as $$
+  select ma.value #>> '{}' from ul.member_attr ma
+  join ul.attr_definition a on a.tenant_id = ma.tenant_id and a.attr_id = ma.attr_id and a.role = 'label' and a.code = p_set
+  where ma.tenant_id = ul.t() and ma.member_id = p_member and ma.tx_to is null and ma.valid @> p_date limit 1 $$;
+
 -- Decision 148: members of one dimension for a picker: the children of a parent (the top of the hierarchy without
 -- one), or the members whose code contains the text searched, each with its parent, whether it has children and its
--- place (the hierarchy link's sort, then code). A dimension above the caller's clearance is refused
-create function ledger.members(p_dim text, p_parent text default null, p_search text default null, p_hierarchy text default null)
-returns table (code text, parent text, has_children bool, ord int)
+-- place (the hierarchy link's sort, then code). A dimension above the caller's clearance is refused.
+-- Decision 184: each with its label in the reader's set (p_labels) on the date (today by default); a search matches
+-- the code or a label of any set on that date
+create function ledger.members(p_dim text, p_parent text default null, p_search text default null, p_hierarchy text default null,
+                               p_labels text default null, p_date date default null)
+returns table (code text, parent text, has_children bool, ord int, label text)
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
 #variable_conflict use_column
-declare b ul.login_binding := ul.bind_login(); v_dim int; v_sens text; v_lt int;
+declare b ul.login_binding := ul.bind_login(); v_dim int; v_sens text; v_lt int; v_date date := coalesce(p_date, current_date);
 begin
   select d.dim_id, d.sensitivity into v_dim, v_sens from ul.dim d where d.tenant_id = b.tenant_id and d.application_id = b.application_id and d.code = p_dim;
   if v_dim is null then raise exception 'no dimension %', p_dim; end if;
@@ -5448,13 +5480,18 @@ begin
   v_lt := ul.named_tree(b.application_id, v_dim, null, p_hierarchy);   -- decision 177
   return query
   with e as (select l.from_member_id child, l.to_member_id par, l.sort from ul.link l
-             where l.tenant_id = b.tenant_id and l.link_type_id = v_lt and l.tx_to is null and l.change_set_id is null and l.valid @> current_date),
+             where l.tenant_id = b.tenant_id and l.link_type_id = v_lt and l.tx_to is null and l.change_set_id is null and l.valid @> v_date),
   m as (select mm.member_id, mm.code, (select ul.member_code(e.par) from e where e.child = mm.member_id limit 1) par,
                coalesce((select e.sort from e where e.child = mm.member_id limit 1), 0) srt,
                exists (select 1 from e where e.par = mm.member_id) kids
         from ul.member mm where mm.tenant_id = b.tenant_id and mm.dim_id = v_dim)
-  select m.code, m.par, m.kids, (row_number() over (order by m.srt, m.code))::int from m
+  select m.code, m.par, m.kids, (row_number() over (order by m.srt, m.code))::int,
+         case when p_labels is not null then ul.member_label(m.member_id, p_labels, v_date) end
+  from m
   where case when p_search is not null then position(lower(p_search) in lower(m.code)) > 0
+                or exists (select 1 from ul.member_attr ma join ul.attr_definition a on a.tenant_id = ma.tenant_id and a.attr_id = ma.attr_id and a.role = 'label'
+                           where ma.tenant_id = b.tenant_id and ma.member_id = m.member_id and ma.tx_to is null and ma.valid @> v_date
+                             and position(lower(p_search) in lower(ma.value #>> '{}')) > 0)
              when p_parent is not null then m.par = p_parent else m.par is null end
   order by m.srt, m.code limit 500;
 end $$;

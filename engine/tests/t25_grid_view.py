@@ -457,6 +457,40 @@ def meridian(R):
     U['an_account_names_its_parent_with_its_weight'] = dict(got=aups.get('Rent'), closure=str(w),
                                                            ok=w is not None and aups.get('Rent') == {'Operating_Expense': float(w) if w % 1 else int(w)})
 
+    # ---------------------------------------------------------------- 184: members have labels
+    B = R['labels'] = {}
+    Ln.apply({'attrs': [{'dim': 'CostCentre', 'code': 'name', 'type': 'text', 'role': 'label'}]}, 'label set'); s.commit()
+    lab = s.one("select attr_id from ul.attr_definition where tenant_id = ul.t() and code = 'name' and role = 'label'")
+    c0, c1, c2 = cc_leaves[0], cc_leaves[1], cc_leaves[2]
+    cidl = lambda c: s.one("select member_id from ul.member where tenant_id = ul.t() and code = %s", (c,))
+    def label(c, v, lo, hi):
+        tx_ = s.begin(adm, 'config', 'label ' + c + v)
+        s.q("insert into ul.member_attr (tenant_id, member_id, attr_id, value, valid, tx_from) values (ul.t(), %s, %s, %s, daterange(%s, %s), %s)",
+            (cidl(c), lab, json.dumps(v), lo, hi, tx_))
+    label(c0, 'Ops US Main', None, '2026-04-01'); label(c0, 'Ops US Central', '2026-04-01', None); label(c1, 'Ops US East', None, None)
+    s.commit()
+    mem = lambda **k: {r[0]: r[4] for r in ap.execute('select * from ledger.members(%s, %s, %s, %s, %s, %s::date)',
+                                                         ('CostCentre', k.get('parent'), k.get('search'), None, k.get('labels'), k.get('date'))).fetchall()}
+    before, after = mem(parent='CCG_OpsUS', labels='name', date='2026-02-01'), mem(parent='CCG_OpsUS', labels='name', date='2026-06-01')
+    ap.commit()
+    B['a_renamed_member_reads_its_old_name_then_its_new_one'] = dict(before=before.get(c0), after=after.get(c0),
+                                                                    ok=before.get(c0) == 'Ops US Main' and after.get(c0) == 'Ops US Central')
+    found = mem(search='central', labels='name'); ap.commit()
+    B['a_search_finds_a_label'] = dict(found=found, ok=list(found) == [c0])
+    B['no_set_asked_no_label'] = mem(parent='CCG_OpsUS').get(c0) is None
+    ap.commit()
+    def clash():
+        label(c2, 'ops us central', '2026-05-01', None)
+    try:
+        clash(); s.commit(); B['two_members_cannot_share_a_name'] = dict(ok=False, got='accepted')
+    except Exception as x:
+        s.rollback(); B['two_members_cannot_share_a_name'] = dict(ok='is ' + c0 + "'s already" in str(x), got=str(x).splitlines()[0][:200])
+    # the same name on dates that do not overlap is allowed (the old name freed on 1 April)
+    try:
+        label(c2, 'OPS US MAIN', '2026-06-01', None); s.rollback(); B['a_freed_name_can_be_taken_later'] = True
+    except Exception as x:
+        s.rollback(); B['a_freed_name_can_be_taken_later'] = dict(ok=False, got=str(x)[:200])
+
     # ---------------------------------------------------------------- 175: one structure argument (as_was, as_of, as_is)
     W = R['structure'] = {}
     mover = kids(s, 'cc_rollup', 'CCG_OpsUS')[-1]

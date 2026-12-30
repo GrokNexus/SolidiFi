@@ -127,6 +127,10 @@ def main():
     md = pl.get('/v1/model').json()
     G['model'] = dict(grids=[g['code'] for g in md['grids']], ok='opex_tree' in [g['code'] for g in md['grids']] and md['units']['USD']['scale'] == 2)
     mb = pl.get('/v1/members', params=dict(dimension='CostCentre', parent='CCG_OpsUS')).json()
+    # decision 184: the picker asks for a label set and a date; a dimension without that set gives no label
+    ml = pl.get('/v1/members', params=dict(dimension='CostCentre', parent='CCG_OpsUS', labels='name', date='2026-06-30'))
+    G['members_take_a_label_set'] = dict(status=ml.status_code, columns=ml.json().get('columns'),
+                                         ok=ml.status_code == 200 and 'label' in ml.json().get('columns', []) and len(ml.json().get('rows', [])) == len(mb.get('rows', [])))
     G['members'] = dict(got=[r['code'] for r in mb['rows']], ok=[r['code'] for r in mb['rows']] == ccs[:4] and mb['columns'][0] == 'code')
     v1 = pl.post('/v1/grids/opex_tree/view', json={'expanded': {'CostCentre': ['CCG_OpsUS']}}).json()
     keys = [(r['key']['CostCentre'], r['key']['Account']) for r in v1['rows']]

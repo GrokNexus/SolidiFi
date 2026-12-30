@@ -370,9 +370,13 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get('/v1/members', tags=['grid'], response_model=Rows, responses=R)
     def members(request: Request, dimension: str, parent: Optional[str] = None, search: Optional[str] = None,
-                hierarchy: Optional[str] = None, login: str = Depends(who)):
+                hierarchy: Optional[str] = None,
+                labels: Optional[str] = Query(None, description="decision 184: the label set to show (such as name); a search matches every set"),
+                date: Optional[str] = Query(None, description='decision 184: the date the tree and labels are read at, YYYY-MM-DD (today by default)'),
+                login: str = Depends(who)):
         """Decision 148: a picker's members: a parent's children, the top of the hierarchy, or a search."""
-        cols, rows = call(request, login, 'select * from ledger.members(%s, %s, %s, %s)', (dimension, parent, search, hierarchy))
+        cols, rows = call(request, login, 'select * from ledger.members(%s, %s, %s, %s, %s, %s::date)',
+                          (dimension, parent, search, hierarchy, labels, date))
         return Rows(columns=cols, rows=rows)
 
     @app.post('/v1/grids/{grid}/view', tags=['grid'], response_model=GridPageV2, responses=R)

@@ -145,9 +145,9 @@ class Loader:
         for a in pack.get('attrs', []):
             if self.upgrading and s.one("select 1 from ul.attr_definition where tenant_id = ul.t() and dim_id = %s and code = %s", (self.dim(a['dim']), a['code'])):
                 continue
-            s.q("insert into ul.attr_definition (tenant_id, attr_id, dim_id, code, data_type, allowed, sensitivity) values (ul.t(), %s, %s, %s, %s, %s, %s)",
+            s.q("insert into ul.attr_definition (tenant_id, attr_id, dim_id, code, data_type, allowed, sensitivity, role) values (ul.t(), %s, %s, %s, %s, %s, %s, %s)",
                 (self.next_id('attr_definition', 'attr_id'), self.dim(a['dim']), a['code'], a['type'],
-                 json.dumps(a['allowed']) if 'allowed' in a else None, a.get('sensitivity', 'none')))
+                 json.dumps(a['allowed']) if 'allowed' in a else None, a.get('sensitivity', 'none'), a.get('role')))   # role 'label': decision 184
             self._n('attrs')
         for dim_code, members in pack.get('members', {}).items():
             for m in members:
@@ -295,8 +295,10 @@ class Loader:
                       1 if cls in ('asset', 'expense', 'statistical') else -1, self.tx))
         for k, v in m.get('attrs', {}).items():
             aid = self.s.one("select attr_id from ul.attr_definition where tenant_id = ul.t() and dim_id = %s and code = %s", (did, k))
-            self.s.q("insert into ul.member_attr (tenant_id, member_id, attr_id, value, valid, tx_from) values (ul.t(), %s, %s, %s, '(,)', %s)",
-                     (mid, aid, json.dumps(v), self.tx))
+            # a dated value is a list of {value, from, to}: a label that changes on a date (decision 184)
+            for x in (v if isinstance(v, list) and v and isinstance(v[0], dict) and 'value' in v[0] else [{'value': v}]):
+                self.s.q("insert into ul.member_attr (tenant_id, member_id, attr_id, value, valid, tx_from) values (ul.t(), %s, %s, %s, daterange(%s, %s), %s)",
+                         (mid, aid, json.dumps(x['value']), x.get('from'), x.get('to'), self.tx))
         if 'state' in m:
             self.s.q("insert into ul.member_state values (ul.t(), %s, %s, '(,)', %s)", (mid, m['state'], self.tx))
         for dc, op in m.get('agg_by', {}).items():     # decision 133: rolled up differently along one dimension

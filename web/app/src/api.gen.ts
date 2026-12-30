@@ -134,7 +134,7 @@ export const me = () =>
   call<Person>('GET', `/v1/me`);
 
 /** Members */
-export const members = (query: { dimension: string; parent?: string | null; search?: string | null; hierarchy?: string | null }) =>
+export const members = (query: { dimension: string; parent?: string | null; search?: string | null; hierarchy?: string | null; labels?: string | null; date?: string | null }) =>
   call<Rows>('GET', `/v1/members`, query);
 
 /** Model */

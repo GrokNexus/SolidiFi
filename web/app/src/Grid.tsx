@@ -355,15 +355,16 @@ function Context({ dim, member, scenarios, onPick }: { dim: string; member: stri
   const opts = dim === 'Scenario' ? scenarios.map((s) => ({ code: s, depth: 0 })) : q.data ?? (member ? [{ code: member, depth: 0 }] : []);
   return <label className="context">{dim}{' '}
     <select aria-label={dim} value={member ?? ''} onChange={(e) => onPick(e.target.value)}>
-      {opts.map((o) => <option key={o.code} value={o.code}>{'\u00a0'.repeat(o.depth * 2) + o.code}</option>)}
+      {opts.map((o) => <option key={o.code} value={o.code}>{'\u00a0'.repeat(o.depth * 2) + o.code + ('label' in o && o.label ? ` ${o.label}` : '')}</option>)}
     </select></label>;
 }
 
-async function walk(dim: string, parent?: string, depth = 0, out: { code: string; depth: number }[] = []) {
-  const r = await api.members(parent ? { dimension: dim, parent } : { dimension: dim });
-  for (const m of r.rows as { code: string; has_children: boolean }[]) {
+async function walk(dim: string, parent?: string, depth = 0, out: { code: string; depth: number; label?: string }[] = []) {
+  // decision 184: each member with its name, when its dimension keeps one
+  const r = await api.members(parent ? { dimension: dim, parent, labels: 'name' } : { dimension: dim, labels: 'name' });
+  for (const m of r.rows as { code: string; has_children: boolean; label?: string | null }[]) {
     if (out.length > 400) break;
-    out.push({ code: m.code, depth });
+    out.push({ code: m.code, depth, label: m.label ?? undefined });
     if (m.has_children && depth < 6) await walk(dim, m.code, depth + 1, out);
   }
   return out;
