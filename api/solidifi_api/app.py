@@ -105,6 +105,7 @@ class GridView(BaseModel):
                                                             '"as_was" (each period\'s own), "as_of" (the span\'s end), "as_is" (today) '
                                                             'or {"as_of": "YYYY-MM-DD"}')
     lens: Optional[dict[str, list[str]]] = Field(None, description='decision 207: {"with": [change set]}: read through an unapplied change set')
+    compare: Optional[dict[str, list[str]]] = Field(None, description='decision 208: {"with": [change set]}: today with after and change per cell')
     page: int = Field(1, ge=1)
     page_size: Optional[int] = Field(None, ge=1, le=1000)
 
@@ -123,6 +124,8 @@ class GridPageV2(BaseModel):
     as_of_tx: Optional[int] = None
     hidden_as_of: Optional[dict[str, Any]] = None
     read_from: Optional[str] = None
+    compare: Optional[dict[str, Any]] = Field(None, description='decision 208: with (the request), after and change per cell aligned with values, '
+                                                                'cells_changed and rows_only_after')
     structure: Optional[dict[str, Any]] = Field(None, description='decision 175: basis (as_was, as_of or as_is), date (null for as_was) '
                                                                   'and trees (how many trees the span read through)')
     context: list[dict[str, Any]]

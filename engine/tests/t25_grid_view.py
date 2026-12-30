@@ -664,6 +664,26 @@ def meridian(R):
     Lz['a_lens_on_an_unknown_set_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('opex_tree', json.dumps({'lens': {'with': ['00000000-0000-0000-0000-000000000000']}})),
                                                      'not an open request')
 
+    # ---------------------------------------------------------------- 208: compare today with after through the request
+    Cz = R['compare'] = {}
+    cp_ = view(ap, 'opex_tree', {'structure': 'as_of', 'compare': {'with': [str(csl)]}})
+    T_, A_, C_ = table(cp_), table(dict(cp_, values=cp_['compare']['after'])), table(dict(cp_, values=cp_['compare']['change']))
+    keys = {k[0] for k in T_}
+    at = lambda tb, rk, ck: tb.get((rk, ck), 'absent')
+    g_today, g_after, g_change = (at(T_, ('CCG_OpsUS', 'Rent'), ('FY2026 P03',)), at(A_, ('CCG_OpsUS', 'Rent'), ('FY2026 P03',)),
+                                  at(C_, ('CCG_OpsUS', 'Rent'), ('FY2026 P03',)))
+    Cz['each_cell_shows_today_after_and_change'] = dict(today=g_today, after=g_after, change=g_change,
+        ok=g_today == want_p and g_after == want_l and g_change == str(int(want_l) - int(want_p)))
+    ce = view(ap, 'opex_tree', {'structure': 'as_of', 'expanded': {'CostCentre': ['CCG_OpsUS']}, 'compare': {'with': [str(csl)]}})
+    TE, AE = table(ce), table(dict(ce, values=ce['compare']['after']))
+    Cz['the_moved_cost_centre_is_today_only'] = dict(today=at(TE, (mover_l, 'Rent'), ('FY2026 P03',)), after=at(AE, (mover_l, 'Rent'), ('FY2026 P03',)),
+        ok=at(TE, (mover_l, 'Rent'), ('FY2026 P03',)) == claims_sum(s, 'Plan', ['OpsUS'], ['Rent'], ['FY2026 P03'], {'CostCentre': [mover_l]})
+           and at(AE, (mover_l, 'Rent'), ('FY2026 P03',)) is None)
+    Cz['the_compare_names_its_request_and_counts_changes'] = dict(with_=cp_['compare']['with'], changed=cp_['compare']['cells_changed'],
+        ok=[w['title'] for w in cp_['compare']['with']] == ['What if one cost centre moved'] and cp_['compare']['cells_changed'] > 0
+           and cp_['structure'].get('with') == [])
+    Cz['today_is_the_plain_page'] = table(cp_) == tp
+
 
 def anthropic(R):
     """The same grid code on another application: GPU hours by model family and cluster (packs/anthropic_like)."""

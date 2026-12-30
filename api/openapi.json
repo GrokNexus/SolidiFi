@@ -340,6 +340,19 @@
       "title": "Columns",
       "type": "array"
      },
+     "compare": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "decision 208: with (the request), after and change per cell aligned with values, cells_changed and rows_only_after",
+      "title": "Compare"
+     },
      "context": {
       "items": {
        "additionalProperties": true,
@@ -535,6 +548,24 @@
       ],
       "description": "the dimensions on the columns, from the grid's own dimensions",
       "title": "Columns"
+     },
+     "compare": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "decision 208: {\"with\": [change set]}: today with after and change per cell",
+      "title": "Compare"
      },
      "context": {
       "additionalProperties": {

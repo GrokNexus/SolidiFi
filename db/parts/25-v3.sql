@@ -5072,8 +5072,14 @@ declare b ul.login_binding := ul.bind_login(); g jsonb; v_defv int; v_rows text[
         v_page int := greatest(coalesce((p_view->>'page')::int, 1), 1); v_sz int; v_total int; v_lt int; v_tx bigint := 0;
         v_flt jsonb; v_rw text[]; v_cl text[]; v_cur text; v_sup text; out jsonb; v_hasvar bool;
         v_keys jsonb; v_vals text[]; v_ok bool; v_capped bool := false; v_pers text[]; ax text; v_dl text[];
-        v_struct jsonb; v_sdate date; v_grp jsonb; v_lens uuid; v_lens_meta jsonb := '[]';
+        v_struct jsonb; v_sdate date; v_grp jsonb; v_lens uuid; v_lens_meta jsonb := '[]'; v_after jsonb;
 begin
+  -- decision 208 (first part): compare reads the same page through the request (the lens) first, then today's, and
+  -- adds the after value and the change of every cell today's page shows
+  if p_view ? 'compare' then
+    if p_view ? 'lens' then raise exception 'compare reads today against a request: give the request in compare, not in lens' using errcode = 'UL422'; end if;
+    v_after := ledger.grid_view(p_grid, (p_view - 'compare') || jsonb_build_object('lens', p_view->'compare'));
+  end if;
   -- decision 207 (first part): a lens reads the same leaf facts through an unapplied change set's structure, nothing
   -- copied; one set for now, applied to the overlay of the structure date. It reads with the reader's access as it is.
   if p_view ? 'lens' then
@@ -5479,6 +5485,23 @@ begin
   into out
   from (select 1) one;
   perform set_config('ul.lens_cs', '', true);
+  if v_after is not null then
+    out := out || jsonb_build_object('compare', (
+      with tr as (select x.i, x.e->'key' k from jsonb_array_elements(out->'rows') with ordinality x(e, i)),
+           tc as (select y.j, y.e->'key' k from jsonb_array_elements(out->'columns') with ordinality y(e, j)),
+           ar as (select x.i, x.e->'key' k from jsonb_array_elements(v_after->'rows') with ordinality x(e, i)),
+           ac as (select y.j, y.e->'key' k from jsonb_array_elements(v_after->'columns') with ordinality y(e, j)),
+           av as (select ar.k rk, ac.k ck, v_after->'values'->((ar.i - 1)::int)->((ac.j - 1)::int) v from ar cross join ac),
+           tv as (select tr.i, tc.j, out->'values'->((tr.i - 1)::int)->((tc.j - 1)::int) today, coalesce(av.v, 'null') after
+                  from tr cross join tc left join av on av.rk = tr.k and av.ck = tc.k)
+      select jsonb_build_object('with', v_after->'structure'->'with',
+        'after', coalesce((select jsonb_agg(q.rw order by q.i) from (select tv.i, jsonb_agg(tv.after order by tv.j) rw from tv group by tv.i) q), '[]'),
+        -- the change where both sides have a value; a missing side is never read as zero
+        'change', coalesce((select jsonb_agg(q.rw order by q.i) from (select tv.i, jsonb_agg(case when jsonb_typeof(tv.today) = 'string' and jsonb_typeof(tv.after) = 'string'
+                    then to_jsonb(((tv.after #>> '{}')::numeric - (tv.today #>> '{}')::numeric)::text) else 'null'::jsonb end order by tv.j) rw from tv group by tv.i) q), '[]'),
+        'cells_changed', (select count(*) from tv where tv.today is distinct from tv.after),
+        'rows_only_after', coalesce((select jsonb_agg(ar.k) from ar where not exists (select 1 from tr where tr.k = ar.k)), '[]'))));
+  end if;
   return out;
 end $$;
 

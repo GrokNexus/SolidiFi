@@ -166,6 +166,13 @@ def main():
     G['a_grid_through_a_lens'] = dict(status=lv.status_code if lv is not None else None, with_=(lv.json().get('structure') or {}).get('with') if lv is not None else None,
         ok=lv is not None and lv.status_code == 200 and [w['title'] for w in lv.json()['structure']['with']] == ['Move one cost centre']
            and ccs[0] not in lkeys and 'CCG_OpsUS' in lkeys)
+    # decision 208: today against the request: after and change per cell, and how many cells change
+    cv_ = pl.post('/v1/grids/opex_tree/view', json={'expanded': {'CostCentre': ['CCG_OpsUS']}, 'from': 'FY2026 P07', 'to': 'FY2026 P07',
+                                                    'compare': {'with': [im.json().get('change_set')]}}) if im.status_code == 200 else None
+    cj = cv_.json() if cv_ is not None and cv_.status_code == 200 else {}
+    G['today_against_a_request'] = dict(status=cv_.status_code if cv_ is not None else None, changed=(cj.get('compare') or {}).get('cells_changed'),
+        ok=bool(cj.get('compare')) and len(cj['compare']['after']) == len(cj['values']) and cj['compare']['cells_changed'] > 0
+           and ccs[0] in {r['key']['CostCentre'] for r in cj['rows']})
     # decision 225: one selector language; a broken one is refused with its fault named
     ms = pl.get('/v1/members/select', params=dict(dimension='CostCentre', expr='leaf and ancestor = CCG_OpsUS', date='2026-06-30'))
     mb_ = pl.get('/v1/members/select', params=dict(dimension='CostCentre', expr='leaf and', date='2026-06-30'))

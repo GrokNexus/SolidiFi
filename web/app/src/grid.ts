@@ -14,6 +14,7 @@ export type Page = {
   grid: string; version: number; title?: string | null; model?: string | null; source: string; writable: boolean;
   as_of_tx?: number | null; hidden_as_of?: Record<string, unknown> | null; read_from?: string | null;
   structure?: { basis: 'as_was' | 'as_of' | 'as_is'; date: string | null; trees: number; with?: { change_set: string; title: string; status: string }[] } | null;   // decisions 175, 207
+  compare?: { with: { title: string; status: string }[]; after: (string | null)[][]; change: (string | null)[][]; cells_changed: number } | null;   // decision 208
   context: { dim: string; member: string | null; set?: unknown }[];
   axes: { rows: string[]; columns: string[]; movable: string[] };
   page: number; page_size: number; total_rows: number; scenarios: string[];

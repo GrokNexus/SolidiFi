@@ -140,4 +140,7 @@ test('a grid read through an open structure request says so', async ({ page }) =
   await page.getByRole('combobox', { name: 'Grid' }).selectOption('opex_tree');
   await page.getByRole('combobox', { name: 'Lens' }).selectOption({ label: 'Lens test move (draft)' });
   await expect(page.getByText('with Lens test move (draft)')).toBeVisible();
+  // decision 208: today against the request, the changed cells marked
+  await page.getByLabel('Compare with today').check();
+  await expect(page.getByText(/today against Lens test move \(draft\): \d+ cell\(s\) change/)).toBeVisible();
 });

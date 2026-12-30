@@ -11,7 +11,7 @@ import {
 } from './grid';
 
 type View = { context: Record<string, string>; rows?: string[]; columns?: string[]; expanded: Record<string, string[]>; page: number; page_size: number;
-  structure?: 'as_was' | 'as_of' | 'as_is'; lens?: { with: string[] } };
+  structure?: 'as_was' | 'as_of' | 'as_is'; lens?: { with: string[] }; compare?: { with: string[] } };
 const ROW_H = 28, COL_W = 120, LABEL_W = 180, HEAD_H = 30;
 
 type Received = { account: string; received_through: { contract: string; title: string; from_model: string; timing: string;
@@ -215,14 +215,18 @@ export function Grid({ grid }: { grid: string }) {
             <option value="as_is">as the tree is today</option>
           </select>
         </label>
-        <Lens value={view.lens?.with[0] ?? ''} onPick={(cs) => setView({ ...view, lens: cs ? { with: [cs] } : undefined,
-          structure: cs && view.structure === 'as_was' ? 'as_of' : view.structure, page: 1 })} />
+        <Lens value={(view.lens ?? view.compare)?.with[0] ?? ''} onPick={(cs) => setView({ ...view, lens: cs && !view.compare ? { with: [cs] } : undefined,
+          compare: cs && view.compare ? { with: [cs] } : undefined, structure: cs && view.structure === 'as_was' ? 'as_of' : view.structure, page: 1 })} />
+        {(view.lens || view.compare) && <label><input type="checkbox" aria-label="Compare with today" checked={!!view.compare}
+          onChange={(e) => { const cs = (view.lens ?? view.compare)!.with; setView({ ...view, lens: e.target.checked ? undefined : { with: cs }, compare: e.target.checked ? { with: cs } : undefined, page: 1 }); }} />
+          {' '}Compare with today</label>}
       </header>
       <div className="meta" aria-live="polite">
         As of commit {p.as_of_tx ?? '—'}
         {p.structure ? (p.structure.basis === 'as_was' ? ` · totals as booked${p.structure.trees > 1 ? `, through ${p.structure.trees} trees` : ''}`
           : ` · totals through the tree of ${p.structure.date}`) : ''}
-        {p.structure?.with?.length ? ` · with ${p.structure.with.map((w) => `${w.title} (${w.status})`).join(', ')}` : ''}{p.hidden_as_of && Object.values(p.hidden_as_of).some((v) => v === null) ? ' · detail you are not cleared for is left out until it is approved' : ''}
+        {p.structure?.with?.length ? ` · with ${p.structure.with.map((w) => `${w.title} (${w.status})`).join(', ')}` : ''}
+        {p.compare ? ` · today against ${p.compare.with.map((w) => `${w.title} (${w.status})`).join(', ')}: ${p.compare.cells_changed} cell(s) change` : ''}{p.hidden_as_of && Object.values(p.hidden_as_of).some((v) => v === null) ? ' · detail you are not cleared for is left out until it is approved' : ''}
         {' · '}rows {(p.page - 1) * p.page_size + 1}–{(p.page - 1) * p.page_size + nRows} of {p.total_rows}
         {p.empty_rows === 'capped' ? ' · too many combinations to list every empty row: open fewer members' : ''}
         {p.page > 1 && <button onClick={() => setView({ ...view, page: view.page - 1 })}>Previous</button>}
@@ -274,10 +278,15 @@ export function Grid({ grid }: { grid: string }) {
                 const st = p.states[r.index]?.[c.index], id = cellId(p, r.index, c.index), dirty = id in edits;
                 const on = cur.r === r.index && cur.c === c.index, pv = preview[`${r.index}|${c.index}`];
                 const inSel = r.index >= sel.r0 && r.index <= sel.r1 && c.index >= sel.c0 && c.index <= sel.c1;
-                const cls = ['cell', st?.editable ? 'open' : 'closed', dirty ? 'dirty' : '', pv !== undefined ? 'preview' : '', bad[id] ? 'bad' : '', inSel ? 'sel' : '', on ? 'on' : '', st?.hidden ? 'hidden' : ''].join(' ');
+                // decision 208: a cell the request changes is marked, with its after value and change in its title
+                const after = p.compare?.after[r.index]?.[c.index], chg = p.compare?.change[r.index]?.[c.index];
+                const differs = !!p.compare && after !== p.values[r.index]?.[c.index];
+                const cls = ['cell', st?.editable ? 'open' : 'closed', dirty ? 'dirty' : '', pv !== undefined ? 'preview' : '', bad[id] ? 'bad' : '', inSel ? 'sel' : '', on ? 'on' : '', st?.hidden ? 'hidden' : '', differs ? 'changed' : ''].join(' ');
                 return <div role="gridcell" key={c.key} id={`cell-${r.index}-${c.index}`} aria-colindex={c.index + rowDims.length + 1}
                   aria-readonly={st?.editable ? undefined : true} aria-selected={inSel} aria-invalid={bad[id] ? true : undefined}
-                  title={bad[id] || (pv !== undefined ? 'Includes changes you have not saved' : '') || (st?.editable ? '' : WHY[st?.why ?? ''] ?? '')}
+                  title={bad[id] || (pv !== undefined ? 'Includes changes you have not saved' : '')
+                    || (differs ? `After: ${after === null || after === undefined ? 'missing' : format(after, scaleAt(p, r.index, c.index))}${chg ? `, change ${format(chg, scaleAt(p, r.index, c.index))}` : ''}` : '')
+                    || (st?.editable ? '' : WHY[st?.why ?? ''] ?? '')}
                   className={cls} data-cell={`${r.index}|${c.index}`} data-preview={pv !== undefined ? '1' : undefined}
                   style={{ position: 'absolute', top: 0, left: labelW + c.start, width: c.size, height: r.size }}
                   onMouseDown={(e) => { const x = { r: r.index, c: c.index }; setCur(x); if (!e.shiftKey) setAnchor(x); box.current?.focus(); }}
