@@ -589,6 +589,27 @@ def meridian(R):
         ok=v != 0 and sum(pieces) == v and hs.get((('CCG_OpsUS',), (q1,))) == str(int(want(rest_us, q1)) + pieces[0])
            and hs.get((('CCG_OpsEU',), (q1,))) == str(int(want(new_l + [mover], q1)) + pieces[1]))
 
+    # decision 212: a merge hands the merged member's history to its survivor in the SQL read: from 1 May a cost centre
+    # of the US group merges into one of the EU group, so read as of June its February sits under the EU group
+    m2 = [c for c in rest_us if c != s_us and want([c], q1)][0]
+    cs = s.one("select ul.cs_open(1, 'structure', 'Merge a cost centre', %s, %s)", ('2026-05-01', adm))
+    lid = s.one("""select l.link_id from ul.link l where l.tenant_id = ul.t() and l.change_set_id is null and l.tx_to is null
+                     and l.link_type_id = ul.lt(1, 'cc_rollup') and l.from_member_id = %s and l.valid @> date '2026-05-01'""", (cid(m2),))
+    s.q("select ul.cs_end(%s, %s)", (cs, lid))
+    s.q("select ul.cs_add(%s, 'cc_lineage', %s, %s, 1, %s)", (cs, cid(m2), cid(s_eu), json.dumps({'kind': 'merge'})))
+    s.q("select ul.cs_submit(%s)", (cs,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs, ppl[0], cs)); s.q("select ul.cs_apply(%s, %s)", (cs, adm))
+    s.commit()
+    hm = by_cc(view(ap, 'cc_moved'))
+    iv = lambda x: int(x or 0)   # the expected sum of members some of which hold nothing
+    rest_us2 = [c for c in rest_us if c != m2]
+    W['as_of_hands_a_merged_member_to_its_survivor'] = dict(
+        merged=m2, got=[hm.get((('CCG_OpsUS',), (q1,))), hm.get((('CCG_OpsEU',), (q1,)))],
+        want=[str(iv(want(rest_us2, q1)) + pieces[0]), str(iv(want(new_l + [mover], q1)) + pieces[1] + iv(want([m2], q1)))],
+        ok=hm.get((('CCG_OpsUS',), (q1,))) == str(iv(want(rest_us2, q1)) + pieces[0])
+           and hm.get((('CCG_OpsEU',), (q1,))) == str(iv(want(new_l + [mover], q1)) + pieces[1] + iv(want([m2], q1))))
+    hw = by_cc(view(ap, 'cc_moved', {'structure': 'as_was'}))
+    W['as_was_keeps_the_merged_member_where_it_was_booked'] = hw.get((('CCG_OpsUS',), (q1,))) == want(old_l, q1)
+
     # ---------------------------------------------------------------- 182: a derived tree, computed from attributes on read
     G = R['derived_tree'] = {}
     Ln.apply({'attrs': [{'dim': 'Entity', 'code': 'geo_country', 'type': 'list', 'allowed': ['US', 'GB', 'FR']},
