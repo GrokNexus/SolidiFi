@@ -5,6 +5,7 @@ Then the approval rules: separation of duties, no AI approval or apply, stale pr
 import sys, json, copy, time
 from datetime import date
 sys.path.insert(0, __import__('os').environ.get('UL_ROOT', '.'))
+from ulp.pack import Loader
 from tests.common import *
 from tests.companies import COMPANIES
 from tests import companies as C
@@ -302,6 +303,47 @@ def approval_rules(s, e):
     s.q("select ul.cs_approve(%s, %s, %s)", (cs3, appr, fp3)); s.q("select ul.cs_apply(%s, %s)", (cs3, admin)); s.commit()
     r['applied_twice_refused'] = refused(s, "select ul.cs_apply(%s, %s)", (cs3, admin), 'not approved')
     r['fingerprint_scope_note'] = 'v3: only claims, links and lifecycle on members the change set touches make a preview stale'
+    # decision 181: one request for a reorg (a new member, a rename, a move) under the cost centres' policy: only an author
+    # with the request_structure capability may submit it, and only the owner of the subtree approves it
+    root = s.one("""select m.code from ul.member m join ul.link l on l.tenant_id = m.tenant_id and l.to_member_id = m.member_id and l.tx_to is null
+        where m.tenant_id = ul.t() and l.link_type_id = ul.lt(1, 'cc_rollup') and not exists (select 1 from ul.link p where p.tenant_id = m.tenant_id
+          and p.from_member_id = m.member_id and p.link_type_id = l.link_type_id and p.tx_to is null) limit 1""")
+    grp = s.one("""select ul.member_code(l.to_member_id) from ul.link l where l.tenant_id = ul.t() and l.link_type_id = ul.lt(1, 'cc_rollup')
+        and l.from_member_id = %s and l.tx_to is null and l.change_set_id is null""", (cc,))
+    other = s.one("""select ul.member_code(l.to_member_id) from ul.link l where l.tenant_id = ul.t() and l.link_type_id = ul.lt(1, 'cc_rollup')
+        and l.tx_to is null and l.change_set_id is null and ul.member_code(l.to_member_id) <> %s and ul.member_code(l.to_member_id) <> %s
+        and ul.member_code(l.to_member_id) like 'CCG%%' limit 1""", (grp, root))
+    L = Loader(s, actor=admin); L.app = 1
+    L.apply({'principals': [{'name': 'CC Lead'}, {'name': 'Requester'}],
+             'attrs': [{'dim': 'CostCentre', 'code': 'name', 'type': 'text', 'role': 'label'}],
+             'links': [{'type': 'cc_owner', 'from': root, 'to': 'CC Lead'},
+                       {'type': 'cc_owner', 'from': root, 'to': 'Requester', 'props': {'access': 'read', 'capabilities': ['request_structure']}}],
+             'definitions': [dict(kind='approval_policy', code='cc_structure', applies_to='structure', dimension='CostCentre',
+                                  request='request_structure', approve='subtree_owner')]}, 'cost centre policy')
+    s.commit()
+    lead, req = who(s, 'CC Lead'), who(s, 'Requester')
+    def reorg_request(author):
+        cs = s.one("select ul.cs_open(1, 'reorg', 'Ops reorg', %s, %s)", (date(2026, 7, 1), author))
+        s.q("select ul.ci_stage(%s, 'member', 'add', '{\"dim\": \"CostCentre\", \"code\": \"CC_NEW_TEAM\"}', '{\"state\": \"proposed\"}', 'new team', %s)", (cs, author))
+        s.q("select ul.ci_stage(%s, 'attribute', 'set', %s, '{\"value\": \"Platforms Dublin\"}', 'rename', %s)",
+            (cs, json.dumps({'dim': 'CostCentre', 'code': 'CC_Platforms_Inc_02', 'attr': 'name'}), author))
+        s.q("select ul.cs_move(%s, 'cc_rollup', %s, %s)", (cs, cc, mid(e, 'CostCentre', other)))
+        return cs
+    cs4 = reorg_request(admin); s.commit()
+    r['d181_author_without_the_capability_cannot_request'] = refused(s, "select ul.cs_submit(%s)", (cs4,), 'request_structure')
+    cs5 = reorg_request(req); s.q("select ul.cs_submit(%s)", (cs5,)); s.commit()
+    fp5 = s.one("select ul.cs_fingerprint(%s)", (cs5,))
+    r['d181_one_request_holds_the_reorg'] = s.one("select count(*) from ul.change_item where tenant_id = ul.t() and change_set_id = %s", (cs5,)) >= 3
+    r['d181_its_author_cannot_approve'] = refused(s, "select ul.cs_approve(%s, %s, %s)", (cs5, req, fp5), 'cannot approve')
+    r['d181_an_agent_cannot_approve'] = refused(s, "select ul.cs_approve(%s, %s, %s)", (cs5, agent, fp5), 'AI agent')
+    r['d181_an_approver_who_does_not_own_the_subtree_cannot'] = refused(s, "select ul.cs_approve(%s, %s, %s)", (cs5, appr, fp5), 'subtree')
+    try:
+        s.q("select ul.cs_approve(%s, %s, %s)", (cs5, lead, fp5)); s.q("select ul.cs_apply(%s, %s)", (cs5, admin)); s.commit()
+        r['d181_the_subtree_owner_approves'] = s.one("""select ul.member_code(l.to_member_id) from ul.link l where l.tenant_id = ul.t()
+            and l.link_type_id = ul.lt(1, 'cc_rollup') and l.from_member_id = %s and l.tx_to is null and l.change_set_id is null
+            and l.valid @> date '2026-07-15'""", (cc,)) == other
+    except Exception as x:
+        s.rollback(); r['d181_the_subtree_owner_approves'] = dict(ok=False, got=str(x)[:200])
     return r
 
 

@@ -277,6 +277,8 @@ create function ul.cs_fingerprint(p_cs uuid) returns bytea language sql stable a
 create function ul.cs_submit(p_cs uuid) returns void language plpgsql as $$
 begin
   perform ul.cs_draft(p_cs);
+  -- decision 181: the dimension's policy says who may request
+  perform ul.cs_policy_check(p_cs, 'submit', (select created_by from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs));
   update ul.change_set set status = 'submitted' where tenant_id = ul.t() and change_set_id = p_cs;
 end $$;
 
@@ -296,6 +298,8 @@ begin
   if v_n > 0 then
     raise exception using errcode = 'UL403', message = format('change set %s would give %s access to %s more member(s); someone whose access it does not change must approve it, or it changes',
       c.title, v_who, v_n), detail = jsonb_build_object('change_set', p_cs, 'gains', v_n)::text; end if;
+  -- decision 181: the dimension's policy says who approves
+  perform ul.cs_policy_check(p_cs, 'approve', p_approver);
   t := ul.begin_commit(p_approver, 'config', p_preview_hash);
   update ul.change_set set status = 'approved', approved_by = p_approver, approved_tx = t, preview_hash = p_preview_hash
   where tenant_id = ul.t() and change_set_id = p_cs;
