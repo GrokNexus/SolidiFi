@@ -68,12 +68,25 @@ def merger():
                                            (IN, D, json.dumps(basis), admin, appr), 'needs the lineage link')
     as_was = {p: e.consolidate(sc, P(p), top) for p in (3,)}
     sg_was, in_was = e.consolidate(sc, P(3), SG), e.consolidate(sc, P(3), IN)
+    from ulp.pack import Loader
+    Lm = Loader(s, actor=admin); Lm.app = 1
+    Lm.apply({'members': {'Entity': [{'code': 'Singapore_Direct', 'attrs': {'currency': 'SGD'}}]},
+              'links': [{'type': 'entity_segment', 'from': 'Singapore_Direct', 'to': 'Family_of_Apps'}]}, 'direct child'); s.commit()
+    SGD_ = s.one("""select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+                    where m.tenant_id = ul.t() and d.code = 'Entity' and m.code = 'Singapore_Direct'""")
     cs = s.one("select ul.cs_open(1, 'merger', 'Merge Platforms_India into Platforms_Singapore', %s, %s)", (D, admin))
     s.q("select ul.cs_end(%s, %s)", (cs, link_of(s, 'ownership', IN)))
     s.q("select ul.cs_end(%s, %s)", (cs, link_of(s, 'ownership', SG)))
     s.q("select ul.cs_add(%s, 'ownership', %s, %s, 0.97, %s)", (cs, SG, INC, json.dumps({'method': 'full', 'voting': 0.97})))
     s.q("select ul.cs_add(%s, 'entity_lineage', %s, %s, 1, %s)", (cs, IN, SG, json.dumps({'kind': 'merge'})))
     s.q("select ul.cs_move(%s, 'entity_rollup', %s, %s)", (cs, IN, SG))
+    # decision 180 (Pentatope's "Option 1", 2026-12-30): Singapore has facts and gets its first child, so the merger
+    # adds a direct child that takes Singapore's own books from that day; Singapore becomes the total of both
+    s.q("select ul.cs_add(%s, 'entity_rollup', %s, %s)", (cs, SGD_, SG))
+    s.q("select ul.cs_add(%s, 'ownership', %s, %s, 1, %s)", (cs, SGD_, SG, json.dumps({'method': 'full', 'voting': 1})))
+    s.q("select ul.cs_add(%s, 'entity_lineage', %s, %s, 1, %s)", (cs, SG, SGD_, json.dumps({'kind': 'direct'})))
+    s.commit()
+    r['first_child_named_in_the_preview'] = [list(x) for x in s.q("select member, direct from ul.cs_first_children(%s)", (cs,))] == [['Platforms_Singapore', 'Singapore_Direct']]
     s.commit()
     prev = e.preview(cs, sc, P(3), top, [])          # March: the merger moves nothing before it takes effect
     s.commit()
@@ -144,7 +157,7 @@ def merger():
         stopped = 'currency rule' in str(ex)
     r['currency_rule'] = dict(findings=[[e.code[f[0]], f[1]] for f in finding], read_refused=stopped)
     j = r['june']
-    r['ok'] = (same and r['preview_march_moves_nothing'] and r['event_before_change_set']['refused'] and r['agent_refused']['refused'] and r['self_approval_refused']['refused']
+    r['ok'] = (same and r['preview_march_moves_nothing'] and r['first_child_named_in_the_preview'] and r['event_before_change_set']['refused'] and r['agent_refused']['refused'] and r['self_approval_refused']['refused']
                and r['event_edit_refused']['refused'] and not any(b[1] for b in r['breaks_clean']) and r['as_was_march_unchanged']
                and all(r['as_is_march'].values()) and all(j['invariants'].values()) and j['india_in_sgd_at_cross_rate']
                and j['merger_reserve_exact'] and j['merger_reserve_nonzero'] and j['no_ic_diff_between_merged'] and j['nci_equity_exact']

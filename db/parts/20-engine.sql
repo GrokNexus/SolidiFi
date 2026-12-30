@@ -258,6 +258,11 @@ begin
     perform ul.ci_check(ci); end loop;
   if ul.cs_fingerprint(p_cs) is distinct from c.preview_hash then
     raise exception 'structure or data changed since change set % was approved; preview and approve again', c.title; end if;
+  -- decision 180: a booked member's first child needs a direct child that takes its history by lineage
+  select * into e from ul.cs_first_children(p_cs) f where f.direct is null limit 1;
+  if e.member is not null then
+    raise exception '% has facts and gets its first child in % on % (decision 180): add a direct child and a lineage link from % to it in this change set',
+      e.member, e.tree, coalesce(e.on_date::text, 'every date'), e.member using errcode = 'UL422'; end if;
   t := ul.begin_commit(p_actor, 'structure', c.preview_hash);
   -- links under change control accept main-line writes only while their approved change set is being applied,
   -- and only rows that match what the change set staged (ul.link_change_control checks both)

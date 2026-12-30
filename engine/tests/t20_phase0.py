@@ -389,6 +389,31 @@ lf['plan_above_its_input_level_refused'] = raised(lambda: plan_on('TOTAL'), 'par
 s.rollback()
 lf['actuals_on_a_parent_still_refused'] = raised(lambda: book('S_Americas', 'Rent'), 'parent in its primary tree')
 s.rollback()
+# a booked entity's first child (decision 180): the change set says where its history goes, or it is refused
+people = [x[0] for x in s.q("select principal_id from ul.principal where tenant_id = ul.t() and kind = 'person' order by display_name")]
+s.commit()
+booked_cc = 'OpsUS'   # a leaf entity with facts (the generator's)
+Lc = Loader(s, actor=actor); Lc.app = 1
+Lc.apply({'members': {'Entity': [{'code': booked_cc + '_DIRECT', 'state': 'proposed'}]}}, 'direct child'); s.commit()
+cc_id = lambda c: s.one("""select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+                            where m.tenant_id = ul.t() and d.code = 'Entity' and m.code = %s""", (c,))
+def first_child(with_lineage):
+    cs = s.one("select ul.cs_open(1, 'structure', 'first child', %s, %s)", ('2026-07-01', people[0]))
+    s.q("select ul.cs_add(%s, 'entity_rollup', %s, %s)", (cs, cc_id(booked_cc + '_DIRECT'), cc_id(booked_cc)))
+    if with_lineage:
+        s.q("select ul.cs_add(%s, 'entity_lineage', %s, %s, 1, %s)", (cs, cc_id(booked_cc), cc_id(booked_cc + '_DIRECT'), json.dumps({'kind': 'split'})))
+    pv = [list(x) for x in s.q("select tree, member, children, direct from ul.cs_first_children(%s)", (cs,))]
+    s.q("select ul.cs_submit(%s)", (cs,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs, people[1], cs))
+    s.q("select ul.cs_apply(%s, %s)", (cs, people[0]))
+    return pv
+lf['first_child_of_a_booked_member_without_lineage_refused'] = raised(lambda: first_child(False), 'add a direct child and a lineage link')
+s.rollback()
+try:
+    pv = first_child(True)
+    lf['first_child_with_a_direct_child_applied'] = dict(preview=pv, ok=pv == [['entity_rollup', booked_cc, [booked_cc + '_DIRECT'], booked_cc + '_DIRECT']])
+except Exception as x:
+    lf['first_child_with_a_direct_child_applied'] = dict(ok=False, got=str(x)[:200])
+s.rollback()
 R['leaf_only_booking'] = lf
 
 # ---------------------------------------------------------------------------------------- 115 (Phase 1) migrations

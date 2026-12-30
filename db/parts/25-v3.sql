@@ -6734,6 +6734,43 @@ end $$;
 
 -- The preview a person approves: the change set, its items with what each was staged against, and the fingerprint
 -- they sign (hex). Health is the catalogue's as it stands; the items say what they change.
+-- Decision 180: a change set that gives a booked member its first child in a tree (a member facts stand on, with no
+-- child in that tree on the link's first day) must say where the member's history goes: a lineage link from the
+-- member to one of its new children (the "direct" child), staged in the same change set or already in force on that
+-- day. Claims are never moved; as-is reads re-key the history through the lineage (ul.successors). The preview lists
+-- each such member; ul.cs_apply refuses the set while one has no direct child.
+create function ul.cs_first_children(p_cs uuid)
+returns table (tree text, member text, on_date date, children text[], direct text) language plpgsql stable as $$
+declare r record; v_col text; v_booked bool;
+begin
+  for r in
+    select l.link_type_id, lt.code lt_code, l.to_member_id m, lower(l.valid) d, lt.from_dim_id dim,
+           array_agg(l.from_member_id order by l.from_member_id) kids
+    from ul.link l join ul.link_type lt on lt.tenant_id = l.tenant_id and lt.link_type_id = l.link_type_id and lt.semantic = 'hierarchy'
+    where l.tenant_id = ul.t() and l.change_set_id = p_cs and l.cs_op = 'add' and l.to_member_id is not null
+      and not exists (select 1 from ul.link o where o.tenant_id = l.tenant_id and o.link_type_id = l.link_type_id and o.to_member_id = l.to_member_id
+                        and o.change_set_id is null and o.tx_to is null and o.valid @> coalesce(lower(l.valid), '-infinity'::date)
+                        and not exists (select 1 from ul.link e where e.tenant_id = o.tenant_id and e.change_set_id = p_cs and e.cs_op = 'end'
+                                          and e.ends_link_id = o.link_id))
+    group by l.link_type_id, lt.code, l.to_member_id, lower(l.valid), lt.from_dim_id
+  loop
+    v_col := ul.dim_column(r.dim);
+    if v_col is null then continue; end if;
+    execute format('select exists (select 1 from ul.claim c where c.tenant_id = ul.t() and c.%I = $1
+                      and not exists (select 1 from ul.engine_origin eo where eo.tenant_id = c.tenant_id and eo.origin_id = c.origin_id))', v_col)
+      into v_booked using r.m;
+    if not v_booked then continue; end if;
+    tree := r.lt_code; member := ul.member_code(r.m); on_date := r.d;
+    children := array(select ul.member_code(k) from unnest(r.kids) k order by 1);
+    direct := (select ul.member_code(x.to_member_id) from ul.link x join ul.link_type xt on xt.tenant_id = x.tenant_id and xt.link_type_id = x.link_type_id
+               where x.tenant_id = ul.t() and xt.semantic = 'lineage' and x.from_member_id = r.m and x.to_member_id = any (r.kids) and x.tx_to is null
+                 and ((x.change_set_id = p_cs and x.cs_op = 'add') or x.change_set_id is null)
+                 and x.valid @> coalesce(r.d, '-infinity'::date)
+               order by x.to_member_id limit 1);
+    return next;
+  end loop;
+end $$;
+
 create function ledger.cs_preview(p_cs uuid) returns jsonb
 language plpgsql stable security definer set search_path = pg_catalog, ul, pg_temp as $$
 declare c ul.change_set := ul.cs_of_login(p_cs);
@@ -6743,7 +6780,8 @@ begin
     'items', coalesce((select jsonb_agg(jsonb_build_object('item', i.item_no, 'kind', i.kind, 'op', i.op, 'key', i.object_key,
         'before', i.before, 'after', i.after, 'reason', i.reason, 'author', i.author_id, 'evidence', i.evidence,
         'validation', i.validation, 'outcome', i.outcome) order by i.item_no)
-      from ul.change_item i where i.tenant_id = c.tenant_id and i.change_set_id = p_cs), '[]'::jsonb));
+      from ul.change_item i where i.tenant_id = c.tenant_id and i.change_set_id = p_cs), '[]'::jsonb),
+    'first_children', coalesce((select jsonb_agg(to_jsonb(f)) from ul.cs_first_children(p_cs) f), '[]'::jsonb));
 end $$;
 
 create function ledger.cs_submit(p_cs uuid) returns void
