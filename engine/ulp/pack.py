@@ -157,12 +157,15 @@ class Loader:
                 continue
             # decision 213: checks, a source (value, or inherit along a named tree), a default and the platform flag
             s.q("""insert into ul.attr_definition (tenant_id, attr_id, dim_id, code, data_type, allowed, sensitivity, role, required,
-                                                    checks, source, inherit_tree, default_value, platform)
-                   values (ul.t(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                                                    checks, source, inherit_tree, default_value, platform, source_system_id, owner_system_id)
+                   values (ul.t(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                           (select system_id from ul.external_system where tenant_id = ul.t() and code = %s),
+                           (select system_id from ul.external_system where tenant_id = ul.t() and code = %s))""",
                 (self.next_id('attr_definition', 'attr_id'), self.dim(a['dim']), a['code'], a['type'],
                  json.dumps(a['allowed']) if 'allowed' in a else None, a.get('sensitivity', 'none'), a.get('role'),   # role 'label': decision 184
                  a.get('required', False), json.dumps(a['checks']) if 'checks' in a else None, 'inherit' if a.get('inherit') else 'value',
-                 a.get('inherit'), json.dumps(a['default']) if 'default' in a else None, a.get('platform', False)))
+                 a.get('inherit'), json.dumps(a['default']) if 'default' in a else None, a.get('platform', False),
+                 a.get('source_system'), a.get('owner_system')))   # decision 218: a source's own label set; the property's owner
             self._n('attrs')
         for dim_code, members in pack.get('members', {}).items():
             for m in members:
@@ -626,8 +629,9 @@ class Stager:
                 v.pop(field, None)
                 return v
             if code not in cache:
+                # decision 218: the mapping table first, then the source's own keys (its label set, the crosswalk)
                 cache[code] = self.s.one("""select m.code from ul.member m where m.tenant_id = ul.t()
-                                            and m.member_id = ul.map_inbound(%s, %s, %s, %s)""", (self.system, field, str(code), date or '2026-12-31'))
+                                            and m.member_id = ul.map_inbound_member(%s, %s, %s, %s, %s)""", (self.system, field, dim, str(code), date or '2026-12-31'))
             if cache[code] is None:
                 raise KeyError(f'{field} {code} has no inbound mapping')
             v.pop(field)
@@ -636,7 +640,7 @@ class Stager:
             else:
                 v[target or dim] = cache[code]
             return v
-        return self.step('map', transform, fn, dict(field=field, dimension=dim, via='ul.mapping inbound'))
+        return self.step('map', transform, fn, dict(field=field, dimension=dim, via='ul.mapping inbound, then the source keys'))
 
     def finish(self):
         rows = []

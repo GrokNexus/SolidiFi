@@ -294,6 +294,29 @@ def main():
     H['a_typed_value_that_disagrees_with_its_tree_is_a_health_finding'] = dict(got=[list(r_) for r_ in hl], parent_value=pv_,
         ok=len(hl) == 1 and hl[0][1] == 'typed_value_disagrees_with_tree' and oddv in hl[0][4] and str(pv_) in hl[0][4]
            and all(r_[3] != f'CostCentre {odd}' for r_ in s.q("select * from ul.health_typed_values(1, '2026-06-14')")))
+    # ---------------------------------------------------------------- 218: source systems, the crosswalk and owned properties
+    M = R['sources'] = {}
+    La.apply({'external_systems': [{'code': 'ERP', 'kind': 'erp'}, {'code': 'HR', 'kind': 'api'}]}, 'source systems'); s.commit()
+    La.apply({'attrs': [{'dim': 'CostCentre', 'code': 'staff_name', 'type': 'text', 'role': 'label', 'owner_system': 'HR'},
+                        {'dim': 'CostCentre', 'code': 'erp_key', 'type': 'text', 'role': 'label', 'source_system': 'ERP'}]}, 'owned properties'); s.commit()
+    k15 = s.one("select ul.cs_open(1, 'catalogue', 'Names from the sources', '2027-09-01', %s)", (A,))
+    t3 = s.begin(A)
+    n_items = lambda: s.one("select count(*) from ul.change_item where tenant_id = ul.t() and change_set_id = %s", (k15,))
+    sv = lambda sys_, attr_, v_: s.one("select ul.source_value(%s, 'CostCentre', %s, %s, %s, '2027-09-01', %s, %s, %s)", (sys_, tmpl, attr_, json.dumps(v_), k15, t3, A))
+    a1 = sv('HR', 'staff_name', 'Platform Operations'); i1 = n_items()
+    a2 = sv('ERP', 'staff_name', 'PLAT-OPS'); i2 = n_items(); s.commit()
+    M['the_owner_s_value_is_an_item'] = dict(got=a1, items=i1, ok=a1 == 'item' and i1 == 1)
+    M['another_source_s_value_is_its_label_and_a_finding_not_an_item'] = dict(got=a2, items=i2,
+        erp_key=s.one("select ul.member_label(%s, 'erp_key', '2027-09-15')", (mid('CostCentre', tmpl),)),
+        findings=s.one("select count(*) from ul.source_finding where tenant_id = ul.t() and member_id = %s and kept_as = 'source_label'", (mid('CostCentre', tmpl),)),
+        ok=a2 == 'source_label' and i2 == 1 and s.one("select ul.member_label(%s, 'erp_key', '2027-09-15')", (mid('CostCentre', tmpl),)) == 'PLAT-OPS'
+           and s.one("select count(*) from ul.source_finding where tenant_id = ul.t() and member_id = %s and kept_as = 'source_label'", (mid('CostCentre', tmpl),)) == 1)
+    erp = s.one("select system_id from ul.external_system where tenant_id = ul.t() and code = 'ERP'")
+    M['a_load_finds_the_member_by_the_source_key'] = dict(got=s.one("select ul.member_code(ul.map_inbound_member(%s, 'cost_centre', 'CostCentre', 'plat-ops', '2027-09-15'))", (erp,)),
+        ok=s.one("select ul.member_code(ul.map_inbound_member(%s, 'cost_centre', 'CostCentre', 'plat-ops', '2027-09-15'))", (erp,)) == tmpl
+           and s.one("select ul.map_inbound_member(%s, 'cost_centre', 'CostCentre', 'plat-ops', '2027-08-15')", (erp,)) is None)
+    M['a_source_label_set_takes_a_label_only'] = refused(s, "update ul.attr_definition set source_system_id = %s where tenant_id = ul.t() and code = 'region_note'", (erp,), 'source_label')
+    s.q("update ul.change_set set status = 'withdrawn' where tenant_id = ul.t() and change_set_id = %s", (k15,)); s.commit()
     # ---------------------------------------------------------------- 226: validation by stage
     V = R['validation'] = {}
     s.q("update ul.attr_definition set required = true where tenant_id = ul.t() and code = 'legacy_code'"); s.commit()
