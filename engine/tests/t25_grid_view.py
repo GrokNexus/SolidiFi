@@ -468,6 +468,9 @@ def meridian(R):
     s.q("select ul.cs_submit(%s)", (cs,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs, ppl[0], cs)); s.q("select ul.cs_apply(%s, %s)", (cs, adm))
     Ln.apply({'definitions': [dict(kind='grid', code='cc_moved', source='ledger', scenarios=['Plan'], **{'from': 'FY2026 P01', 'to': 'FY2026 P06'},
                                    context=[{'dim': 'Account', 'select': 'Rent'}, {'dim': 'Scenario', 'select': 'Plan'}],
+                                   rows=[{'dim': 'CostCentre', 'set': ['CCG_OpsUS', 'CCG_OpsEU'], 'hierarchy': 'cc_rollup'}], columns=[{'dim': 'Period'}]),
+                              dict(kind='grid', code='cc_moved_actual', source='ledger', scenarios=['Actual'], **{'from': 'FY2026 P01', 'to': 'FY2026 P06'},
+                                   context=[{'dim': 'Account', 'select': 'Rent'}, {'dim': 'Scenario', 'select': 'Actual'}],
                                    rows=[{'dim': 'CostCentre', 'set': ['CCG_OpsUS', 'CCG_OpsEU'], 'hierarchy': 'cc_rollup'}], columns=[{'dim': 'Period'}])]}, 'moved')
     s.commit()
     ents = [x[0] for x in s.q("select m.code from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id where m.tenant_id = ul.t() and d.code = 'Entity'")]
@@ -495,9 +498,38 @@ def meridian(R):
                                                                  and tn.get((('CCG_OpsEU',), (q1,))) == want(new_l + [mover], q1))
     W['the_page_names_its_structure'] = dict(was=was['structure'], now=now['structure'],
                                              ok=was['structure']['basis'] == 'as_was' and was['structure']['trees'] == 2 and now['structure']['basis'] == 'as_of')
+    act = view(ap, 'cc_moved_actual')
+    W['actuals_read_as_booked_by_default_plans_as_of'] = dict(actual=act['structure'], plan=now['structure'],
+                                                             ok=act['structure']['basis'] == 'as_was' and now['structure']['basis'] == 'as_of')
     jan = view(ap, 'cc_moved', {'structure': {'as_of': '2026-01-31'}})
     W['as_of_a_date_reads_that_tree'] = by_cc(jan).get((('CCG_OpsUS',), (q2,))) == want(old_l, q2)
     W['a_wrong_structure_refused'] = refused(ap, 'select ledger.grid_view(%s, %s)', ('cc_moved', json.dumps({'structure': 'sometimes'})), 'structure is')
+    # a split: from 1 April a cost centre's history goes 70% to a sibling and 30% to a cost centre of the other group;
+    # read as of June, its February is handed over by those shares, split by largest remainder
+    split = [c for c in old_after if want([c], q1)][0]
+    s_us, s_eu = [c for c in old_after if c != split][0], new_l[0]
+    cs = s.one("select ul.cs_open(1, 'structure', 'Split a cost centre', %s, %s)", ('2026-04-01', adm))
+    lid = s.one("""select l.link_id from ul.link l where l.tenant_id = ul.t() and l.change_set_id is null and l.tx_to is null
+                     and l.link_type_id = ul.lt(1, 'cc_rollup') and l.from_member_id = %s and l.valid @> date '2026-04-01'""", (cid(split),))
+    s.q("select ul.cs_end(%s, %s)", (cs, lid))
+    s.q("select ul.cs_add(%s, 'cc_lineage', %s, %s, 0.7, %s)", (cs, cid(split), cid(s_us), json.dumps({'kind': 'split'})))
+    s.q("select ul.cs_add(%s, 'cc_lineage', %s, %s, 0.3, %s)", (cs, cid(split), cid(s_eu), json.dumps({'kind': 'split'})))
+    s.q("select ul.cs_submit(%s)", (cs,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs, ppl[0], cs)); s.q("select ul.cs_apply(%s, %s)", (cs, adm))
+    s.commit()
+    v = int(want([split], q1) or 0)
+    from fractions import Fraction as Fr
+    ws, names = (Fr(7, 10), Fr(3, 10)), (s_us, s_eu)
+    fl = [(v * w).__floor__() for w in ws]
+    n = v - sum(fl)                                  # the shares sum to one
+    order = sorted(range(2), key=lambda i: (-(v * ws[i] - fl[i]), names[i]))
+    pieces = [fl[i] + (1 if order.index(i) < n else 0) for i in range(2)]
+    hs = by_cc(view(ap, 'cc_moved'))
+    rest_us = [c for c in old_after if c != split]
+    W['as_of_hands_a_split_member_on_by_its_shares'] = dict(
+        split=split, value=v, pieces=pieces, got=[hs.get((('CCG_OpsUS',), (q1,))), hs.get((('CCG_OpsEU',), (q1,)))],
+        want=[str(int(want(rest_us, q1)) + pieces[0]), str(int(want(new_l + [mover], q1)) + pieces[1])],
+        ok=v != 0 and sum(pieces) == v and hs.get((('CCG_OpsUS',), (q1,))) == str(int(want(rest_us, q1)) + pieces[0])
+           and hs.get((('CCG_OpsEU',), (q1,))) == str(int(want(new_l + [mover], q1)) + pieces[1]))
 
 
 def anthropic(R):

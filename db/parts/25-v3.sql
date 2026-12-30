@@ -4748,7 +4748,10 @@ create function ul.tree_outside(p_lt int, p_date date, p_tx bigint default null)
   select m.member_id from ul.member m join lt on m.dim_id = lt.from_dim_id
   where m.tenant_id = ul.t() and ul.state_at(m.member_id, p_date) = 'active'
     and not exists (select 1 from l where l.link_type_id = p_lt and l.from_member_id = m.member_id)
-    and not exists (select 1 from l where l.to_member_id = m.member_id) $$;
+    and not exists (select 1 from l where l.to_member_id = m.member_id)
+    -- a member that has handed its history on by lineage (decision 175) is read through its successors
+    and not exists (select 1 from ul.links_at(p_date, p_tx) s join ul.link_type st on st.tenant_id = ul.t() and st.link_type_id = s.link_type_id
+                    and st.semantic = 'lineage' where s.from_member_id = m.member_id) $$;
 
 create function ul.grid_tree(p_app int, p_dim text, p_spec jsonb, p_expanded jsonb, p_date date, p_tx bigint)
 returns table (code text, ord int, depth int, is_leaf bool, has_children bool, expanded bool, parent text, leaves text[])
@@ -4889,6 +4892,86 @@ end $$;
 -- one commit (decision 95). Accounts are the exception: a parent account is the sum of its leaf accounts by the
 -- hierarchy's weights (a contra account counts negative), and is missing when a leaf under it does not simply add.
 -- Amounts leave as text in minor units with each unit's scale beside them; missing stays null, never 0 (decision 92).
+-- Decision 175: the lineage hand-over of ledger.grid_view (as_of and as_is), on its temp tables _gv_node and _gv_cell.
+create function ul.grid_view_lineage(p_grid text, v_rows text[], v_cols text[], v_tree text[], v_calls jsonb, v_flt jsonb,
+                                     v_sdate date, v_cut bigint, v_ledger bool, v_grp jsonb, p_view jsonb)
+returns void language plpgsql as $$
+declare dl text; c jsonb; c2 jsonb; f jsonb; params jsonb; k text; v_rw text[]; v_cl text[]; v_cur text; r record; cc record;
+        brk jsonb; bck jsonb; x text; v numeric; p text; scen_col bool;
+begin
+  create temp table if not exists _gv_succ (dim text, pred text, succ text, w numeric) on commit drop;
+  truncate _gv_succ;
+  insert into _gv_succ
+  select dd.code, mp.code, ms.code, s.weight
+  from ul.successors(v_sdate, v_cut) s
+  join ul.member mp on mp.tenant_id = ul.t() and mp.member_id = s.member_id
+  join ul.member ms on ms.tenant_id = ul.t() and ms.member_id = s.successor_id
+  join ul.dim dd on dd.tenant_id = mp.tenant_id and dd.dim_id = mp.dim_id and dd.code = any (v_tree) and dd.code <> 'Account'
+  where not exists (select 1 from _gv_node n where n.dim = dd.code and mp.code = any (n.leaves))
+    and exists (select 1 from _gv_node n where n.dim = dd.code and ms.code = any (n.leaves));
+  create temp table if not exists _gv_piece (pred text, cell text, succ text, piece numeric) on commit drop;
+  for dl in select distinct s.dim from _gv_succ s loop
+    for c in select z from jsonb_array_elements(coalesce(v_calls, '[]')) z loop
+      c2 := c || jsonb_build_object(dl, jsonb_build_object('leaves', (select to_jsonb(array_agg(distinct s.pred)) from _gv_succ s where s.dim = dl)));
+      v_rw := array(select y from unnest(v_rows) y where not (c2 ? y and c2->y ? 'parent'));
+      v_cl := array(select y from unnest(v_cols) y where not (c2 ? y and c2->y ? 'parent'));
+      f := v_flt;
+      for k in select jsonb_object_keys(c2) loop f := f || jsonb_build_object(k, c2->k->'leaves'); end loop;
+      if 'Account' = any (v_tree) then
+        f := f || jsonb_build_object('Account', (select to_jsonb(array_agg(distinct l)) from _gv_node n cross join unnest(n.leaves) l where n.dim = 'Account'));
+      end if;
+      -- the predecessors' dimension goes on an axis for this read, so each cell names its predecessor
+      if dl <> all (v_rw || v_cl) then v_rw := v_rw || dl; end if;
+      scen_col := cardinality(v_cl) = 0;
+      if scen_col then v_cl := array['Scenario']; end if;
+      params := jsonb_build_object('rows', to_jsonb(v_rw), 'columns', to_jsonb(v_cl), 'filters', f)
+                || case when v_ledger then jsonb_build_object('cut', v_cut) else '{}' end
+                || case when v_grp->>'from' is not null then jsonb_build_object('from', v_grp->'from', 'to', v_grp->'to')
+                        else case when p_view ? 'from' then jsonb_build_object('from', p_view->'from') else '{}' end
+                          || case when p_view ? 'to' then jsonb_build_object('to', p_view->'to') else '{}' end end;
+      v_cur := null;
+      loop
+        for r in select * from ledger.pivot(p_grid, case when v_cur is null then params else jsonb_build_object('cursor', v_cur) end, '[]', 1, 1000) loop
+          v_cur := r.next_cursor;
+          for cc in select * from jsonb_each(r.cells) e where e.key <> 'variance' and jsonb_typeof(e.value) = 'number' loop
+            v := (cc.value #>> '{}')::numeric;
+            brk := r.row_key || coalesce((select jsonb_object_agg(k2, c->k2->>'parent') from jsonb_object_keys(c) k2 where c->k2 ? 'parent' and k2 = any (v_rows) and k2 <> dl), '{}');
+            bck := (coalesce((select jsonb_object_agg(v_cl[i], nullif(q, '')) from unnest(string_to_array(cc.key, ' | ')) with ordinality u(q, i)), '{}')
+                    - case when scen_col then 'Scenario' else '' end)
+                   || coalesce((select jsonb_object_agg(k2, c->k2->>'parent') from jsonb_object_keys(c) k2 where c->k2 ? 'parent' and k2 = any (v_cols) and k2 <> dl), '{}');
+            x := coalesce(brk->>dl, bck->>dl);
+            continue when x is null;
+            -- the cell split over every successor of the predecessor, by largest remainder (decision 6's rule for splits)
+            truncate _gv_piece;
+            insert into _gv_piece
+            with s as (select s.succ, s.w, v * s.w ex, floor(v * s.w) fl from _gv_succ s where s.dim = dl and s.pred = x),
+                 t as (select ul.round_half_even(v * sum(s.w), 0) - sum(s.fl) n from s)
+            select x, cc.key, s.succ, s.fl + case when row_number() over (order by s.ex - s.fl desc, s.succ) <= (select n from t) then 1 else 0 end from s;
+            if c ? dl and c->dl ? 'parent' then
+              -- the dimension is folded to a visible parent in this read: the pieces of the successors under it
+              p := c->dl->>'parent';
+              insert into _gv_cell
+              select case when dl = any (v_rows) then (brk - dl) || jsonb_build_object(dl, p) else brk - dl end,
+                     case when dl = any (v_cols) then (bck - dl) || jsonb_build_object(dl, p) else bck - dl end,
+                     sum(pc.piece), jsonb_build_object('state', 'value', 'via', 'lineage'), r.hidden_detail
+              from _gv_piece pc where pc.succ in (select jsonb_array_elements_text(c->dl->'leaves'))
+              having count(*) > 0;
+            else
+              insert into _gv_cell
+              select case when brk ? dl then brk || jsonb_build_object(dl, pc.succ) else brk end,
+                     case when bck ? dl then bck || jsonb_build_object(dl, pc.succ) else bck end,
+                     pc.piece, jsonb_build_object('state', 'value', 'via', 'lineage'), r.hidden_detail
+              from _gv_piece pc where pc.succ in (select jsonb_array_elements_text(c->dl->'leaves'))
+                and (brk ? dl or bck ? dl);
+            end if;
+          end loop;
+        end loop;
+        exit when v_cur is null;
+      end loop;
+    end loop;
+  end loop;
+end $$;
+
 create function ledger.grid_view(p_grid text, p_view jsonb default '{}')
 returns jsonb language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
 declare b ul.login_binding := ul.bind_login(); g jsonb; v_defv int; v_rows text[]; v_cols text[]; v_ctx text[]; v_all text[];
@@ -4980,13 +5063,20 @@ begin
                               left join ul.closure(v_lt, v_date, v_cut) w on w.ancestor_id = pa.member_id and w.descendant_id = pd.member_id)
      where u.dim = 'Account';
   end if;
-  -- decision 175: one structure argument. "as_of" (the default until the defaults land) rolls every period up through
+  -- decision 175: one structure argument. "as_of" rolls every period up through
   -- the tree on one date (the span's end, or {"as_of": date}); "as_is" through today's; "as_was" through the tree in
   -- force at each period's end: the periods are read in groups that share a tree, each group's parents folded over the
   -- leaves they had then, and the groups summed. The rows shown are the tree on the display date either way. Not yet:
   -- a context parent and parent accounts still read the display date's tree, and as_of and as_is hand no history on
   -- by lineage.
-  v_struct := coalesce(p_view->'structure', g->'structure', '"as_of"'::jsonb);
+  -- the default by basis: a grid that reads only actuals (the observed basis) reads as booked; one that reads a plan,
+  -- forecast or what-if reads as of the span's end (a projected leaf's own structure date is not kept yet)
+  v_struct := coalesce(p_view->'structure', g->'structure',
+    case when not exists (select 1 from jsonb_array_elements_text(coalesce(v_flt->'Scenario', g->'scenarios', '[]')) x
+                          left join ul.scenario sc on sc.tenant_id = b.tenant_id and sc.code = x
+                          where sc.scenario_class is distinct from 'actual')
+              and jsonb_array_length(coalesce(v_flt->'Scenario', g->'scenarios', '[]')) > 0
+         then '"as_was"'::jsonb else '"as_of"'::jsonb end);
   v_sdate := case when jsonb_typeof(v_struct) = 'object' then (v_struct->>'as_of')::date when v_struct #>> '{}' = 'as_is' then current_date else v_date end;
   if jsonb_typeof(v_struct) = 'object' and v_sdate is null or jsonb_typeof(v_struct) = 'string' and v_struct #>> '{}' not in ('as_was', 'as_of', 'as_is') then
     raise exception 'structure is "as_was", "as_of", "as_is" or {"as_of": date}' using errcode = 'UL422'; end if;
@@ -5092,6 +5182,13 @@ begin
         end loop;
       end;
     end loop;
+    -- decision 175: as_of and as_is hand a leaf that has left the tree its history's successors by lineage shares
+    -- (ul.successors, followed to the end of the chain): each of its cells is split over all its successors by largest
+    -- remainder, and each piece lands where its successor stands (its leaf row, or the visible parent over it). One
+    -- dimension's lineage at a time; a predecessor still in the tree reads as itself.
+    if v_struct #>> '{}' <> 'as_was' then
+      perform ul.grid_view_lineage(p_grid, v_rows, v_cols, v_tree, v_calls, v_flt, v_sdate, v_cut, v_ledger, v_grp, p_view);
+    end if;
   end loop;
   update _gv_node n set leaves = z.leaves from _gv_leaves0 z where z.dim = n.dim and z.code = n.code;
   -- as_was over more than one tree: the same cell read in several groups (periods folded) is their sum
