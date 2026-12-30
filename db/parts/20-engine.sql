@@ -319,6 +319,8 @@ begin
   if c.status <> 'approved' then raise exception 'change set % is %, not approved', c.title, c.status; end if;
   select kind into ak from ul.principal where tenant_id = ul.t() and principal_id = p_actor;
   if ak = 'agent' then raise exception 'an AI agent cannot apply a structure change'; end if;
+  -- decision 215: an operation's selector must pick the members it picked when staged (UL409 names the difference)
+  perform ul.cs_ops_check(p_cs);
   -- decision 199: an item whose object changed after it was staged is refused first, naming it (UL409)
   -- decision 206: a vendor upgrade's conflict item (the vendor and the customer both changed it) applies only if accepted
   for ci in select * from ul.change_item i where i.tenant_id = ul.t() and i.change_set_id = p_cs and i.outcome is distinct from 'rejected'

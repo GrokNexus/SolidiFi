@@ -159,6 +159,20 @@ def main():
            and mp.status_code == 200 and cc_tree.get('parent') == (leaf or {}).get('parent') and 'Move one cost centre' in [r['title'] for r in mpj.get('requests', [])]
            and cp.status_code == 200 and isinstance(cp.json().get('rows'), list)
            and 'is not a member of CostCentre' in pl.get('/v1/dimensions/CostCentre/members/NoSuchCC').json().get('message', ''))
+    # decision 225: one selector language; a broken one is refused with its fault named
+    ms = pl.get('/v1/members/select', params=dict(dimension='CostCentre', expr='leaf and ancestor = CCG_OpsUS', date='2026-06-30'))
+    mb_ = pl.get('/v1/members/select', params=dict(dimension='CostCentre', expr='leaf and', date='2026-06-30'))
+    G['members_by_selector'] = dict(status=ms.status_code, got=[r['member'] for r in ms.json().get('rows', [])][:6], broken=mb_.json(),
+                                    ok=ms.status_code == 200 and [r['member'] for r in ms.json()['rows']] == sorted(r['member'] for r in tree_rows_ if r['parent'] == 'CCG_OpsUS')
+                                       and mb_.status_code == 422 and 'missing at its end' in mb_.json().get('message', ''))
+    # decision 215: one operation through the gateway, previewed in the change set
+    oc = pl.post('/v1/change-sets', json=dict(kind='structure', title='Move by selector', effective='2026-08-01')).json().get('change_set')
+    op = pl.post(f'/v1/change-sets/{oc}/operations', json=dict(dimension='CostCentre', selector=f'member({ccs[3]})',
+                                                               action={'move_under': {'parent': other_grp, 'tree': 'cc_rollup'}}))
+    opv = pl.get(f'/v1/change-sets/{oc}').json()
+    G['an_operation_through_the_gateway'] = dict(status=op.status_code, result=op.json(), operations=opv.get('operations'),
+        ok=op.status_code == 200 and op.json().get('matched') == 1 and (opv.get('operations') or [{}])[0].get('matched') == 1
+           and sorted(l['op'] for l in opv.get('links', [])) == ['add', 'end'])
     # decision 184: the picker asks for a label set and a date; a dimension without that set gives no label
     ml = pl.get('/v1/members', params=dict(dimension='CostCentre', parent='CCG_OpsUS', labels='name', date='2026-06-30'))
     G['members_take_a_label_set'] = dict(status=ml.status_code, columns=ml.json().get('columns'),

@@ -36,6 +36,7 @@ export function Structure() {
         <ul aria-label="Dimension list">{(dims.data ?? []).map((x) =>
           <li key={x.code}><button aria-pressed={x.code === dim} onClick={() => { setDim(x.code); setTree(x.trees[0]?.code ?? null); setMember(null); }}>{x.code}</button>{' '}
             <span className="meta">{x.role} · {x.members} member(s){x.label_sets.length ? ` · labels ${x.label_sets.join(', ')}` : ''}</span></li>)}</ul>
+        {d && <Select dim={d.code} tree={tree} date={date} onPick={setMember} onStaged={setOpen} />}
         {d && <table aria-label="Trees of the dimension"><tbody>{d.trees.map((t) =>
           <tr key={t.code}><td><button aria-pressed={t.code === tree} onClick={() => setTree(t.code)}>{t.code}</button></td>
             <td className="meta">{t.derived ? 'derived · ' : ''}{t.coverage} · {t.members} in · {t.outside} outside</td></tr>)}</tbody></table>}
@@ -118,5 +119,38 @@ function Import({ tree, date, onStaged }: { tree: string; date: string; onStaged
       <button disabled={!text.trim() || go.isPending} onClick={() => go.mutate()}>Stage the differences</button>
       <p role="status">{note}</p>
     </details>
+  );
+}
+
+// Decision 225: pick members with a selector (member fields, properties and the set functions) on the tree's date
+function Select({ dim, tree, date, onPick, onStaged }: { dim: string; tree: string | null; date: string; onPick: (m: string) => void; onStaged: (cs: string) => void }) {
+  const qc = useQueryClient();
+  const [text, setText] = useState('');
+  const [expr, setExpr] = useState('');
+  const [parent, setParent] = useState('');
+  const [note, setNote] = useState('');
+  const r = useQuery({ queryKey: ['select', dim, expr, date, tree], queryFn: () => api.memberSelect({ dimension: dim, expr, date, hierarchy: tree }), enabled: !!expr });
+  // decision 215 and 216: one operation moves every selected member under a parent, as one request from the tree's date
+  const move = useMutation({
+    mutationFn: async () => {
+      const { change_set } = await api.csOpen({ kind: 'structure', title: `Move ${expr} under ${parent}`, effective: date });
+      const res = await api.csStageOp(change_set, { dimension: dim, selector: expr, action: { move_under: { parent, tree } } }) as { matched: number };
+      return { change_set, matched: res.matched };
+    },
+    onSuccess: ({ change_set, matched }) => { setNote(`${matched} member(s) staged to move`); onStaged(change_set); qc.invalidateQueries({ queryKey: ['tray'] }); },
+    onError: (e) => setNote(msg(e)),
+  });
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); setExpr(text.trim()); }}>
+      <label>Select <input aria-label="Selector" value={text} onChange={(e) => setText(e.target.value)} placeholder='leaf and region = "EMEA"' /></label>
+      <button type="submit" disabled={!text.trim()}>Find</button>
+      {r.error && <p role="alert">{msg(r.error)}</p>}
+      {r.data && <ul aria-label="Selected members">{r.data.rows.length === 0 && <li className="meta">No member matches</li>}
+        {r.data.rows.map((m) => <li key={String(m.member)}><button type="button" className="link" onClick={() => onPick(String(m.member))}>{String(m.member)}</button></li>)}</ul>}
+      {r.data && r.data.rows.length > 0 && tree && <div className="toolbar">
+        <label>Move under <input aria-label="Move under" value={parent} onChange={(e) => setParent(e.target.value)} /></label>
+        <button type="button" disabled={!parent.trim() || move.isPending} onClick={() => move.mutate()}>Stage the move</button></div>}
+      <p role="status">{note}</p>
+    </form>
   );
 }

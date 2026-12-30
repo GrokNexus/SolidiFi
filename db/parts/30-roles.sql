@@ -78,6 +78,7 @@ grant insert, update on ul.change_set, ul.change_item, ul.link, ul.member, ul.me
   ul.attr_definition, ul.definition, ul.meaning, ul.application, ul.model, ul.model_dimension, ul.model_account, ul.account_class to ledger_owner;
 grant delete on ul.change_item to ledger_owner;
 grant insert on ul.catalogue_version, ul.catalogue_image to ledger_owner;
+grant insert on ul.change_op to ledger_owner;   -- decision 215: an operation staged through the gateway
 -- Decision 176: reads through the ledger API build the closure cache, and link commits close its epochs
 grant insert on ul_cache.hierarchy_closure to ledger_owner;
 grant insert, update on ul_cache.structure_epoch to ledger_owner;

@@ -134,6 +134,35 @@
     "title": "ChangeItemStage",
     "type": "object"
    },
+   "ChangeOpStage": {
+    "description": "Decision 215: one operation: the members a selector picks, and what to do to each.",
+    "properties": {
+     "action": {
+      "additionalProperties": true,
+      "description": "{\"set\": {\"attr\", \"value\"}}, {\"clear\": attr} or {\"move_under\": {\"parent\", \"tree\"}}",
+      "title": "Action",
+      "type": "object"
+     },
+     "dimension": {
+      "minLength": 1,
+      "title": "Dimension",
+      "type": "string"
+     },
+     "selector": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Selector",
+      "type": "string"
+     }
+    },
+    "required": [
+     "dimension",
+     "selector",
+     "action"
+    ],
+    "title": "ChangeOpStage",
+    "type": "object"
+   },
    "ChangeSetApprove": {
     "properties": {
      "fingerprint": {
@@ -1779,6 +1808,92 @@
     ]
    }
   },
+  "/v1/change-sets/{cs}/operations": {
+   "post": {
+    "description": "Decision 215: stage one operation (a selector and an action) as one item per member it picks.",
+    "operationId": "cs_stage_op_v1_change_sets__cs__operations_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "cs",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Cs",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChangeOpStage"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Cs Stage Op V1 Change Sets  Cs  Operations Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Cs Stage Op",
+    "tags": [
+     "catalogue"
+    ]
+   }
+  },
   "/v1/change-sets/{cs}/submit": {
    "post": {
     "operationId": "cs_submit_v1_change_sets__cs__submit_post",
@@ -3065,6 +3180,122 @@
     "summary": "Members",
     "tags": [
      "grid"
+    ]
+   }
+  },
+  "/v1/members/select": {
+   "get": {
+    "description": "Decision 225: the members a selector picks on a date (member fields, properties and the set functions).",
+    "operationId": "member_select_v1_members_select_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "dimension",
+      "required": true,
+      "schema": {
+       "title": "Dimension",
+       "type": "string"
+      }
+     },
+     {
+      "description": "decision 225: a selector, such as leaf and region = \"EMEA\"",
+      "in": "query",
+      "name": "expr",
+      "required": true,
+      "schema": {
+       "description": "decision 225: a selector, such as leaf and region = \"EMEA\"",
+       "title": "Expr",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Date"
+      }
+     },
+     {
+      "in": "query",
+      "name": "hierarchy",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Hierarchy"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rows"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Member Select",
+    "tags": [
+     "structure"
     ]
    }
   },

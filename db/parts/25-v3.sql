@@ -6677,9 +6677,10 @@ begin
        and code = p_key->>'code' and owner = coalesce(p_key->>'owner', 'tenant') and version = (p_after->>'version')::int and status = 'draft') then
     raise exception 'no draft % % version %', p_key->>'kind', p_key->>'code', p_after->>'version' using errcode = 'UL422'; end if;
   select coalesce(max(item_no), 0) + 1 into n from ul.change_item where tenant_id = ul.t() and change_set_id = p_cs;
-  insert into ul.change_item (tenant_id, change_set_id, item_no, kind, op, object_key, after, before, base_tx, reason, author_id, staged_tx, evidence)
+  insert into ul.change_item (tenant_id, change_set_id, item_no, kind, op, object_key, after, before, base_tx, reason, author_id, staged_tx, evidence, change_op)
   values (ul.t(), p_cs, n, p_kind, p_op, p_key, p_after, o.value, o.version, p_reason, coalesce(p_author, c.created_by),
-          coalesce(nullif(current_setting('ul.tx', true), '')::bigint, c.created_tx), p_evidence);
+          coalesce(nullif(current_setting('ul.tx', true), '')::bigint, c.created_tx), p_evidence,
+          nullif(current_setting('ul.change_op', true), '')::int);   -- decision 215: the operation that staged it
   return n;
 end $$;
 
@@ -7356,6 +7357,10 @@ begin
         'validation', i.validation, 'outcome', i.outcome) order by i.item_no)
       from ul.change_item i where i.tenant_id = c.tenant_id and i.change_set_id = p_cs), '[]'::jsonb),
     'first_children', coalesce((select jsonb_agg(to_jsonb(f)) from ul.cs_first_children(p_cs) f), '[]'::jsonb),
+    -- decision 215: each operation, its selector, action and how many members it matched
+    'operations', coalesce((select jsonb_agg(jsonb_build_object('op', o.op_no, 'dimension', (select code from ul.dim where tenant_id = o.tenant_id and dim_id = o.dim_id),
+        'selector', o.selector, 'action', o.action, 'matched', o.matched, 'sample', to_jsonb(o.matched_codes[1:5])) order by o.op_no)
+      from ul.change_op o where o.tenant_id = c.tenant_id and o.change_set_id = p_cs), '[]'::jsonb),
     -- decision 214: the members whose inherited values the set changes
     'follow_ons', coalesce((select jsonb_agg(to_jsonb(f)) from ul.cs_follow_ons(p_cs) f), '[]'::jsonb),
     -- a structure request's staged links (DH5's request inbox): each add, and each end with the parent it leaves
@@ -7924,4 +7929,277 @@ begin
     select a.code, ul.member_code(coalesce(af.member_id, b.member_id)), b.value, af.value, ul.member_code(af.origin_member_id)
     from b full join af on af.member_id = b.member_id where b.value is distinct from af.value order by 2;
   end loop;
+end $$;
+
+-- Master data step MD0, decision 225 (first part): one expression language for selecting members. A selector reads
+-- member fields and properties on a date: code, name, label(set), level, leaf, parent, ancestor, state, any attribute
+-- by its code and origin(attribute), compared with = <> < <= > >=, like (with * for any run of characters), in (...)
+-- and is [not] missing, joined by and, or, not and brackets; the set functions of the rule language and the grid
+-- (member, children, descendants, idescendants, leaves) are selectors too. It is parsed into a tree here
+-- (ul.sel_parse) and evaluated by one function (ul.member_select), which writes its SQL only from that tree with every
+-- name looked up and every literal quoted, so a selector cannot reach anything but the members it reads.
+create function ul.sel_tokens(p_src text) returns text[] language plpgsql immutable as $$
+declare t text[]; bad text;
+begin
+  t := array(select m[1] from regexp_matches(coalesce(p_src, ''),
+    '\s*("[^"]*"|-?[0-9]+(?:\.[0-9]+)?(?![A-Za-z_])|<>|<=|>=|[=<>(),]|[A-Za-z_][A-Za-z_0-9.:*-]*|\S)', 'g') m);
+  select x into bad from unnest(t) x where x !~ '^("[^"]*"|-?[0-9]+(\.[0-9]+)?|<>|<=|>=|[=<>(),]|[A-Za-z_][A-Za-z_0-9.:*-]*)$' limit 1;
+  if bad is not null then raise exception 'selector: "%" is not part of the language', bad using errcode = 'UL422'; end if;
+  if cardinality(t) = 0 then raise exception 'a selector is not empty' using errcode = 'UL422'; end if;
+  return t;
+end $$;
+
+create function ul.sel_lit(p_tok text) returns jsonb language sql immutable as $$
+  select case when p_tok ~ '^"' then to_jsonb(substr(p_tok, 2, length(p_tok) - 2))
+              when p_tok ~ '^-?[0-9]+(\.[0-9]+)?$' then to_jsonb(p_tok::numeric)
+              when lower(p_tok) in ('true', 'false') then to_jsonb(lower(p_tok)::bool)
+              else to_jsonb(p_tok) end $$;
+
+-- recursive descent: or_expr := and_expr {or and_expr}; and_expr := not_expr {and not_expr};
+-- not_expr := not not_expr | ( or_expr ) | set function | field [op value | in (values) | is [not] missing]
+create function ul.sel_parse_at(p_t text[], inout pos int, p_level int, out ast jsonb) language plpgsql immutable as $$
+declare a jsonb; b jsonb; tok text; f jsonb; op text; vals jsonb;
+begin
+  if p_level = 0 then                                  -- or
+    select x.pos, x.ast into pos, a from ul.sel_parse_at(p_t, pos, 1) x;
+    while lower(coalesce(p_t[pos], '')) = 'or' loop
+      select x.pos, x.ast into pos, b from ul.sel_parse_at(p_t, pos + 1, 1) x;
+      a := jsonb_build_object('op', 'or', 'args', jsonb_build_array(a, b));
+    end loop;
+    ast := a; return;
+  elsif p_level = 1 then                               -- and
+    select x.pos, x.ast into pos, a from ul.sel_parse_at(p_t, pos, 2) x;
+    while lower(coalesce(p_t[pos], '')) = 'and' loop
+      select x.pos, x.ast into pos, b from ul.sel_parse_at(p_t, pos + 1, 2) x;
+      a := jsonb_build_object('op', 'and', 'args', jsonb_build_array(a, b));
+    end loop;
+    ast := a; return;
+  end if;
+  tok := p_t[pos];
+  if tok is null then raise exception 'selector: something is missing at its end' using errcode = 'UL422'; end if;
+  if lower(tok) = 'not' then
+    select x.pos, x.ast into pos, a from ul.sel_parse_at(p_t, pos + 1, 2) x;
+    ast := jsonb_build_object('op', 'not', 'arg', a); return;
+  end if;
+  if tok = '(' then
+    select x.pos, x.ast into pos, a from ul.sel_parse_at(p_t, pos + 1, 0) x;
+    if coalesce(p_t[pos], '') <> ')' then raise exception 'selector: a bracket is not closed' using errcode = 'UL422'; end if;
+    pos := pos + 1; ast := a; return;
+  end if;
+  if lower(tok) in ('member', 'children', 'descendants', 'idescendants', 'leaves') and p_t[pos + 1] = '(' then
+    if p_t[pos + 3] is distinct from ')' or p_t[pos + 2] is null then
+      raise exception 'selector: %(X) names one member', lower(tok) using errcode = 'UL422'; end if;
+    ast := jsonb_build_object('set', lower(tok), 'of', ul.sel_lit(p_t[pos + 2]) #>> '{}'); pos := pos + 4; return;
+  end if;
+  if tok !~ '^[A-Za-z_]' then raise exception 'selector: expected a field or a set, found "%"', tok using errcode = 'UL422'; end if;
+  if lower(tok) in ('label', 'origin') then
+    if p_t[pos + 1] is distinct from '(' or p_t[pos + 3] is distinct from ')' then
+      raise exception 'selector: %(...) names one %', lower(tok), case when lower(tok) = 'label' then 'label set' else 'attribute' end using errcode = 'UL422'; end if;
+    f := jsonb_build_object('f', lower(tok), 'of', p_t[pos + 2]); pos := pos + 4;
+  elsif lower(tok) in ('code', 'name', 'level', 'leaf', 'parent', 'ancestor', 'state') then
+    f := jsonb_build_object('f', lower(tok)); pos := pos + 1;
+  else
+    f := jsonb_build_object('f', 'attr', 'of', tok); pos := pos + 1;
+  end if;
+  op := lower(coalesce(p_t[pos], ''));
+  if op in ('=', '<>', '<', '<=', '>', '>=', 'like') then
+    if p_t[pos + 1] is null or p_t[pos + 1] in ('(', ')', ',') then raise exception 'selector: % needs a value', op using errcode = 'UL422'; end if;
+    ast := jsonb_build_object('field', f, 'cmp', op, 'value', ul.sel_lit(p_t[pos + 1])); pos := pos + 2;
+  elsif op = 'in' then
+    if p_t[pos + 1] is distinct from '(' then raise exception 'selector: in takes a list in brackets' using errcode = 'UL422'; end if;
+    pos := pos + 2; vals := '[]';
+    loop
+      if p_t[pos] is null then raise exception 'selector: a bracket is not closed' using errcode = 'UL422'; end if;
+      vals := vals || jsonb_build_array(ul.sel_lit(p_t[pos]));
+      pos := pos + 1;
+      exit when p_t[pos] = ')';
+      if p_t[pos] is distinct from ',' then raise exception 'selector: values in a list are separated by commas' using errcode = 'UL422'; end if;
+      pos := pos + 1;
+    end loop;
+    pos := pos + 1; ast := jsonb_build_object('field', f, 'in', vals);
+  elsif op = 'is' then
+    if lower(coalesce(p_t[pos + 1], '')) = 'missing' then ast := jsonb_build_object('field', f, 'missing', true); pos := pos + 2;
+    elsif lower(coalesce(p_t[pos + 1], '')) = 'not' and lower(coalesce(p_t[pos + 2], '')) = 'missing' then
+      ast := jsonb_build_object('field', f, 'missing', false); pos := pos + 3;
+    else raise exception 'selector: is is followed by missing or not missing' using errcode = 'UL422'; end if;
+  elsif f->>'f' = 'leaf' then
+    ast := jsonb_build_object('field', f, 'cmp', '=', 'value', true);
+  else
+    raise exception 'selector: % needs a comparison (= <> < <= > >= like in, or is missing)', coalesce(f->>'of', f->>'f') using errcode = 'UL422';
+  end if;
+end $$;
+
+create function ul.sel_parse(p_src text) returns jsonb language plpgsql immutable as $$
+declare t text[] := ul.sel_tokens(p_src); r record;
+begin
+  select * into r from ul.sel_parse_at(t, 1, 0);
+  if r.pos <= cardinality(t) then raise exception 'selector: unexpected "%" after a complete selector', t[r.pos] using errcode = 'UL422'; end if;
+  return r.ast;
+end $$;
+
+-- the SQL of a parsed selector over the row "b" of ul.member_select (member_id, code, level, parent, ancestors, leaf,
+-- state), with the date as $1; names are looked up, literals quoted
+create function ul.sel_sql(p_ast jsonb, p_dim int) returns text language plpgsql stable as $$
+declare f jsonb := p_ast->'field'; col text; aid int; v jsonb; num bool; s text;
+begin
+  if p_ast ? 'op' then
+    if p_ast->>'op' = 'not' then return '(not coalesce(' || ul.sel_sql(p_ast->'arg', p_dim) || ', false))'; end if;
+    return '(' || ul.sel_sql(p_ast->'args'->0, p_dim) || ' ' || (p_ast->>'op') || ' ' || ul.sel_sql(p_ast->'args'->1, p_dim) || ')';
+  end if;
+  if p_ast ? 'set' then
+    s := quote_literal(p_ast->>'of');
+    return case p_ast->>'set' when 'member' then 'b.code = ' || s when 'children' then 'b.parent = ' || s
+      when 'descendants' then s || ' = any(b.ancestors)' when 'idescendants' then '(b.code = ' || s || ' or ' || s || ' = any(b.ancestors))'
+      else '(b.leaf and (b.code = ' || s || ' or ' || s || ' = any(b.ancestors)))' end;
+  end if;
+  if f->>'f' in ('attr', 'origin') then
+    select a.attr_id into aid from ul.attr_definition a where a.tenant_id = ul.t() and a.dim_id = p_dim and a.code = f->>'of';
+    if aid is null then raise exception 'selector: % is not an attribute of this dimension', f->>'of' using errcode = 'UL422'; end if;
+    if not ul.cleared((select sensitivity from ul.attr_definition where tenant_id = ul.t() and attr_id = aid)) then
+      raise exception 'selector: attribute % is not readable by this caller', f->>'of' using errcode = 'UL403'; end if;
+    col := format('(select ma.%s from ul.member_attr ma where ma.tenant_id = ul.t() and ma.member_id = b.member_id and ma.attr_id = %s and ma.tx_to is null and ma.model_id is null and ma.valid @> $1 limit 1)',
+                  case when f->>'f' = 'attr' then 'value #>> ''{}''' else 'origin' end, aid);
+  elsif f->>'f' = 'label' then
+    if not exists (select 1 from ul.attr_definition a where a.tenant_id = ul.t() and a.dim_id = p_dim and a.code = f->>'of' and a.role = 'label') then
+      raise exception 'selector: % is not a label set of this dimension', f->>'of' using errcode = 'UL422'; end if;
+    col := format('ul.member_label(b.member_id, %L, $1)', f->>'of');
+  elsif f->>'f' = 'name' then
+    col := format('ul.member_label(b.member_id, %L, $1)', coalesce((select a.code from ul.attr_definition a where a.tenant_id = ul.t() and a.dim_id = p_dim
+                                                                    and a.role = 'label' order by a.code = 'name' desc, a.code limit 1), 'name'));
+  elsif f->>'f' = 'ancestor' then
+    if p_ast ? 'missing' then return case when (p_ast->>'missing')::bool then 'cardinality(b.ancestors) = 0' else 'cardinality(b.ancestors) > 0' end; end if;
+    if p_ast->>'cmp' = '=' then return quote_literal(p_ast->'value' #>> '{}') || ' = any(b.ancestors)'; end if;
+    if p_ast->>'cmp' = '<>' then return 'not (' || quote_literal(p_ast->'value' #>> '{}') || ' = any(b.ancestors))'; end if;
+    if p_ast ? 'in' then return 'b.ancestors && ' || quote_literal(array(select jsonb_array_elements_text(p_ast->'in'))::text) || '::text[]'; end if;
+    raise exception 'selector: ancestor is compared with = or <>, or in' using errcode = 'UL422';
+  else
+    col := 'b.' || (f->>'f');                         -- code, level, leaf, parent, state: whitelisted by the parser
+  end if;
+  if p_ast ? 'missing' then return col || case when (p_ast->>'missing')::bool then ' is null' else ' is not null' end; end if;
+  if p_ast ? 'in' then
+    return '(' || col || ')::text = any(' || quote_literal(array(select jsonb_array_elements_text(p_ast->'in'))::text) || '::text[])';
+  end if;
+  v := p_ast->'value';
+  if p_ast->>'cmp' = 'like' then
+    return '(' || col || ')::text like ' || quote_literal(replace(replace(replace(replace(v #>> '{}', '\', '\\'), '%', '\%'), '_', '\_'), '*', '%'));
+  end if;
+  num := jsonb_typeof(v) = 'number';
+  if f->>'f' = 'leaf' then return 'b.leaf ' || (p_ast->>'cmp') || ' ' || quote_literal(v #>> '{}') || '::bool'; end if;
+  if num then
+    return format('(case when (%s)::text ~ ''^-?[0-9]+(\.[0-9]+)?$'' then (%s)::text::numeric end) %s %s', col, col, p_ast->>'cmp', v #>> '{}');
+  end if;
+  return '(' || col || ')::text ' || (p_ast->>'cmp') || ' ' || quote_literal(v #>> '{}');
+end $$;
+
+create function ul.member_select(p_app int, p_dim text, p_expr text, p_date date default current_date, p_tree text default null)
+returns table (member text) language plpgsql stable as $$
+declare v_dim int; v_lt int; ast jsonb := ul.sel_parse(p_expr); pred text;
+begin
+  select dim_id into v_dim from ul.dim where tenant_id = ul.t() and application_id = p_app and code = p_dim;
+  if v_dim is null then raise exception 'no dimension %', p_dim using errcode = 'UL404'; end if;
+  begin
+    v_lt := ul.named_tree(p_app, v_dim, null, p_tree);
+  exception when sqlstate 'UL422' then
+    if p_tree is not null or ast::text ~ '"(set|f)": "(level|leaf|parent|ancestor|member|children|descendants|idescendants|leaves)"' then raise; end if;
+  end;
+  pred := ul.sel_sql(ast, v_dim);
+  return query execute format($q$
+    with recursive lk as materialized (select l.from_member_id c, l.to_member_id p from ul.links_at($1) l where l.link_type_id = %s),
+    w(id, depth, ancestors, parent) as (
+      select r.p, 0, array[]::text[], null::text from (select distinct p from lk where p not in (select c from lk)) r
+      union all
+      select lk.c, w.depth + 1, w.ancestors || ul.member_code(w.id), ul.member_code(w.id) from w join lk on lk.p = w.id where w.depth < 64),
+    b as (select m.member_id, m.code, w.depth level, w.parent, coalesce(w.ancestors, '{}') ancestors,
+                 not exists (select 1 from lk where lk.p = m.member_id) leaf, ul.state_at(m.member_id, $1) state
+          from ul.member m left join w on w.id = m.member_id where m.tenant_id = ul.t() and m.dim_id = %s)
+    select b.code from b where coalesce(%s, false) order by b.code$q$, coalesce(v_lt, -1), v_dim, pred) using coalesce(p_date, current_date);
+end $$;
+
+create function ledger.member_select(p_dim text, p_expr text, p_date date default null, p_tree text default null)
+returns table (member text) language plpgsql stable security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login(); v_sens text;
+begin
+  select d.sensitivity into v_sens from ul.dim d where d.tenant_id = b.tenant_id and d.application_id = b.application_id and d.code = p_dim;
+  if v_sens is null then raise exception 'no dimension %', p_dim using errcode = 'UL404'; end if;
+  if not ul.cleared(v_sens) then raise exception 'dimension % is of % data; this caller may not read it', p_dim, v_sens using errcode = 'UL403'; end if;
+  return query select * from ul.member_select(b.application_id, p_dim, p_expr, coalesce(p_date, current_date), p_tree);
+end $$;
+
+-- Master data step MD1 (section 12 item 93), first part: decision 215 (select, act, preview, stage) and decision 216's
+-- first tree operation (move under). An operation is a selector (225), an action and the members it matched when
+-- staged; it stages one change item per member (an attribute set or cleared to inherited) or one move per member in a
+-- tree, all in one change set, and keeps the matched set's hash. At apply the selector runs again on the set's date,
+-- and a different match is refused with UL409 naming the members added and gone. The preview lists each operation.
+create table change_op (
+  tenant_id uuid not null, change_set_id uuid not null, op_no int not null, dim_id int not null,
+  selector text not null, action jsonb not null, matched int not null, matched_hash bytea not null, matched_codes text[] not null,
+  author_id uuid not null, actor_kind text not null, evidence jsonb, staged_tx bigint not null,
+  primary key (tenant_id, change_set_id, op_no),
+  foreign key (tenant_id, change_set_id) references change_set, foreign key (tenant_id, dim_id) references dim,
+  foreign key (tenant_id, author_id) references principal, foreign key (tenant_id, staged_tx) references commit_log);
+alter table change_item add column change_op int;
+
+create function ul.cs_stage_op(p_cs uuid, p_dim text, p_selector text, p_action jsonb, p_author uuid, p_evidence jsonb default null)
+returns jsonb language plpgsql as $$
+declare c ul.change_set := ul.cs_draft(p_cs); d date; codes text[]; n int; k int; m text; v_dim int; items int := 0; tree text; par int;
+begin
+  d := coalesce(c.effective, current_date);
+  select dim_id into v_dim from ul.dim where tenant_id = ul.t() and application_id = c.application_id and code = p_dim;
+  if v_dim is null then raise exception 'no dimension %', p_dim using errcode = 'UL422'; end if;
+  tree := coalesce(p_action->'move_under'->>'tree', p_action->>'tree');
+  codes := array(select s.member from ul.member_select(c.application_id, p_dim, p_selector, d, tree) s order by 1);
+  if cardinality(codes) = 0 then raise exception 'selector "%" picks no member of % on %', p_selector, p_dim, d using errcode = 'UL422'; end if;
+  if not (p_action ? 'set' or p_action ? 'clear' or p_action ? 'move_under') then
+    raise exception 'an operation sets an attribute, clears one to inherited or moves members under a parent' using errcode = 'UL422'; end if;
+  select coalesce(max(op_no), 0) + 1 into n from ul.change_op where tenant_id = ul.t() and change_set_id = p_cs;
+  insert into ul.change_op values (ul.t(), p_cs, n, v_dim, p_selector, p_action, cardinality(codes),
+    sha256(convert_to(array_to_string(codes, chr(31)), 'utf8')), codes, coalesce(p_author, c.created_by),
+    coalesce((select kind from ul.principal where tenant_id = ul.t() and principal_id = coalesce(p_author, c.created_by)), 'person'), p_evidence,
+    coalesce(nullif(current_setting('ul.tx', true), '')::bigint, c.created_tx));
+  if p_action ? 'move_under' then
+    select mm.member_id into par from ul.member mm where mm.tenant_id = ul.t() and mm.dim_id = v_dim and mm.code = p_action->'move_under'->>'parent';
+    if par is null then raise exception 'no parent % in %', p_action->'move_under'->>'parent', p_dim using errcode = 'UL422'; end if;
+    if tree is null then raise exception 'a move names its tree' using errcode = 'UL422'; end if;
+    foreach m in array codes loop
+      perform ul.cs_move(p_cs, tree, (select mm.member_id from ul.member mm where mm.tenant_id = ul.t() and mm.dim_id = v_dim and mm.code = m), par);
+      items := items + 1;
+    end loop;
+  else
+    perform set_config('ul.change_op', n::text, true);
+    foreach m in array codes loop
+      k := ul.ci_stage(p_cs, 'attribute', case when p_action ? 'clear' then 'end' else 'set' end,
+             jsonb_build_object('dim', p_dim, 'code', m, 'attr', coalesce(p_action->'set'->>'attr', p_action->>'clear')),
+             case when p_action ? 'set' then jsonb_build_object('value', p_action->'set'->'value') end,
+             null, p_author, p_evidence);
+      items := items + 1;
+    end loop;
+    perform set_config('ul.change_op', '', true);
+  end if;
+  return jsonb_build_object('op', n, 'matched', cardinality(codes), 'items', items, 'sample', to_jsonb(codes[1:5]));
+end $$;
+
+-- At apply: each operation's selector, run again on the set's date, must pick the members it picked when staged
+create function ul.cs_ops_check(p_cs uuid) returns void language plpgsql as $$
+declare c ul.change_set; o ul.change_op; now_codes text[]; added text[]; gone text[];
+begin
+  select * into c from ul.change_set where tenant_id = ul.t() and change_set_id = p_cs;
+  for o in select * from ul.change_op where tenant_id = ul.t() and change_set_id = p_cs order by op_no loop
+    now_codes := array(select s.member from ul.member_select(c.application_id, (select code from ul.dim where tenant_id = ul.t() and dim_id = o.dim_id),
+                         o.selector, coalesce(c.effective, current_date), coalesce(o.action->'move_under'->>'tree', o.action->>'tree')) s order by 1);
+    if sha256(convert_to(array_to_string(now_codes, chr(31)), 'utf8')) <> o.matched_hash then
+      added := array(select x from unnest(now_codes) x except select y from unnest(o.matched_codes) y order by 1);
+      gone := array(select y from unnest(o.matched_codes) y except select x from unnest(now_codes) x order by 1);
+      raise exception 'operation % (%) picked % member(s) when staged and picks % now: added %, gone %; stage it again',
+        o.op_no, o.selector, o.matched, cardinality(now_codes), coalesce(nullif(array_to_string(added[1:10], ', '), ''), 'none'),
+        coalesce(nullif(array_to_string(gone[1:10], ', '), ''), 'none') using errcode = 'UL409';
+    end if;
+  end loop;
+end $$;
+
+create function ledger.cs_stage_op(p_cs uuid, p_dim text, p_selector text, p_action jsonb, p_evidence jsonb default null) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  perform ul.cs_drafter(b); perform ul.cs_of_login(p_cs);
+  return ul.cs_stage_op(p_cs, p_dim, p_selector, p_action, b.principal_id, p_evidence);
 end $$;

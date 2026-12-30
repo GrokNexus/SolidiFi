@@ -4,6 +4,7 @@ export type AdjustPreview = { "cells": Record<string, unknown>[]; "holds"?: numb
 export type ChangeItemDecide = { "outcome": string };
 export type ChangeItemRef = { "item": number };
 export type ChangeItemStage = { "after"?: Record<string, unknown> | null; "evidence"?: Record<string, unknown> | null; "key": Record<string, unknown>; "kind": string; "op": string; "reason"?: string | null };
+export type ChangeOpStage = { "action": Record<string, unknown>; "dimension": string; "selector": string };
 export type ChangeSetApprove = { "fingerprint": string };
 export type ChangeSetOpen = { "effective"?: string | null; "kind": string; "title": string };
 export type ChangeSetRef = { "change_set": string };
@@ -82,6 +83,10 @@ export const csDecide = (cs: string, item: number, body: ChangeItemDecide) =>
 export const modelStage = (cs: string, body: ModelStage) =>
   call<ChangeItemRef>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/model`, undefined, body);
 
+/** Cs Stage Op */
+export const csStageOp = (cs: string, body: ChangeOpStage) =>
+  call<Record<string, unknown>>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/operations`, undefined, body);
+
 /** Cs Submit */
 export const csSubmit = (cs: string) =>
   call<ChangeSetRef>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/submit`);
@@ -141,6 +146,10 @@ export const me = () =>
 /** Members */
 export const members = (query: { dimension: string; parent?: string | null; search?: string | null; hierarchy?: string | null; labels?: string | null; date?: string | null }) =>
   call<Rows>('GET', `/v1/members`, query);
+
+/** Member Select */
+export const memberSelect = (query: { dimension: string; expr: string; date?: string | null; hierarchy?: string | null }) =>
+  call<Rows>('GET', `/v1/members/select`, query);
 
 /** Model */
 export const model = () =>

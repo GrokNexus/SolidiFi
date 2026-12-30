@@ -171,6 +171,13 @@ class AdjustPreview(BaseModel):
     holds: list[int] = Field(default_factory=list, description='positions of cells in "cells" that keep their value')
 
 
+class ChangeOpStage(BaseModel):
+    """Decision 215: one operation: the members a selector picks, and what to do to each."""
+    dimension: str = Field(min_length=1)
+    selector: str = Field(min_length=1, max_length=2000)
+    action: dict[str, Any] = Field(description='{"set": {"attr", "value"}}, {"clear": attr} or {"move_under": {"parent", "tree"}}')
+
+
 class ChangeSetOpen(BaseModel):
     """Decision 201: a change set to the catalogue, a model or a structure, opened by its author."""
     kind: str = Field(pattern='^(catalogue|model|structure)$')
@@ -440,6 +447,13 @@ def create_app(settings: Settings) -> FastAPI:
         cols, rows = call(request, login, 'select * from ledger.structure_compare(%s, %s::date, %s::date, %s)', (tree, from_, to, tx))
         return Rows(columns=cols, rows=rows)
 
+    @app.get('/v1/members/select', tags=['structure'], response_model=Rows, responses=R)
+    def member_select(request: Request, dimension: str, expr: str = Query(..., description='decision 225: a selector, such as leaf and region = "EMEA"'),
+                      date: Optional[str] = None, hierarchy: Optional[str] = None, login: str = Depends(who)):
+        """Decision 225: the members a selector picks on a date (member fields, properties and the set functions)."""
+        cols, rows = call(request, login, 'select * from ledger.member_select(%s, %s, %s::date, %s)', (dimension, expr, date, hierarchy))
+        return Rows(columns=cols, rows=rows)
+
     @app.get('/v1/structure/dimensions', tags=['structure'], responses=R)
     def structure_dimensions(request: Request, date: Optional[str] = None, login: str = Depends(who)) -> list[dict[str, Any]]:
         """The Structure workspace's dimension list: members, label sets and trees with their coverage (decisions 179, 182, 184)."""
@@ -546,6 +560,12 @@ def create_app(settings: Settings) -> FastAPI:
                        (cs, body.kind, body.op, json.dumps(body.key), None if body.after is None else json.dumps(body.after),
                         body.reason, None if body.evidence is None else json.dumps(body.evidence)))
         return ChangeItemRef(item=rows[0]['n'])
+
+    @app.post('/v1/change-sets/{cs}/operations', tags=['catalogue'], responses=R)
+    def cs_stage_op(request: Request, cs: uuid.UUID, body: ChangeOpStage = Body(...), login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 215: stage one operation (a selector and an action) as one item per member it picks."""
+        _, rows = call(request, login, 'select ledger.cs_stage_op(%s, %s, %s, %s) r', (cs, body.dimension, body.selector, json.dumps(body.action)))
+        return rows[0]['r']
 
     @app.get('/v1/change-sets/{cs}', tags=['catalogue'], responses=R)
     def cs_preview(request: Request, cs: uuid.UUID, login: str = Depends(who)) -> dict[str, Any]:

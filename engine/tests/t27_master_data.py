@@ -132,6 +132,71 @@ def main():
     H['an_inherited_value_is_never_typed_over_a_typed_one'] = s.one("""select count(*) from ul.member_attr a join ul.member_attr b on b.tenant_id = a.tenant_id
         and b.member_id = a.member_id and b.attr_id = a.attr_id and b.tx_to is null and b.valid && a.valid and b.origin <> a.origin
         where a.tenant_id = ul.t() and a.attr_id = %s and a.tx_to is null""", (aid('region'),)) == 0
+    # ---------------------------------------------------------------- 225: one expression language for selecting members
+    X = R['selector'] = {}
+    sel = lambda ex, d='2026-06-30': [m for (m,) in s.q("select member from ul.member_select(1, 'CostCentre', %s, %s)", (ex, d))]
+    tree6 = {m: p for m, p, d_ in s.q("select member, parent, depth from ul.structure_export(1, 'cc_rollup', '2026-06-30')")}
+    under_g1 = sorted(m for m, p in tree6.items() if p == g1)
+    X['leaves_under_a_group'] = dict(got=sel(f'leaf and ancestor = {g1}'), ok=sel(f'leaf and ancestor = {g1}') == under_g1)
+    X['the_set_functions_are_selectors'] = sel(f'children({g1})') == under_g1 and sel(f'idescendants({g1})') == sorted([g1] + under_g1)
+    X['an_inherited_property_on_a_date'] = dict(june=sel('region = "APAC"'), may=sel('region = "APAC"', '2026-05-31'),
+                                               ok=sel('region = "APAC"') == sorted([g1] + others_g1) and sel('region = "APAC"', '2026-05-31') == [])
+    X['the_origin_of_a_value'] = sel('region = "APAC" and origin(region) = "typed"') == [g1]
+    X['code_patterns_brackets_and_not'] = dict(got=sel('code like "CC_*" and not (ancestor = ALL_CC)'),
+                                               ok=sel('code like "CC_*"') == sorted(m for m in tree6 if m.startswith('CC_'))
+                                                  and sel('code like "CC_*" and not (ancestor = ALL_CC)') == [])
+    X['level'] = dict(got=sel('level = 1'), ok=sel('level = 1') == sorted(m for m, p in tree6.items() if p and tree6.get(p) is None))
+    X['in_a_list'] = dict(got=sel('region in ("EMEA", "APAC") and leaf'),
+                          ok=sel('region in ("EMEA", "APAC") and leaf') == sorted(m for m, p in tree6.items() if p in (g1, g2) and m.startswith('CC_')))
+    X['a_broken_selector_names_its_fault'] = refused(s, "select * from ul.member_select(1, 'CostCentre', %s, '2026-06-30')", ('leaf and',), 'missing at its end')
+    X['an_unknown_attribute_refused'] = refused(s, "select * from ul.member_select(1, 'CostCentre', %s, '2026-06-30')", ('colour = "red"',), 'not an attribute')
+    X['text_outside_the_language_refused'] = refused(s, "select * from ul.member_select(1, 'CostCentre', %s, '2026-06-30')", ('code = "x"; drop table ul.member',),
+                                                     'not part of the language')
+    X['a_quote_in_a_value_stays_a_value'] = sel('code = "x\' or 1=1 or \'y"') == []
+    # ---------------------------------------------------------------- 215, 216: select, act, preview, stage
+    O = R['operations'] = {}
+    g3 = groups[2]
+    under = lambda g_, d='2026-07-31': sorted(m for m, p, d_ in s.q("select member, parent, depth from ul.structure_export(1, 'cc_rollup', %s)", (d,)) if p == g_)
+    emea = sel('leaf and region = "EMEA"', '2026-08-01')
+    cs1 = s.one("select ul.cs_open(1, 'catalogue', 'EMEA leaves to APAC', '2026-08-01', %s)", (A,))
+    r1 = s.one("select ul.cs_stage_op(%s, 'CostCentre', 'leaf and region = \"EMEA\"', %s, %s)", (cs1, json.dumps({'set': {'attr': 'region', 'value': 'APAC'}}), A))
+    s.commit()
+    O['one_operation_stages_an_item_per_member'] = dict(result=r1, ok=r1['matched'] == len(emea) == r1['items'] and len(emea) > 1
+        and s.one("select count(*) from ul.change_item where tenant_id = ul.t() and change_set_id = %s and change_op = 1", (cs1,)) == len(emea))
+    s.q("select ul.cs_submit(%s)", (cs1,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs1, B, cs1)); s.commit()
+    # another member comes to match the selector before the set applies: the apply is refused, naming it
+    extra = under(g3)[0]
+    t2 = s.begin(A)
+    s.q("select ul.dated_set('ul.member_attr', %s, %s, '2026-01-01', %s)",
+        (json.dumps({'member_id': mid('CostCentre', extra), 'attr_id': aid('region')}), json.dumps({'value': 'EMEA'}), t2)); s.commit()
+    O['a_different_match_at_apply_refused'] = refused(s, "select ul.cs_apply(%s, %s)", (cs1, A), f'added {extra}')
+    cs2 = s.one("select ul.cs_open(1, 'catalogue', 'EMEA leaves to APAC again', '2026-08-01', %s)", (A,))
+    r2 = s.one("select ul.cs_stage_op(%s, 'CostCentre', 'leaf and region = \"EMEA\"', %s, %s)", (cs2, json.dumps({'set': {'attr': 'region', 'value': 'APAC'}}), A))
+    s.commit()
+    pv = s.one("select (select jsonb_agg(to_jsonb(o)) from ul.change_op o where o.tenant_id = ul.t() and o.change_set_id = %s)", (cs2,))
+    s.q("select ul.cs_submit(%s)", (cs2,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs2, B, cs2)); s.commit()
+    s.q("select ul.cs_apply(%s, %s)", (cs2, A)); s.commit()
+    O['staged_again_it_applies_from_its_date'] = dict(matched=r2['matched'], july=sel('leaf and region = "APAC"', '2026-07-31'), august=sel('leaf and region = "APAC" and origin(region) = "typed"', '2026-08-31'),
+        ok=r2['matched'] == len(emea) + 1 and sel('leaf and region = "APAC" and origin(region) = "typed"', '2026-08-31') == sorted(emea + [extra]) and bool(pv))
+    cs3 = s.one("select ul.cs_open(1, 'catalogue', 'Back to inherited', '2026-09-01', %s)", (A,))
+    s.q("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (cs3, f'leaf and ancestor = {g2} and origin(region) = "typed"', json.dumps({'clear': 'region'}), A))
+    s.q("select ul.cs_submit(%s)", (cs3,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs3, B, cs3)); s.commit()
+    s.q("select ul.cs_apply(%s, %s)", (cs3, A)); s.commit()
+    g2_leaves = sel(f'leaf and ancestor = {g2}', '2026-09-30')
+    O['cleared_values_inherit_again'] = dict(leaves=g2_leaves, sept=[val(m, '2026-09-30') for m in g2_leaves[:3]],
+        ok=bool(g2_leaves) and all(val(m, '2026-09-30') == ['EMEA', 'inherited', g2] for m in g2_leaves) and all(val(m, '2026-08-31')[0] == 'APAC' for m in g2_leaves))
+    # 216: move under, one operation over a selector; the moved members inherit from their new parent
+    g3_leaves = under(g3, '2026-09-30')
+    cs4 = s.one("select ul.cs_open(1, 'reorg', 'Third group joins the first', '2026-10-01', %s)", (A,))
+    r4 = s.one("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (cs4, f'children({g3})', json.dumps({'move_under': {'parent': g1, 'tree': 'cc_rollup'}}), A))
+    s.q("select ul.cs_submit(%s)", (cs4,)); s.q("select ul.cs_approve(%s, %s, ul.cs_fingerprint(%s))", (cs4, B, cs4)); s.commit()
+    s.q("select ul.cs_apply(%s, %s)", (cs4, A)); s.commit()
+    O['move_under_reparents_what_the_selector_picks'] = dict(result=r4, october=under(g1, '2026-10-31'), september=under(g3, '2026-09-30'),
+        ok=r4['matched'] == len(g3_leaves) and set(g3_leaves) <= set(under(g1, '2026-10-31')) and under(g3, '2026-10-31') == [] and under(g3, '2026-09-30') == g3_leaves)
+    O['moved_members_inherit_from_their_new_parent'] = dict(got=[val(m, '2026-10-31') for m in g3_leaves if m != extra][:3],
+        ok=all(val(m, '2026-10-31') == ['APAC', 'inherited', g1] for m in g3_leaves if m != extra))
+    O['an_action_outside_the_three_refused'] = refused(s, "select ul.cs_stage_op(ul.cs_open(1, 'catalogue', 'x', '2026-11-01', %s), 'CostCentre', 'leaf', %s, %s)",
+                                                      (A, json.dumps({'rename': 'x'}), A), 'an operation sets an attribute')
     return finish(R, f'{RESULTS}/t27_master_data.json')
 
 
