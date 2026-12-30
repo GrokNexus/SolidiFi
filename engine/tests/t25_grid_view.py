@@ -589,6 +589,56 @@ def meridian(R):
         ok=v != 0 and sum(pieces) == v and hs.get((('CCG_OpsUS',), (q1,))) == str(int(want(rest_us, q1)) + pieces[0])
            and hs.get((('CCG_OpsEU',), (q1,))) == str(int(want(new_l + [mover], q1)) + pieces[1]))
 
+    # ---------------------------------------------------------------- 182: a derived tree, computed from attributes on read
+    G = R['derived_tree'] = {}
+    Ln.apply({'attrs': [{'dim': 'Entity', 'code': 'geo_country', 'type': 'list', 'allowed': ['US', 'GB', 'FR']},
+                        {'dim': 'Entity', 'code': 'geo_region', 'type': 'list', 'allowed': ['AMER', 'EMEA']}],
+              'members': {'Entity': [{'code': 'Geo_A', 'attrs': {'geo_country': 'US', 'geo_region': 'AMER'}},
+                                     {'code': 'Geo_B', 'attrs': {'geo_country': [{'value': 'US', 'to': '2026-04-01'}, {'value': 'FR', 'from': '2026-04-01'}],
+                                                                 'geo_region': [{'value': 'AMER', 'to': '2026-04-01'}, {'value': 'EMEA', 'from': '2026-04-01'}]}},
+                                     {'code': 'Geo_C', 'attrs': {'geo_country': 'GB', 'geo_region': 'EMEA'}}]},
+              'link_types': [{'code': 'geography', 'semantic': 'hierarchy', 'from': 'Entity', 'to': 'Entity', 'derived_attrs': ['geo_region', 'geo_country']}]},
+             'derived tree')
+    s.commit()
+    gtree = lambda d: [(r[0], r[6]) for r in s.q("""select * from ul.grid_tree(1, 'Entity', %s, null, %s, null)""",
+                       (json.dumps({'set': ['geo_region:AMER', 'geo_region:EMEA'], 'expand': 'all', 'hierarchy': 'geography'}), d))
+                       if r[0].startswith(('geo_', 'Geo_'))]
+    before, after = gtree('2026-03-31'), gtree('2026-04-30')
+    G['the_tree_rolls_up_through_the_attributes'] = dict(tree=before, ok=('Geo_A', 'geo_country:US') in before and ('geo_country:US', 'geo_region:AMER') in before
+                                                         and ('Geo_C', 'geo_country:GB') in before and ('geo_country:GB', 'geo_region:EMEA') in before)
+    G['a_changed_country_moves_the_member_from_that_date_and_not_before'] = dict(
+        before=[x for x in before if x[0] == 'Geo_B'], after=[x for x in after if x[0] == 'Geo_B'],
+        ok=('Geo_B', 'geo_country:US') in before and ('Geo_B', 'geo_country:FR') in after and ('geo_country:FR', 'geo_region:EMEA') in after
+           and ('geo_country:FR', 'geo_region:EMEA') not in before)
+    # two entities the reader sees, placed by the same attributes (the new members above are outside the reader's access)
+    s.q("""insert into ul.member_attr (tenant_id, member_id, attr_id, value, valid, tx_from)
+           select ul.t(), m.member_id, a.attr_id, to_jsonb(v.val), '(,)', (select max(tx) from ul.commit_log where tenant_id = ul.t())
+           from (values ('OpsUS', 'geo_country', 'US'), ('OpsUS', 'geo_region', 'AMER'), ('OpsUK', 'geo_country', 'GB'), ('OpsUK', 'geo_region', 'EMEA')) v(mc, ac, val)
+           join ul.member m on m.tenant_id = ul.t() and m.code = v.mc join ul.attr_definition a on a.tenant_id = ul.t() and a.code = v.ac and a.dim_id = m.dim_id""")
+    s.commit()
+    Ln.apply({'definitions': [dict(kind='grid', code='geo_grid', source='ledger', scenarios=['Plan'], **{'from': 'FY2026 P01', 'to': 'FY2026 P01'},
+                                   context=[{'dim': 'Account', 'select': 'Rent'}, {'dim': 'Scenario', 'select': 'Plan'}],
+                                   rows=[{'dim': 'Entity', 'set': ['geo_region:AMER', 'geo_region:EMEA'], 'expand': 'all', 'hierarchy': 'geography'}],
+                                   columns=[{'dim': 'Period'}])]}, 'geo grid')
+    s.commit()
+    pg = view(ap, 'geo_grid', {'suppress': 'none'})   # the new members hold no claims
+    G['a_grid_reads_the_derived_tree'] = dict(rows=[r['key']['Entity'] for r in pg['rows']][:10],
+                                              ok={'geo_region:AMER', 'geo_country:US', 'OpsUS', 'geo_region:EMEA', 'geo_country:GB', 'OpsUK'} <= {r['key']['Entity'] for r in pg['rows']})
+    tg = table(pg)
+    G['a_region_is_the_sum_of_its_entities'] = dict(amer=tg.get((('geo_region:AMER',), ('FY2026 P01',))), us=tg.get((('OpsUS',), ('FY2026 P01',))),
+                                                    ok=tg.get((('geo_region:AMER',), ('FY2026 P01',))) is not None
+                                                       and tg.get((('geo_region:AMER',), ('FY2026 P01',))) == tg.get((('OpsUS',), ('FY2026 P01',))))
+    G['the_tree_stores_no_links'] = s.one("select count(*) from ul.link where tenant_id = ul.t() and link_type_id = ul.lt(1, 'geography')") == 0
+    G['its_closure_reads_the_same_edges'] = s.one("""select count(*) from ul.closure(ul.lt(1, 'geography'), '2026-04-30')
+        where descendant_id = (select member_id from ul.member where tenant_id = ul.t() and code = 'Geo_B') and depth = 2
+          and ul.member_code(ancestor_id) = 'geo_region:EMEA'""") == 1
+    try:
+        Ln.apply({'links': [{'type': 'geography', 'from': 'Geo_A', 'to': 'Geo_C'}]}, 'link into a derived tree'); s.commit()
+        G['a_link_into_it_refused'] = dict(ok=False, got='accepted')
+    except Exception as x:
+        s.rollback()
+        G['a_link_into_it_refused'] = dict(ok='computed from attributes' in str(x), got=str(x).splitlines()[0][:200])
+
 
 def anthropic(R):
     """The same grid code on another application: GPU hours by model family and cluster (packs/anthropic_like)."""

@@ -113,6 +113,13 @@ begin
   if p_cs is not null or p_date is null then
     return query select * from ul.closure_walk(p_type, p_date, p_tx, p_cs); return;
   end if;
+  -- decision 182: a derived tree's closure is walked over the edges its attributes give, never cached
+  if ul.is_derived_tree(p_type) then
+    return query with recursive lk as materialized (select d.child f, d.parent t from ul.derived_edges(p_type, p_date, p_tx) d),
+      up as (select f d, t a, 1 n from lk union all select up.d, lk.t, up.n + 1 from up join lk on lk.f = up.a where up.n < 65)
+      select up.d, up.a, up.n, 1::numeric from up;
+    return;
+  end if;
   v_hash := ul.closure_epoch(p_type, p_date, p_tx);
   if v_hash is null then
     return query select * from ul.closure_walk(p_type, p_date, p_tx); return;

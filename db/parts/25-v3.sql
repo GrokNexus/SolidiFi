@@ -2492,7 +2492,15 @@ create function ul.line_sensitivity(f ul.claim) returns text language sql stable
                    order by ul.sensitivity_rank(d.sensitivity) desc limit 1), 'none') $$;
 
 create function ul.member_code(p_member int) returns text language sql stable as $$
-  select code from ul.member where tenant_id = ul.t() and member_id = p_member $$;
+  select case when p_member >= 0 then (select code from ul.member where tenant_id = ul.t() and member_id = p_member)
+              -- decision 182: a derived tree's node, attribute:value
+              else (select a.code || ':' || (a.allowed->>((-p_member - 1) % 10000)) from ul.attr_definition a
+                    where a.tenant_id = ul.t() and a.attr_id = (-p_member - 1) / 10000) end $$;
+-- a member of a dimension, or a derived tree's node, by its code
+create function ul.tree_node(p_dim int, p_code text) returns int language sql stable as $$
+  select coalesce((select member_id from ul.member where tenant_id = ul.t() and dim_id = p_dim and code = p_code),
+    (select -(a.attr_id * 10000 + (e.i - 1)::int + 1) from ul.attr_definition a cross join lateral jsonb_array_elements_text(a.allowed) with ordinality e(x, i)
+     where a.tenant_id = ul.t() and a.dim_id = p_dim and a.data_type = 'list' and a.code || ':' || e.x = p_code limit 1)) $$;
 
 create function ul.scope_covers(p_scope text, p_entity int) returns bool language sql immutable as $$
   select p_scope = 'all' or p_entity = any (coalesce(nullif(p_scope, '')::int[], '{}'::int[])) $$;
@@ -4766,6 +4774,39 @@ create trigger link_epoch_close_ins after insert on link referencing new table a
 create trigger link_epoch_close_upd after update on link referencing new table as new_rows
   for each statement execute function ul.structure_epoch_close();
 
+-- Decision 182: derived trees, declared and computed on read. A hierarchy link type with derived_attrs (list
+-- attributes of its dimension, the top first) stores no links: each member rolls up through the values its attributes
+-- hold on the structure date, and each value through the member's value one level up. A value is a node of the tree,
+-- named attribute:value (country:FR), with a negative id that names the attribute and the value's place in its list
+-- (ul.member_code reads it back); a value given two parents by different members takes the first by code.
+alter table link_type add column derived_attrs text[];
+create function ul.is_derived_tree(p_lt int) returns bool language sql stable as $$
+  select coalesce((select derived_attrs is not null from ul.link_type where tenant_id = ul.t() and link_type_id = p_lt), false) $$;
+create function ul.link_not_derived() returns trigger language plpgsql as $$
+begin
+  if ul.is_derived_tree(new.link_type_id) then
+    raise exception 'link type % is computed from attributes: it holds no links (decision 182)',
+      (select code from ul.link_type where tenant_id = new.tenant_id and link_type_id = new.link_type_id) using errcode = 'UL422';
+  end if;
+  return new;
+end $$;
+create trigger link_not_derived before insert on link for each row execute function ul.link_not_derived();
+create function ul.derived_edges(p_lt int, p_date date, p_tx bigint default null)
+returns table (child int, parent int) language sql stable as $$
+  with lt as (select from_dim_id, derived_attrs from ul.link_type where tenant_id = ul.t() and link_type_id = p_lt),
+  at as (select a.attr_id, a.allowed, u.ord from lt cross join unnest(lt.derived_attrs) with ordinality u(code, ord)
+         join ul.attr_definition a on a.tenant_id = ul.t() and a.dim_id = lt.from_dim_id and a.code = u.code and a.data_type = 'list'),
+  v as (select ma.member_id, at.ord,
+               -(at.attr_id * 10000 + (select (e.i - 1)::int from jsonb_array_elements_text(at.allowed) with ordinality e(x, i) where e.x = ma.value #>> '{}') + 1) node
+        from at join ul.member_attr ma on ma.tenant_id = ul.t() and ma.attr_id = at.attr_id and ma.valid @> p_date
+          and ((p_tx is null and ma.tx_to is null) or (p_tx is not null and ma.tx @> p_tx))),
+  chain as (select member_id, ord, node, lag(node) over (partition by member_id order by ord) up from v where node is not null),
+  leaf as (select distinct on (member_id) member_id, node from chain order by member_id, ord desc)
+  select member_id, node from leaf
+  union all
+  select x.node, x.up from (select distinct on (c.node) c.node, c.up from chain c join ul.member m on m.tenant_id = ul.t() and m.member_id = c.member_id
+                            where c.up is not null order by c.node, m.code) x $$;
+
 -- Decision 179: each tree's coverage. Complete when its link type requires a parent for every active member
 -- (min_per_from 1, the declaration ul.run_checks already reads) or when a model names it (decision 177); partial
 -- otherwise (a presentation tree, as the default's book tree is).
@@ -4781,6 +4822,12 @@ end $$;
 -- children in any tree of the dimension (a rollup node elsewhere is not a bookable member). In a complete tree these
 -- are the unassigned members; in a partial tree, the members outside it.
 create function ul.tree_outside(p_lt int, p_date date, p_tx bigint default null) returns setof int language sql stable as $$
+  -- decision 182: in a derived tree, the members whose attributes place them nowhere
+  select m.member_id from ul.member m join ul.link_type t on t.tenant_id = m.tenant_id and t.link_type_id = p_lt and t.from_dim_id = m.dim_id
+  where m.tenant_id = ul.t() and ul.is_derived_tree(p_lt) and ul.state_at(m.member_id, p_date) = 'active'
+    and not exists (select 1 from ul.derived_edges(p_lt, p_date, p_tx) d where d.child = m.member_id)
+  union all
+  select * from (
   with lt as (select * from ul.link_type where tenant_id = ul.t() and link_type_id = p_lt),
        l as (select x.* from ul.links_at(p_date, p_tx) x join ul.link_type h on h.tenant_id = ul.t() and h.link_type_id = x.link_type_id
              join lt on h.semantic = 'hierarchy' and h.from_dim_id = lt.from_dim_id)
@@ -4790,7 +4837,8 @@ create function ul.tree_outside(p_lt int, p_date date, p_tx bigint default null)
     and not exists (select 1 from l where l.to_member_id = m.member_id)
     -- a member that has handed its history on by lineage (decision 175) is read through its successors
     and not exists (select 1 from ul.links_at(p_date, p_tx) s join ul.link_type st on st.tenant_id = ul.t() and st.link_type_id = s.link_type_id
-                    and st.semantic = 'lineage' where s.from_member_id = m.member_id) $$;
+                    and st.semantic = 'lineage' where s.from_member_id = m.member_id)
+    and not ul.is_derived_tree(p_lt)) z $$;
 
 create function ul.grid_tree(p_app int, p_dim text, p_spec jsonb, p_expanded jsonb, p_date date, p_tx bigint)
 returns table (code text, ord int, depth int, is_leaf bool, has_children bool, expanded bool, parent text, leaves text[])
@@ -4816,7 +4864,10 @@ begin
   end;
   create temp table if not exists _gt_edge (child int, parent int, sort int) on commit drop;
   truncate _gt_edge;
-  if v_lt is not null then
+  if v_lt is not null and ul.is_derived_tree(v_lt) then
+    -- decision 182: a derived tree's edges come from its members' list attributes on the date
+    insert into _gt_edge select d.child, d.parent, 0 from ul.derived_edges(v_lt, p_date, p_tx) d;
+  elsif v_lt is not null then
     insert into _gt_edge select l.from_member_id, l.to_member_id, coalesce(k.sort, 0) from ul.links_at(p_date, p_tx) l
       left join ul.link k on k.tenant_id = ul.t() and k.link_id = l.link_id where l.link_type_id = v_lt;
   end if;
@@ -4828,24 +4879,25 @@ begin
     if m is not null then fn := lower(m[1]); arg := m[2];
     elsif s ~ '^\s*[^()\s]+\s*$' then fn := 'member'; arg := trim(s);
     else raise exception 'member set "%" of dimension %: write a code, member(X), children(X), descendants(X), idescendants(X) or leaves(X)', s, p_dim; end if;
-    if not exists (select 1 from ul.member mm where mm.tenant_id = ul.t() and mm.dim_id = v_dim and mm.code = arg) then
+    if not exists (select 1 from ul.member mm where mm.tenant_id = ul.t() and mm.dim_id = v_dim and mm.code = arg)
+       and not exists (select 1 from _gt_edge e where e.parent < 0 and ul.member_code(e.parent) = arg) then
       raise exception 'member set "%": % is not a member of %', s, arg, p_dim; end if;
     v_top := case fn when 'member' then array[arg] when 'idescendants' then array[arg]
-      when 'children' then array(select mc.code from _gt_edge e join ul.member mc on mc.tenant_id = ul.t() and mc.member_id = e.child
-                                 join ul.member mp on mp.tenant_id = ul.t() and mp.member_id = e.parent where mp.code = arg and mp.dim_id = v_dim order by e.sort, mc.code)
-      when 'descendants' then array(select mc.code from _gt_edge e join ul.member mc on mc.tenant_id = ul.t() and mc.member_id = e.child
-                                 join ul.member mp on mp.tenant_id = ul.t() and mp.member_id = e.parent where mp.code = arg and mp.dim_id = v_dim order by e.sort, mc.code)
+      when 'children' then array(select ul.member_code(e.child) from _gt_edge e where ul.member_code(e.parent) = arg order by e.sort, ul.member_code(e.child))
+      when 'descendants' then array(select ul.member_code(e.child) from _gt_edge e where ul.member_code(e.parent) = arg order by e.sort, ul.member_code(e.child))
       else null end;
   end if;
-  if fn = 'list' and exists (select 1 from unnest(v_top) t where not exists (select 1 from ul.member mm where mm.tenant_id = ul.t() and mm.dim_id = v_dim and mm.code = t)) then
-    raise exception 'member set of %: % is not a member', p_dim, (select t from unnest(v_top) t where not exists (select 1 from ul.member mm where mm.tenant_id = ul.t() and mm.dim_id = v_dim and mm.code = t) limit 1); end if;
+  if fn = 'list' and exists (select 1 from unnest(v_top) t where not exists (select 1 from ul.member mm where mm.tenant_id = ul.t() and mm.dim_id = v_dim and mm.code = t)
+                                                          and not exists (select 1 from _gt_edge e where e.parent < 0 and ul.member_code(e.parent) = t)) then
+    raise exception 'member set of %: % is not a member', p_dim, (select t from unnest(v_top) t where not exists (select 1 from ul.member mm where mm.tenant_id = ul.t() and mm.dim_id = v_dim and mm.code = t)
+                                                                  and not exists (select 1 from _gt_edge e where e.parent < 0 and ul.member_code(e.parent) = t) limit 1); end if;
   v_exp := coalesce(p_spec->>'expand', case when fn in ('descendants', 'idescendants') then 'all' else 'collapsed' end);
   if v_exp ~ '^\d+$' then v_lv := v_exp::int; v_exp := 'levels'; end if;
   if v_exp not in ('all', 'collapsed', 'levels') then raise exception 'expand is "all", "collapsed" or a number of levels'; end if;
   if fn = 'leaves' then
     return query
     with recursive dn(id, path) as (
-      select mm.member_id, array[]::text[] from ul.member mm where mm.tenant_id = ul.t() and mm.dim_id = v_dim and mm.code = arg
+      select x.id, array[]::text[] from (select ul.tree_node(v_dim, arg) id) x where x.id is not null
       union all
       select e.child, dn.path || (lpad((e.sort + 40000)::text, 6, '0') || ul.member_code(e.child)) from dn join _gt_edge e on e.parent = dn.id)
     select ul.member_code(dn.id), (row_number() over (order by dn.path))::int, 0, true, false, false, null::text, array[ul.member_code(dn.id)]
@@ -4858,7 +4910,7 @@ begin
   insert into _gt_out
   with recursive top as (select t.c, t.o from unnest(v_top) with ordinality t(c, o)),
   w(id, path, depth, par) as (
-    select mm.member_id, array[lpad(top.o::text, 6, '0')], 0, null::text from top join ul.member mm on mm.tenant_id = ul.t() and mm.dim_id = v_dim and mm.code = top.c
+    select mm.id, array[lpad(top.o::text, 6, '0')], 0, null::text from top cross join lateral (select ul.tree_node(v_dim, top.c) id) mm where mm.id is not null
     union all
     select e.child, w.path || (lpad((e.sort + 40000)::text, 6, '0') || ul.member_code(e.child)), w.depth + 1, ul.member_code(w.id)
     from w join _gt_edge e on e.parent = w.id

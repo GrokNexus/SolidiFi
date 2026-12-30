@@ -351,8 +351,8 @@ class Loader:
         td = self.dim(lt['to']) if lt.get('to_kind', 'member') == 'member' else None
         self.s.q("""insert into ul.link_type (tenant_id, link_type_id, application_id, code, semantic, purpose, from_kind, to_kind, from_dim_id, to_dim_id,
                       qualifier_dim_id, max_per_from, min_per_from, max_per_to, weights, cycles, sensitivity, owner, props_required, observed, effects,
-                      change_control, driver_account_id, numeric_props, created_tx, vendor_pack, input_check)
-                    values (ul.t(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                      change_control, driver_account_id, numeric_props, created_tx, vendor_pack, input_check, derived_attrs)
+                    values (ul.t(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                  (self.next_id('link_type', 'link_type_id'), self.app, lt['code'], lt['semantic'], lt.get('purpose'),
                   lt.get('from_kind', 'member'), lt.get('to_kind', 'member'), fd, td,
                   self.dim(lt['qualifier']) if lt.get('qualifier') else None,
@@ -361,7 +361,8 @@ class Loader:
                   lt.get('sensitivity', 'none'), lt.get('owner', 'tenant'), lt.get('props_required', []),
                   json.dumps(lt['observed']) if 'observed' in lt else None, lt.get('effects', []),
                   lt.get('change_control', 'free'), self.member('Account', lt['driver_account']) if lt.get('driver_account') else None,
-                  lt.get('numeric_props', []), self.tx, self.vendor, lt.get('input_check', 'auto')))
+                  lt.get('numeric_props', []), self.tx, self.vendor, lt.get('input_check', 'auto'),
+                  lt.get('derived_attrs')))   # decision 182: a tree computed from list attributes, the top first
         self._n('link_types')
 
     def _tree(self, type_code, tree, parent):
