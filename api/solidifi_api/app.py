@@ -178,8 +178,8 @@ class AdjustPreview(BaseModel):
 class ChangeOpStage(BaseModel):
     """Decision 215: one operation: the members a selector picks, and what to do to each."""
     dimension: str = Field(min_length=1)
-    selector: str = Field(min_length=1, max_length=2000)
-    action: dict[str, Any] = Field(description='{"set": {"attr", "value"}}, {"clear": attr}, {"copy": {"from", "to"}}, {"lookup": {"attr", "table"}}, {"rename": {"attr", "pattern", "replace"}}, {"retire": true}, {"add_like": {"code"}}, {"move_under": {"parent", "tree"}}, {"reparent": {"tree", "table"}}, {"insert_level": {"tree", "code", "parent"}} or {"remove_level": {"tree"}}')
+    selector: str = Field(min_length=1, max_length=200000, description='a selector (decision 225), or "list:" and pasted codes or labels')
+    action: dict[str, Any] = Field(description='{"set": {"attr", "value"}}, {"formula": {"attr", "case": [{"when", "then"}], "else"}}, {"clear": attr}, {"copy": {"from", "to"}}, {"lookup": {"attr", "table"}}, {"rename": {"attr", "pattern", "replace"}}, {"retire": true}, {"add_like": {"code"}}, {"move_under": {"parent", "tree"}}, {"reparent": {"tree", "table"}}, {"insert_level": {"tree", "code", "parent"}} or {"remove_level": {"tree"}}')
 
 
 class ChangeSetOpen(BaseModel):

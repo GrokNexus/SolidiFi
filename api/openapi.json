@@ -139,7 +139,7 @@
     "properties": {
      "action": {
       "additionalProperties": true,
-      "description": "{\"set\": {\"attr\", \"value\"}}, {\"clear\": attr}, {\"copy\": {\"from\", \"to\"}}, {\"lookup\": {\"attr\", \"table\"}}, {\"rename\": {\"attr\", \"pattern\", \"replace\"}}, {\"retire\": true}, {\"add_like\": {\"code\"}}, {\"move_under\": {\"parent\", \"tree\"}}, {\"reparent\": {\"tree\", \"table\"}}, {\"insert_level\": {\"tree\", \"code\", \"parent\"}} or {\"remove_level\": {\"tree\"}}",
+      "description": "{\"set\": {\"attr\", \"value\"}}, {\"formula\": {\"attr\", \"case\": [{\"when\", \"then\"}], \"else\"}}, {\"clear\": attr}, {\"copy\": {\"from\", \"to\"}}, {\"lookup\": {\"attr\", \"table\"}}, {\"rename\": {\"attr\", \"pattern\", \"replace\"}}, {\"retire\": true}, {\"add_like\": {\"code\"}}, {\"move_under\": {\"parent\", \"tree\"}}, {\"reparent\": {\"tree\", \"table\"}}, {\"insert_level\": {\"tree\", \"code\", \"parent\"}} or {\"remove_level\": {\"tree\"}}",
       "title": "Action",
       "type": "object"
      },
@@ -149,7 +149,8 @@
       "type": "string"
      },
      "selector": {
-      "maxLength": 2000,
+      "description": "a selector (decision 225), or \"list:\" and pasted codes or labels",
+      "maxLength": 200000,
       "minLength": 1,
       "title": "Selector",
       "type": "string"

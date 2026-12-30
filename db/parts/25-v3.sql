@@ -8281,17 +8281,31 @@ alter table change_item add column change_op int;
 create function ul.cs_stage_op(p_cs uuid, p_dim text, p_selector text, p_action jsonb, p_author uuid, p_evidence jsonb default null)
 returns jsonb language plpgsql as $$
 declare c ul.change_set := ul.cs_draft(p_cs); d date; codes text[]; n int; k int; m text; v_dim int; items int := 0; tree text; par int;
-        v_lt int; mid int; lk record; ch record; v jsonb; dcode text; miss text[]; tl record; cur text; nv text;
+        v_lt int; mid int; lk record; ch record; v jsonb; dcode text; miss text[]; tl record; cur text; nv text; pasted text[]; w jsonb;
+        done_ text[] := '{}'; picked text[];
 begin
   d := coalesce(c.effective, current_date);
   select dim_id into v_dim from ul.dim where tenant_id = ul.t() and application_id = c.application_id and code = p_dim;
   if v_dim is null then raise exception 'no dimension %', p_dim using errcode = 'UL422'; end if;
   tree := coalesce(p_action->'move_under'->>'tree', p_action->>'tree');
+  -- a pasted list (or the clipboard): "list:" and codes or labels separated by new lines, commas, semicolons or tabs.
+  -- Every entry must name a member on the set's date (the ones that do not are refused, named); it is kept as the
+  -- selector code in (...), so the apply's second run of the selector checks it the same way.
+  if p_selector ~* '^\s*list\s*:' then
+    pasted := array(select distinct btrim(x) from regexp_split_to_table(regexp_replace(p_selector, '^\s*list\s*:', '', 'i'), '[\n\r\t,;]+') x
+                    where btrim(x) <> '');
+    miss := array(select x from unnest(pasted) x where ul.member_by_name(v_dim, x, d) is null order by 1);
+    if cardinality(miss) > 0 then
+      raise exception 'the pasted list names % entr(ies) that are not members of % on %: %', cardinality(miss), p_dim, d, array_to_string(miss[1:10], ', ')
+        using errcode = 'UL422'; end if;
+    p_selector := 'code in (' || (select string_agg('"' || ul.member_code(ul.member_by_name(v_dim, x, d)) || '"', ', ' order by x) from unnest(pasted) x) || ')';
+  end if;
   codes := array(select s.member from ul.member_select(c.application_id, p_dim, p_selector, d, tree) s order by 1);
   if cardinality(codes) = 0 then raise exception 'selector "%" picks no member of % on %', p_selector, p_dim, d using errcode = 'UL422'; end if;
   if not (p_action ? 'set' or p_action ? 'clear' or p_action ? 'move_under' or p_action ? 'copy' or p_action ? 'lookup' or p_action ? 'retire'
-          or p_action ? 'insert_level' or p_action ? 'remove_level' or p_action ? 'reparent' or p_action ? 'add_like' or p_action ? 'rename') then
-    raise exception 'an operation sets an attribute, clears one to inherited, copies one, sets one from a table, renames by a pattern, retires members, adds one like another, moves or reparents members, or inserts or removes a level' using errcode = 'UL422'; end if;
+          or p_action ? 'insert_level' or p_action ? 'remove_level' or p_action ? 'reparent' or p_action ? 'add_like' or p_action ? 'rename'
+          or p_action ? 'formula') then
+    raise exception 'an operation sets an attribute, sets one by a formula, clears one to inherited, copies one, sets one from a table, renames by a pattern, retires members, adds one like another, moves or reparents members, or inserts or removes a level' using errcode = 'UL422'; end if;
   tree := coalesce(tree, p_action->'insert_level'->>'tree', p_action->'remove_level'->>'tree', p_action->'reparent'->>'tree');
   if p_action ? 'reparent' then
     miss := array(select x from unnest(codes) x where not (p_action->'reparent'->'table') ? x);
@@ -8395,6 +8409,29 @@ begin
                           jsonb_build_object('value', nv), null, p_author, p_evidence);
       items := items + 1;
     end loop;
+    perform set_config('ul.change_op', '', true);
+  elsif p_action ? 'formula' then
+    -- decision 215: set by formula: {"attr", "case": [{"when": condition, "then": value}, ...], "else": value}. Each member
+    -- takes the value of the first condition (a selector, 225) it meets; with no else, a member that meets none is left as it is
+    perform set_config('ul.change_op', n::text, true);
+    for w in select x from jsonb_array_elements(coalesce(p_action->'formula'->'case', '[]')) x loop
+      picked := array(select s.member from ul.member_select(c.application_id, p_dim, w->>'when', d, tree) s
+                      where s.member = any (codes) and s.member <> all (done_));
+      foreach m in array picked loop
+        perform ul.ci_stage(p_cs, 'attribute', 'set', jsonb_build_object('dim', p_dim, 'code', m, 'attr', p_action->'formula'->>'attr'),
+                            jsonb_build_object('value', w->'then'), null, p_author, p_evidence);
+        items := items + 1;
+      end loop;
+      done_ := done_ || picked;
+    end loop;
+    if p_action->'formula' ? 'else' then
+      foreach m in array codes loop
+        continue when m = any (done_);
+        perform ul.ci_stage(p_cs, 'attribute', 'set', jsonb_build_object('dim', p_dim, 'code', m, 'attr', p_action->'formula'->>'attr'),
+                            jsonb_build_object('value', p_action->'formula'->'else'), null, p_author, p_evidence);
+        items := items + 1;
+      end loop;
+    end if;
     perform set_config('ul.change_op', '', true);
   elsif p_action ? 'retire' then
     foreach m in array codes loop

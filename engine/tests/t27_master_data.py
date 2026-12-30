@@ -264,6 +264,23 @@ def main():
     lab = lambda d: s.one("select ul.member_label(%s, 'cc_name', %s)", (mid('CostCentre', tmpl), d))
     O['rename_by_a_pattern'] = dict(result=r9, before=lab('2027-03-15'), after=lab('2027-04-15'),
                                     ok=r9['items'] == 1 and lab('2027-03-15') == 'Ops UK 01' and lab('2027-04-15') == 'Ops Britain 01')
+    # ---------------------------------------------------------------- 215: a pasted list, set by a formula with case
+    k13 = s.one("select ul.cs_open(1, 'catalogue', 'A pasted list', '2027-07-01', %s)", (A,))
+    O['a_pasted_list_with_an_unknown_entry_refused'] = refused(s, "select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)",
+        (k13, f'list:{picked[1]}\nCC_Nope', json.dumps({'set': {'attr': 'region_note', 'value': 'pasted'}}), A), 'CC_Nope')
+    r13 = s.one("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)",
+                (k13, f'list:{picked[1]}, {picked[2]}\n\tOps Britain 01;', json.dumps({'set': {'attr': 'region_note', 'value': 'pasted'}}), A))
+    go(k13)
+    O['a_pasted_list_of_codes_and_labels'] = dict(result=r13, ok=r13['matched'] == 3 and all(note(c_, '2027-07-15') == 'pasted' for c_ in (picked[1], picked[2], tmpl))
+        and all(f'"{x}"' in s.one("select selector from ul.change_op where tenant_id = ul.t() and change_set_id = %s", (k13,)) for x in (picked[1], picked[2], tmpl)))
+    k14 = s.one("select ul.cs_open(1, 'catalogue', 'Notes by a formula', '2027-08-01', %s)", (A,))
+    r14 = s.one("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (k14, f'children({g1})', json.dumps({'formula': {'attr': 'region_note',
+        'case': [{'when': 'code like "CC_OpsEU*"', 'then': 'EU'}, {'when': 'leaf', 'then': 'leaf'}], 'else': 'other'}}), A))
+    go(k14)
+    under = sel(f'children({g1})', '2027-08-01'); eu = set(sel('code like "CC_OpsEU*"', '2027-08-01')); lf = set(sel('leaf', '2027-08-01'))
+    want = {c_: 'EU' if c_ in eu else 'leaf' if c_ in lf else 'other' for c_ in under}
+    O['set_by_a_formula_with_case'] = dict(result=r14, got={c_: note(c_, '2027-08-15') for c_ in under}, want=want,
+                                           ok=len(set(want.values())) >= 2 and all(note(c_, '2027-08-15') == v_ for c_, v_ in want.items()))
     # ---------------------------------------------------------------- 226: validation by stage
     V = R['validation'] = {}
     s.q("update ul.attr_definition set required = true where tenant_id = ul.t() and code = 'legacy_code'"); s.commit()
