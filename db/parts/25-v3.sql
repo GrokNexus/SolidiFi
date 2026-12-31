@@ -2874,6 +2874,15 @@ begin
                and ul.sensitivity_rank(sensitivity) > ul.sensitivity_rank(v_caller)) then
       raise exception 'dimension % is % data; this caller may filter on it only in aggregate', k,
         (select sensitivity from ul.dim where tenant_id = b.tenant_id and application_id = b.application_id and code = k); end if;
+    -- a filter naming a code that is not a member is refused, never dropped (dropped, it read the whole dimension)
+    if exists (select 1 from jsonb_array_elements_text(case when jsonb_typeof(p_filters->k) = 'array' then p_filters->k else jsonb_build_array(p_filters->k) end) v
+               where not exists (select 1 from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+                                 where m.tenant_id = b.tenant_id and d.application_id = b.application_id and d.code = k and m.code = v)) then
+      raise exception '% is not a member of %', (select v from jsonb_array_elements_text(case when jsonb_typeof(p_filters->k) = 'array' then p_filters->k
+                                                   else jsonb_build_array(p_filters->k) end) v
+                                                 where not exists (select 1 from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+                                                                   where m.tenant_id = b.tenant_id and d.application_id = b.application_id and d.code = k and m.code = v)
+                                                 limit 1), k using errcode = 'UL422'; end if;
   end loop;
   -- read every claim in scope (row security still applies tenant and entity scope), then split by the caller's clearance
   perform set_config('ul.clearance', 'restricted', true);
@@ -2883,7 +2892,9 @@ begin
     from jsonb_each(coalesce(p_filters, '{}')) e join ul.dim d on d.tenant_id = b.tenant_id and d.application_id = b.application_id and d.code = e.key
     join jsonb_array_elements_text(e.value) v on true
     join ul.member m on m.tenant_id = d.tenant_id and m.dim_id = d.dim_id and m.code = v),
-  fd as (select distinct dim_id, role, slot from fm),
+  -- every filtered dimension, from the filter itself: one whose list is empty reads nothing, not everything
+  fd as (select distinct d.dim_id, d.role, d.slot from jsonb_each(coalesce(p_filters, '{}')) e
+         join ul.dim d on d.tenant_id = b.tenant_id and d.application_id = b.application_id and d.code = e.key),
   c0 as (
     select c.*, ul.sensitivity_rank(c.sensitivity) <= ul.sensitivity_rank(v_caller) seen
     from ul.claim c join ul.period p on p.tenant_id = c.tenant_id and p.period_id = c.period_id
@@ -4225,7 +4236,9 @@ create function ul.grid_dims(p_g jsonb) returns text[] language sql immutable as
 create function ledger.pivot(p_grid text, p_params jsonb default '{}', p_sort jsonb default '[]', p_page int default 1, p_page_size int default null)
 returns table (row_no int, row_key jsonb, cells jsonb, total_rows int, hidden_detail bool, as_of_tx bigint, read_from text,
                cell_states jsonb, next_cursor text, hidden_as_of jsonb)
-language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp
+set jit = off   -- as ledger.grid_view: many small steps
+as $$
 #variable_conflict use_column
 declare b ul.login_binding := ul.bind_login(); g jsonb; sc text; v_from text; v_to text; v_filters jsonb; rw jsonb; colk text; sz int;
         cols text[]; v_tb bool; v_read text; v_sc int; p0 date; p1 date; v_pids int[]; v_cp bool; v_drop text[]; v_fe int[]; v_fa int[]; tbdims text[] := array['Period', 'Scenario', 'Entity', 'Account', 'Counterparty', 'Unit']; v_ucol bool;
@@ -5100,7 +5113,9 @@ begin
 end $$;
 
 create function ledger.grid_view(p_grid text, p_view jsonb default '{}')
-returns jsonb language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+returns jsonb language plpgsql security definer set search_path = pg_catalog, ul, pg_temp
+set jit = off   -- milestone M1.7: compiling the page's small queries took 1.2 s of a 1.4 s read
+as $$
 declare b ul.login_binding := ul.bind_login(); g jsonb; v_defv int; v_rows text[]; v_cols text[]; v_ctx text[]; v_all text[];
         spec jsonb := '{}'; ctxsel jsonb := '{}'; d text; e jsonb; v_date date; v_cut bigint; v_ledger bool; v_tree text[] := '{}';
         v_acc_tree bool := false; v_combo jsonb; v_calls jsonb := '[]'; c jsonb; pr jsonb; r record; v_hid jsonb; v_read text;

@@ -262,6 +262,12 @@ def meridian(R):
     M['top_of_the_hierarchy'] = dict(got=[t[0] for t in top], ok='ALL_CC' in [t[0] for t in top] and 'CCG_OpsUS' not in [t[0] for t in top])
     se = pl.execute("select code, parent from ledger.members('Account', null, 'rent')").fetchall(); pl.commit()
     M['search'] = dict(got=se, ok=('Rent', 'Operating_Expense') in [tuple(x) for x in se])
+    # a defect found on 2026-12-31: a filter naming a code that is not a member was dropped, so the read took the whole
+    # dimension; it is refused now, and an empty list reads nothing
+    M['an_unknown_member_in_a_filter_is_refused'] = refused(pl, "select * from ledger.grid('Plan', 'FY2026 P01', null, %s)",
+                                                           (json.dumps({'CostCentre': ['CC_NOPE']}),), 'CC_NOPE is not a member of CostCentre')
+    M['an_empty_filter_reads_nothing'] = pl.execute("select count(*) from ledger.grid('Plan', 'FY2026 P01', null, %s)", (json.dumps({'CostCentre': []}),)).fetchone()[0] == 0
+    pl.commit()
 
     # ---------------------------------------------------------------- 149: saved by the values typed
     W = R['submit_by_value'] = {}
