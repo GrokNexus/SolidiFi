@@ -8,7 +8,7 @@ PGDATA ?= $(CURDIR)/.pgdata
 PGBIN ?= $(shell pg_config --bindir 2>/dev/null || echo /usr/lib/postgresql/16/bin)
 T ?=
 
-.PHONY: web web-e2e gateway-dev deps-gateway check-rls check-migrations help deps deps-parquet deps-dev db-local db-local-stop db-up db-down schema db test test-all scale test-harness canvas tracker check lint ci import-v3
+.PHONY: web web-e2e demo gateway-dev deps-gateway check-rls check-migrations help deps deps-parquet deps-dev db-local db-local-stop db-up db-down schema db test test-all scale test-harness canvas tracker check lint ci import-v3
 
 help:            ## list the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | expand -t 18
@@ -30,6 +30,9 @@ web:             ## build the web app (generated client checked, types checked) 
 
 web-e2e:         ## browser test: a fresh database, the gateway serving the built app, Playwright (after make web)
 	cd web/app && npx playwright test
+
+demo:            ## the Opex demo (M1): a fresh database, the gateway on 127.0.0.1:8765 serving the built app (after make web)
+	$(PY) api/dev_server.py 8765
 
 gateway-dev:     ## the gateway on 127.0.0.1:8765 over a fresh demo database, serving the built web app
 	$(PY) api/dev_server.py 8765

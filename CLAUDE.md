@@ -29,7 +29,7 @@ record; every other number is calculated when it is read. There is no product ye
 | Lint (real errors only) | `make lint` |
 | Repo rules (also in CI) | `make check` |
 | Regenerate the design canvas | `make canvas` |
-| Gateway dependencies; gateway over a demo database | `make deps-gateway`; `make gateway-dev` (serves `web/app/dist`) |
+| Gateway dependencies; gateway over a demo database | `make deps-gateway`; `make demo` or `make gateway-dev` (serves `web/app/dist`) |
 | Web app: build and checks; browser test | `make web`; `make web-e2e` |
 
 ## Layout and the rules that load with it

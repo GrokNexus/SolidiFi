@@ -30,6 +30,8 @@ export function Grid({ grid }: { grid: string }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [spreadTo, setSpreadTo] = useState('');
   const [received, setReceived] = useState<Received | null>(null);
+  // milestone M1: a typed cell's history, read from its claims (who, when, which request)
+  const [history, setHistory] = useState<{ cell: string; rows: { posted_by: string; committed_at: string; request: string | null; amount: string; kind: string }[] } | null>(null);
   const [adjOp, setAdjOp] = useState<'percent' | 'amount' | 'set'>('percent'); const [adjBy, setAdjBy] = useState('');
   // decision 163: the commit the buffer's edits were read at, sent with the save (never a later page's commit)
   const [base, setBase] = useState<number | null>(null);
@@ -38,6 +40,20 @@ export function Grid({ grid }: { grid: string }) {
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { setEdits({}); setUndo([]); setBad({}); setBase(null); setClash(null); setCur({ r: 0, c: 0 }); setAnchor({ r: 0, c: 0 }); }, [grid]);
+
+  // milestone M1: another person's saved change shows without a reload. The feed is asked every few seconds for a commit
+  // newer than the page; the page is read again unless this person has changes of their own not yet saved
+  const asOf = p?.as_of_tx ?? null, busy = Object.keys(edits).length > 0;
+  useEffect(() => {
+    if (asOf === null || busy) return;
+    const id = setInterval(async () => {
+      try {
+        const r = await api.changes({ after: asOf, limit: 1 });
+        if (r.rows.length) await qc.invalidateQueries({ queryKey: ['view', grid] });
+      } catch { /* the next tick asks again */ }
+    }, 3000);
+    return () => clearInterval(id);
+  }, [asOf, busy, grid, qc]);
 
   const rowDims = p?.axes.rows ?? [], colDims = p?.axes.columns ?? [];
   const nRows = p?.rows.length ?? 0, nCols = p?.columns.length ?? 0;
@@ -199,6 +215,16 @@ export function Grid({ grid }: { grid: string }) {
       setReceived(await api.explainReceived({ scenario: k.Scenario ?? p.scenarios?.[0] ?? '', period: k.Period ?? '', cell: JSON.stringify(cell) }) as Received);
     } catch (e) { setAlert((e as Error).message); }
   };
+  const cellHistory = async () => {
+    const k = { ...contextOf(p), ...p.rows[cur.r]?.key, ...p.columns[cur.c]?.key } as Record<string, string | null>;
+    const cell = Object.fromEntries(Object.entries(k).filter(([d, v]) => v !== null && !['Scenario', 'Period', 'Unit'].includes(d))) as Record<string, string>;
+    try {
+      const r = await api.explain({ scenario: k.Scenario ?? p.scenarios?.[0] ?? '', period: k.Period ?? '', cell: JSON.stringify(cell) });
+      const rows = (r.rows as unknown as { posted_by: string; committed_at: string; request: string | null; amount: string; kind: string; tx: number }[])
+        .sort((a, b) => b.tx - a.tx);
+      setHistory({ cell: [k.Account, k.Period].filter(Boolean).join(', '), rows });
+    } catch (e) { setAlert((e as Error).message); }
+  };
   return (
     <section className="grid-screen">
       <header className="toolbar">
@@ -233,7 +259,19 @@ export function Grid({ grid }: { grid: string }) {
         {p.page * p.page_size < p.total_rows && <button onClick={() => setView({ ...view, page: view.page + 1 })}>Next</button>}
         <span className="why"> · {why}</span>
         {st?.via === 'contract' && <button onClick={explainReceived}>Explain</button>}
+        {st?.state === 'value' && st?.via !== 'contract' && st?.via !== 'rollup' && st?.via !== 'variance' && <button onClick={cellHistory}>History</button>}
       </div>
+      {history && (
+        <aside aria-label="Cell history" className="panel">
+          <button onClick={() => setHistory(null)}>Close</button>
+          <p><b>{history.cell}</b></p>
+          {history.rows.length === 0 ? <p>Nothing has been saved in this cell.</p> :
+            // each save is a claim of its own: the first sets the number, each later one adds or takes off
+            <ul>{history.rows.map((h, i) => <li key={i}>{i < history.rows.length - 1 && !String(h.amount).startsWith('-') ? '+' : ''}
+              {format(String(h.amount), scaleAt(p, cur.r, cur.c))} by {h.posted_by} on {new Date(h.committed_at).toLocaleString()}
+              {h.request ? `, request ${h.request.slice(0, 8)}` : ''}{h.kind !== 'input' ? ` (${h.kind})` : ''}</li>)}</ul>}
+        </aside>
+      )}
       {received && (
         <aside aria-label="Received through" className="panel">
           <button onClick={() => setReceived(null)}>Close</button>

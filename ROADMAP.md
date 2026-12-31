@@ -219,7 +219,8 @@ None of these block M0. Each is needed by the milestone shown.
 [ ] M0.2  run scripts/import-v3.sh from the folder that holds the v3 files; fix any warning it prints
 [ ] M0.3  make test green locally; ci workflow green on GitHub
 [ ] M1.1  ADR: grid base
-[ ] M1.2  make demo: seed tenant matching opex.json from claims
+[~] M1.2  make demo: the Opex grid (plan_opex) and H1 against budget (plan_opex_h1) from claims; typed rows equal
+          opex.json; Salaries, Benefits and Depreciation are claimed in Workforce and Capex and show with M2's live contracts
 [~] M1.3  ledger.pivot cell_meta: pinned reads, conflict check, cell states, ties (decisions 95 to 98) built; contract name, comment, pending open
 [x] M1.4  gateway: read, valid members, submit (idempotent), explain, change feed (decision 131)
 [~] M1.5  the one grid in web/app on the gateway (decisions 132, 147 to 149, 154 to 156): any grid, hierarchy, pivot, keys, paste, empty rows, totals before a save; browser tests run in CI only
