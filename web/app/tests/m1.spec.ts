@@ -13,7 +13,7 @@ const at = (v: View, account: string, column: string) =>
 
 test('M1: March rent changed, kept, totalled against budget, explained, and another person’s change seen live', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Planner' }).click();
+  await page.getByRole('button', { name: 'Planner', exact: true }).click();
   await page.getByRole('combobox', { name: 'Grid' }).selectOption('plan_opex');
   await expect(page.getByRole('grid', { name: 'Operating expenses' })).toBeVisible();
   const v = await read(page, 'plan_opex');

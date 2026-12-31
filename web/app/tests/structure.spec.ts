@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 // in the inbox.
 const signIn = async (page: Page) => {
   await page.goto('/?mode=structure');
-  await page.getByRole('button', { name: 'Planner' }).click();
+  await page.getByRole('button', { name: 'Planner', exact: true }).click();
 };
 
 test('dimension list, tree as of a date, member page, compare', async ({ page }) => {

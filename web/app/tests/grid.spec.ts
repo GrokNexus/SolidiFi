@@ -2,7 +2,7 @@ import { expect, test, request as playwrightRequest, type Page } from '@playwrig
 
 // M1.5 and decisions 147 to 149 and 154 to 156: one grid for any definition. A person edits an open cell, submits, reloads, and the
 // number is still there; a hierarchy row opens; the layout pivots on the server; a paste lands only on open cells.
-const signIn = async (page: Page) => { await page.goto('/'); await page.getByRole('button', { name: 'Planner' }).click(); };
+const signIn = async (page: Page) => { await page.goto('/'); await page.getByRole('button', { name: 'Planner', exact: true }).click(); };
 const openCell = (page: Page) => page.locator('[role=gridcell]:not([aria-readonly])').first();
 
 test('edit, submit, reload, persisted', async ({ page }) => {

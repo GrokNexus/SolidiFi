@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 // model shows the new measures.
 const signIn = async (page: Page, who: string) => {
   await page.goto('/?mode=build');
-  await page.getByRole('button', { name: who }).click();
+  await page.getByRole('button', { name: who, exact: true }).click();
 };
 
 test('paste measures, preview, submit, approve as another person, apply', async ({ page }) => {

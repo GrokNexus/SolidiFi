@@ -9773,7 +9773,7 @@ begin
     'units', coalesce((select jsonb_object_agg(u.code, jsonb_build_object('scale', u.scale, 'kind', u.kind)) from ul.unit u where u.tenant_id = b.tenant_id
                        and u.code in (select d.st->>'unit' from _xdict d)), '{}'),
     'total_rows', v_n, 'page', v_page, 'page_size', v_sz,
-    'read_ms', round(extract(epoch from clock_timestamp() - t0) * 1000))
+    'read_ms', floor(extract(epoch from clock_timestamp() - t0) * 1000)::int)
   into out;
   return out;
 end $$;
