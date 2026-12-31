@@ -500,6 +500,25 @@ def meridian(R):
     except Exception as x:
         s.rollback(); B['a_freed_name_can_be_taken_later'] = dict(ok=False, got=str(x)[:200])
 
+    # ---------------------------------------------------------------- 224: master data reconciled with the numbers
+    RC = R['reconcile'] = {}
+    Ln.apply({'members': {'CostCentre': ['CC_NO_DATA']}}, 'a cost centre with no data'); s.commit()
+    rec = lambda d: [list(r_) for r_ in s.q("select finding, dimension, member, detail from ul.md_reconcile(1, %s) where dimension = 'CostCentre'", (d,))]
+    r1 = rec('2026-12-31')
+    RC['a_cost_centre_with_no_data_is_found_with_a_retire_fix'] = dict(got=[x_ for x_ in r1 if x_[2] == 'CC_NO_DATA'],
+        ok=['no_data_18_months', 'CostCentre', 'CC_NO_DATA', 'no data ever'] in r1
+           and s.one("select fix from ul.md_reconcile(1, '2026-12-31') where member = 'CC_NO_DATA'") == {'selector': 'member(CC_NO_DATA)', 'action': {'retire': True}})
+    RC['a_cost_centre_with_recent_data_is_not'] = dict(member=c0, ok=not any(x_[2] == c0 for x_ in r1))
+    RC['nor_is_a_group'] = not any(x_[2] == 'CCG_OpsUS' for x_ in r1)
+    s.commit()
+    t5 = s.begin(adm)
+    s.q("select ul.dated_set('ul.member_state', %s, '{\"state\": \"retired\"}', '2026-01-01', %s)", (json.dumps({'member_id': cidl(c0)}), t5))
+    RC['data_on_a_retired_member_is_found'] = dict(got=[x_ for x_ in rec('2026-12-31') if x_[2] == c0],
+                                                   ok=any(x_[0] == 'data_on_a_retired_member' and x_[2] == c0 for x_ in rec('2026-12-31')))
+    s.rollback()
+    RC['and_not_once_it_is_active_again'] = not any(x_[0] == 'data_on_a_retired_member' and x_[2] == c0 for x_ in rec('2026-12-31'))
+    s.commit()
+
     # ---------------------------------------------------------------- 175: one structure argument (as_was, as_of, as_is)
     W = R['structure'] = {}
     mover = kids(s, 'cc_rollup', 'CCG_OpsUS')[-1]
