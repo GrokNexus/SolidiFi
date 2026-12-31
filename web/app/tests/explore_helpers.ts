@@ -21,3 +21,11 @@ export async function readMs(page: Page, view: Record<string, unknown>) {
   const p = await (await page.request.post('/v1/apps/main/query', { data: view })).json();
   return p.read_ms as number;
 }
+
+// Drag a dimension by its name (the chip's middle holds its member list, where a press opens the list instead of dragging)
+// onto the zone's title, then wait until the chip sits in that zone.
+export async function dragDim(page: Page, dim: string, zone: 'Rows' | 'Columns' | 'Point of view') {
+  const target = page.getByRole('list', { name: zone });
+  await page.getByRole('listitem', { name: `Dimension ${dim}` }).locator('.chip-name').dragTo(target.locator('.zone-title'));
+  await expect(target.getByRole('listitem', { name: `Dimension ${dim}` })).toBeVisible();
+}

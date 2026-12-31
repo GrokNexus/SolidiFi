@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cell, openExplore, readMs, typeInto } from './explore_helpers';
+import { cell, dragDim, openExplore, readMs, typeInto } from './explore_helpers';
 
 // Phase G1 on Larkspur Software, a software company built from an empty organisation (engine/tests/orgs/larkspur_software.json):
 // Explore opens the application with every dimension in the point of view; Department dragged to rows shows pay by
@@ -16,7 +16,7 @@ test('G1 Larkspur Software: open the application, pivot by department, a headcou
   await expect(cell(page, 'Subscription_Revenue', 'FY2027 P03')).toHaveText('543,000.00');
   await expect(cell(page, 'CF_Payroll_Paid', 'FY2027 P03')).toHaveText('-648,960.00');
 
-  await page.getByRole('listitem', { name: 'Dimension Department' }).dragTo(page.getByRole('list', { name: 'Rows' }));
+  await dragDim(page, 'Department', 'Rows');
   await page.getByRole('combobox', { name: 'Entity', exact: true }).selectOption('Larkspur_Inc');
   await page.getByRole('button', { name: 'Open Product_Development' }).first().click();
   await expect(cell(page, 'Salaries/Engineering', 'FY2027 P03')).toHaveText(/220,000\.00/);

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cell, openExplore, readMs, typeInto } from './explore_helpers';
+import { cell, dragDim, openExplore, readMs, typeInto } from './explore_helpers';
 
 // Phase G1 on Harbor Analytics, an organisation that picked the default model as its template (engine/tests/orgs/harbor_analytics.json):
 // CostCentre dragged to rows shows Workforce pay received in Opex by cost centre, cash and depreciation (which carry no
@@ -7,7 +7,7 @@ import { cell, openExplore, readMs, typeInto } from './explore_helpers';
 // makes Opex salaries 109,200.00 and benefits 24,024.00, and cash payroll moves by 10,248.00, on the next read.
 test('G1 Harbor Analytics: the default model picked, pivot by cost centre, headcount reaches opex and cash', async ({ page }) => {
   await openExplore(page, 'Harbor Analytics · Planner');
-  await page.getByRole('listitem', { name: 'Dimension CostCentre' }).dragTo(page.getByRole('list', { name: 'Rows' }));
+  await dragDim(page, 'CostCentre', 'Rows');
   await page.getByRole('combobox', { name: 'Entity', exact: true }).selectOption('Harbor_US');
   await expect(cell(page, 'Salaries/Platform_Engineering', 'FY2027 P03')).toHaveText(/100,800\.00/);
   await expect(cell(page, 'CF_Payroll_Paid/Platform_Engineering', 'FY2027 P03')).toHaveText('·');
