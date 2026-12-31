@@ -110,6 +110,7 @@ ACCOUNTS = [
     ('Below_Line', 'Items below operating profit: interest, tax, outside shareholders\' share and intercompany differences', ['below the line', 'non-operating'], C, 'Interest and tax'),
     ('STAT', 'Statistical accounts: counts, quantities, rates and prices', ['statistics', 'drivers', 'KPIs'], F, 'Headcount and units sold'),
     ('PLAN_CASH_FLOW', 'Planned cash flow: receipts and payments', ['cash flow plan', 'cash forecast'], T, 'The 13-week cash forecast'),
+    ('PLAN_NET_CASH', 'The plan\'s net cash flow, calculated from the receipt and payment lines (kept apart from them so it is not counted twice)', ['net cash', 'net cash flow'], T, 'Receipts less payroll, suppliers and capital spend'),
     ('FUNCTIONAL_PL', 'The P&L by function: cost of sales, R&D, sales and marketing, G&A', ['functional P&L', 'P&L by function'], F, 'Costs grouped by what each team does'),
 ]
 

@@ -1,0 +1,296 @@
+{
+ "org": "harbor",
+ "name": "Harbor Analytics",
+ "about": "A fictional analytics company that picked the platform's default model as its template, then added its own entities, cost centres, positions and plan. Synthetic data only.",
+ "people": [
+  {
+   "name": "Admin",
+   "clearance": "personal"
+  },
+  {
+   "name": "Planner",
+   "clearance": "personal"
+  }
+ ],
+ "calendar": {
+  "fy_start_month": 1
+ },
+ "fiscal_years": [
+  2026,
+  2027
+ ],
+ "reporting_currency": "USD",
+ "template": "default",
+ "model": {
+  "scenarios": [
+   {
+    "code": "Budget",
+    "class": "plan"
+   }
+  ],
+  "members": {
+   "Entity": [
+    {
+     "code": "Harbor_Group",
+     "attrs": {
+      "currency": "USD"
+     }
+    },
+    {
+     "code": "Harbor_US",
+     "attrs": {
+      "currency": "USD"
+     }
+    }
+   ],
+   "CostCentre": [
+    "All_Cost_Centres",
+    "Platform_Engineering",
+    "Customer_Support"
+   ],
+   "Position": [
+    "POS_Platform_Engineers",
+    "POS_Support_Agents"
+   ]
+  },
+  "links": [
+   {
+    "type": "entity_rollup",
+    "from": "Harbor_US",
+    "to": "Harbor_Group"
+   },
+   {
+    "type": "cc_rollup",
+    "from": "Platform_Engineering",
+    "to": "All_Cost_Centres"
+   },
+   {
+    "type": "cc_rollup",
+    "from": "Customer_Support",
+    "to": "All_Cost_Centres"
+   },
+   {
+    "type": "cc_entity",
+    "from": "Platform_Engineering",
+    "to": "Harbor_US"
+   },
+   {
+    "type": "cc_entity",
+    "from": "Customer_Support",
+    "to": "Harbor_US"
+   },
+   {
+    "type": "position_cc",
+    "from": "POS_Platform_Engineers",
+    "to": "Platform_Engineering",
+    "weight": 1
+   },
+   {
+    "type": "position_cc",
+    "from": "POS_Support_Agents",
+    "to": "Customer_Support",
+    "weight": 1
+   },
+   {
+    "type": "entity_controller",
+    "from": "Harbor_Group",
+    "to": "Planner"
+   },
+   {
+    "type": "entity_controller",
+    "from": "Harbor_Group",
+    "to": "Admin"
+   }
+  ]
+ },
+ "plan_files": [
+  {
+   "file": "harbor_forecast_fy2027.json",
+   "rows": [
+    {
+     "model": "Workforce",
+     "scenario": "Forecast",
+     "entity": "Harbor_US",
+     "account": "Headcount",
+     "dims": {
+      "CostCentre": "Platform_Engineering",
+      "Position": "POS_Platform_Engineers"
+     },
+     "unit": "EA",
+     "from": "FY2027 P01",
+     "values": [
+      "12",
+      "12",
+      "12",
+      "12",
+      "13",
+      "13"
+     ]
+    },
+    {
+     "model": "Workforce",
+     "scenario": "Forecast",
+     "entity": "Harbor_US",
+     "account": "Avg_Salary",
+     "dims": {
+      "CostCentre": "Platform_Engineering",
+      "Position": "POS_Platform_Engineers"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "8200.00",
+      "8200.00",
+      "8400.00",
+      "8400.00",
+      "8400.00",
+      "8400.00"
+     ]
+    },
+    {
+     "model": "Workforce",
+     "scenario": "Forecast",
+     "entity": "Harbor_US",
+     "account": "Headcount",
+     "dims": {
+      "CostCentre": "Customer_Support",
+      "Position": "POS_Support_Agents"
+     },
+     "unit": "EA",
+     "from": "FY2027 P01",
+     "values": [
+      "6",
+      "6",
+      "6",
+      "6",
+      "6",
+      "6"
+     ]
+    },
+    {
+     "model": "Workforce",
+     "scenario": "Forecast",
+     "entity": "Harbor_US",
+     "account": "Avg_Salary",
+     "dims": {
+      "CostCentre": "Customer_Support",
+      "Position": "POS_Support_Agents"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "5500.00",
+      "5500.00",
+      "5500.00",
+      "5500.00",
+      "5500.00",
+      "5500.00"
+     ]
+    },
+    {
+     "model": "Workforce",
+     "scenario": "Forecast",
+     "entity": "Harbor_US",
+     "account": "Benefit_Rate",
+     "unit": "PCT",
+     "from": "FY2027 P01",
+     "values": [
+      "22",
+      "22",
+      "22",
+      "22",
+      "22",
+      "22"
+     ]
+    },
+    {
+     "model": "Opex",
+     "scenario": "Forecast",
+     "entity": "Harbor_US",
+     "account": "Rent",
+     "dims": {
+      "CostCentre": "Platform_Engineering"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "18000.00",
+      "18000.00",
+      "18000.00",
+      "18000.00",
+      "18000.00",
+      "18000.00"
+     ]
+    },
+    {
+     "model": "Opex",
+     "scenario": "Forecast",
+     "entity": "Harbor_US",
+     "account": "Travel_Expense",
+     "dims": {
+      "CostCentre": "Platform_Engineering"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "6200.00",
+      "6200.00",
+      "7400.00",
+      "7400.00",
+      "6800.00",
+      "6800.00"
+     ]
+    },
+    {
+     "model": "Opex",
+     "scenario": "Forecast",
+     "entity": "Harbor_US",
+     "account": "Other_Opex",
+     "dims": {
+      "CostCentre": "Platform_Engineering"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "3100.00",
+      "3100.00",
+      "3100.00",
+      "3100.00",
+      "3100.00",
+      "3100.00"
+     ]
+    },
+    {
+     "model": "Opex",
+     "scenario": "Forecast",
+     "entity": "Harbor_US",
+     "account": "Rent",
+     "dims": {
+      "CostCentre": "Customer_Support"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "6000.00",
+      "6000.00",
+      "6000.00",
+      "6000.00",
+      "6000.00",
+      "6000.00"
+     ]
+    },
+    {
+     "model": "Capex",
+     "scenario": "Forecast",
+     "entity": "Harbor_US",
+     "account": "PPE",
+     "unit": "USD",
+     "from": "FY2026 P12",
+     "values": [
+      "149400.00"
+     ]
+    }
+   ]
+  }
+ ]
+}

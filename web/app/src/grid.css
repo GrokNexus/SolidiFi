@@ -48,3 +48,18 @@ main { padding: 12px 16px; }
 .tree { list-style: none; padding: 0; margin: 6px 0; font-size: 13px; max-height: 60vh; overflow: auto; }
 .tree li { line-height: 22px; white-space: nowrap; }
 button.link { border: 0; background: none; padding: 0; color: var(--ink); cursor: pointer; text-decoration: underline dotted; }
+/* Explore (phase G1): the point of view, rows and columns as drop zones; the application's grid */
+.explore .zones { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 6px; margin: 6px 0; }
+.explore .zone { border: 1px dashed #bbb; border-radius: 4px; padding: 4px; min-height: 34px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.explore .zone-title { font-size: 11px; color: #666; width: 100%; }
+.explore .chip { border: 1px solid #999; border-radius: 12px; padding: 2px 6px; background: #f6f6f2; cursor: grab; display: inline-flex; gap: 4px; align-items: center; }
+.explore .chip-name { font-weight: 600; }
+.explore .xgrid { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.explore .xgrid th, .explore .xgrid td { border-bottom: 1px solid #eee; padding: 2px 8px; white-space: nowrap; }
+.explore .xgrid td { text-align: right; min-width: 90px; }
+.explore .xgrid th.label { text-align: left; position: sticky; left: 0; background: #fff; }
+.explore .xgrid tr.total th, .explore .xgrid td.tot { font-weight: 600; }
+.explore .xgrid td.na { color: #999; text-align: center; }
+.explore .xgrid td.edit { background: #fbfbf4; cursor: text; }
+.explore .xgrid td.dirty { background: #fff3d6; }
+.explore .calculating { color: #b5651d; }

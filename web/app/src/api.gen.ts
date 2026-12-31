@@ -9,6 +9,8 @@ export type ChangeSetApprove = { "fingerprint": string };
 export type ChangeSetOpen = { "effective"?: string | null; "kind": string; "title": string };
 export type ChangeSetRef = { "change_set": string };
 export type Commit = { "commit": number };
+export type ExplorePage = { "as_of_tx": number; "axes": Record<string, string[]>; "calculating": boolean; "cells": number[][]; "columns": Record<string, unknown>[]; "from": string; "page": number; "page_size": number; "pov": Record<string, unknown>[]; "read_ms": number; "rows": Record<string, unknown>[]; "states": Record<string, unknown>[]; "structure": Record<string, unknown>; "to": string; "total_rows": number; "units": Record<string, Record<string, unknown>>; "values": ((string | null)[])[] };
+export type ExploreView = { "columns"?: string[] | null; "cut"?: number | null; "expanded"?: Record<string, string[] | string>; "from"?: string | null; "page"?: number; "page_size"?: number | null; "pov"?: Record<string, string>; "rows"?: string[] | null; "suppress"?: string | null; "to"?: string | null };
 export type GridCell = { "column": Record<string, string>; "row": Record<string, string>; "value": string | null };
 export type GridPage = { "columns": string[]; "grid": string; "rows": Record<string, unknown>[] };
 export type GridPageV2 = { "as_of_tx"?: number | null; "axes": Record<string, string[]>; "columns": Record<string, unknown>[]; "compare"?: Record<string, unknown> | null; "context": Record<string, unknown>[]; "empty_rows"?: string | null; "grid": string; "hidden_as_of"?: Record<string, unknown> | null; "model"?: string | null; "page": number; "page_size": number; "read_from"?: string | null; "rows": Record<string, unknown>[]; "scenarios"?: string[]; "source": string; "states": Record<string, unknown>[][]; "structure"?: Record<string, unknown> | null; "title"?: string | null; "total_rows": number; "units": Record<string, Record<string, unknown>>; "values": ((string | null)[])[]; "version": number; "writable": boolean };
@@ -38,6 +40,18 @@ async function call<T>(method: string, path: string, query?: Record<string, unkn
   if (!r.ok) throw new GatewayError(r.status, j.message !== undefined ? j : { message: JSON.stringify(j.detail ?? j), request_id: '' });
   return j as T;
 }
+
+/** Explore Catalogue */
+export const exploreCatalogue = (appCode: string) =>
+  call<Record<string, unknown>>('GET', `/v1/apps/${encodeURIComponent(appCode)}/catalogue`);
+
+/** Explore Cells */
+export const exploreCells = (appCode: string, body: SubmitCells) =>
+  call<Commit>('POST', `/v1/apps/${encodeURIComponent(appCode)}/cells`, undefined, body);
+
+/** Explore Query */
+export const exploreQuery = (appCode: string, body: ExploreView) =>
+  call<ExplorePage>('POST', `/v1/apps/${encodeURIComponent(appCode)}/query`, undefined, body);
 
 /** Catalogue Health */
 export const catalogueHealth = () =>

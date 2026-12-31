@@ -142,6 +142,45 @@ class GridPageV2(BaseModel):
                                                          "'capped' (too many combinations to list) or 'not_shown'")
 
 
+class ExploreView(BaseModel):
+    """Decisions 233 to 236: a view over the whole application (no grid definition). Every field is optional."""
+    rows: Optional[list[str]] = Field(None, description='the dimensions on the rows, outer first (default: Account)')
+    columns: Optional[list[str]] = Field(None, description='the dimensions on the columns (default: Period)')
+    pov: dict[str, str] = Field(default_factory=dict, description='dimension code to the member every cell reads at; a dimension not '
+                                                                  'named sits at its top (Scenario at the default, Model at "*": each measure from its one source)')
+    expanded: dict[str, Union[list[str], str]] = Field(default_factory=dict, description='dimension code to the members shown open, or "all"')
+    from_: Optional[str] = Field(None, alias='from', description='first month of the span')
+    to: Optional[str] = Field(None, description='last month of the span')
+    cut: Optional[int] = Field(None, description='read as at this commit')
+    suppress: Optional[str] = Field(None, pattern='^(missing|none)$', description='"missing" (default) hides rows with nothing in them')
+    page: int = Field(1, ge=1)
+    page_size: Optional[int] = Field(None, ge=1, le=1000)
+
+
+class ExplorePage(BaseModel):
+    """One page of the application (ledger.explore): values as text in minor units (null: missing or not applicable),
+    one state per cell as an index into states (source: input, received, rule, total, stored, missing or n/a; editable;
+    why; via; unit), and calculating when the numbers rules and contracts make are not yet caught up with the newest
+    commit (read again)."""
+    as_of_tx: int
+    calculating: bool
+    from_: str = Field(alias='from')
+    to: str
+    structure: dict[str, Any]
+    axes: dict[str, list[str]]
+    pov: list[dict[str, Any]]
+    rows: list[dict[str, Any]]
+    columns: list[dict[str, Any]]
+    values: list[list[Optional[str]]]
+    cells: list[list[int]]
+    states: list[dict[str, Any]]
+    units: dict[str, dict[str, Any]]
+    total_rows: int
+    page: int
+    page_size: int
+    read_ms: int
+
+
 class GridCell(BaseModel):
     row: dict[str, str] = Field(description="the row's key: dimension code to member code")
     column: dict[str, str] = Field(description="the column's key")
@@ -500,6 +539,40 @@ def create_app(settings: Settings) -> FastAPI:
         """Decision 149: save new values; a refusal names the cell of this request."""
         _, rows = call(request, login, 'select ledger.submit_grid(%s, %s, %s, %s, %s) as commit',
                        (str(body.request_id), grid, json.dumps([c.model_dump() for c in body.cells]), body.read_at, json.dumps(body.context)))
+        return Commit(commit=rows[0]['commit'])
+
+    def _app_bound(request: Request, login: str, app_code: str):
+        a = call(request, login, 'select ledger.application() a')[1][0]['a']
+        if not a or a['code'] != app_code:
+            raise Refusal(404, f'no application {app_code}')
+
+    @app.get('/v1/apps/{app_code}/catalogue', tags=['explore'], responses=R)
+    def explore_catalogue(request: Request, app_code: str, login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 233: what a screen needs to open the application with no grid chosen: every dimension with its top and
+        members in tree order, the scenarios, the models, and the view it opens on."""
+        _, rows = call(request, login, 'select ledger.explore_catalogue() c')
+        if rows[0]['c']['application']['code'] != app_code:
+            raise Refusal(404, f'no application {app_code}')
+        return rows[0]['c']
+
+    @app.post('/v1/apps/{app_code}/query', tags=['explore'], response_model=ExplorePage, responses=R)
+    def explore_query(request: Request, app_code: str, body: ExploreView = Body(...), login: str = Depends(who)):
+        """Decisions 233 to 236: one page of the whole application: any dimension on rows or columns, the rest in the point
+        of view, every model's measures together, read in one pass at one commit."""
+        v = body.model_dump(by_alias=True, exclude_none=True)
+        _, rows = call(request, login, 'select ledger.explore(%s) as p', (json.dumps(v),))
+        p = rows[0]['p']
+        if p.pop('application', None) != app_code:
+            raise Refusal(404, f'no application {app_code}')
+        return ExplorePage(**p)
+
+    @app.post('/v1/apps/{app_code}/cells', tags=['explore'], response_model=Commit, responses=R)
+    def explore_cells(request: Request, app_code: str, body: SubmitCells = Body(...), login: str = Depends(who)):
+        """Decision 236: save values typed in Explore through the one door (ledger.submit_grid with no grid); each cell
+        goes to the model its measure is typed into, or the Model its key names."""
+        _app_bound(request, login, app_code)
+        _, rows = call(request, login, 'select ledger.submit_grid(%s, null, %s, %s, %s) as commit',
+                       (str(body.request_id), json.dumps([c.model_dump() for c in body.cells]), body.read_at, json.dumps(body.context)))
         return Commit(commit=rows[0]['commit'])
 
     @app.post('/v1/grids/{grid}/spread-preview', tags=['grid'], responses=R)

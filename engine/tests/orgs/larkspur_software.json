@@ -1,0 +1,113 @@
+{
+  "org": "larkspur",
+  "name": "Larkspur Software",
+  "about": "A fictional software company that sells subscriptions. Built from an empty organisation: every dimension, measure, model, rule and number below is its own. Synthetic data only.",
+  "people": [{"name": "Admin", "clearance": "personal"}, {"name": "Planner", "clearance": "personal"}],
+  "calendar": {"fy_start_month": 1},
+  "fiscal_years": [2027],
+  "reporting_currency": "USD",
+  "model": {
+    "units": [{"code": "EA", "kind": "count", "scale": 2}, {"code": "PCT", "kind": "ratio", "scale": 4}],
+    "scenarios": [{"code": "Forecast", "class": "forecast"}, {"code": "Budget", "class": "plan"}],
+    "models": [{"code": "Workforce", "kind": "plan"}, {"code": "Subscriptions", "kind": "plan"},
+               {"code": "Opex", "kind": "plan"}, {"code": "CashFlow", "kind": "plan"}],
+    "dims": [{"code": "Department", "role": "custom", "slot": 1}, {"code": "Product", "role": "custom", "slot": 2}],
+    "link_types": [
+      {"code": "entity_rollup", "semantic": "hierarchy", "from": "Entity", "to": "Entity", "purpose": "management"},
+      {"code": "account_rollup", "semantic": "hierarchy", "from": "Account", "to": "Account", "purpose": "statement"},
+      {"code": "department_rollup", "semantic": "hierarchy", "from": "Department", "to": "Department", "purpose": "management"},
+      {"code": "product_rollup", "semantic": "hierarchy", "from": "Product", "to": "Product", "purpose": "management"},
+      {"code": "entity_controller", "semantic": "responsibility", "from": "Entity", "to_kind": "principal"}
+    ],
+    "links": [{"type": "entity_controller", "from": "Larkspur_Group", "to": "Planner"}, {"type": "entity_controller", "from": "Larkspur_Group", "to": "Admin"}],
+    "members": {
+      "Entity": [{"code": "Larkspur_Group", "attrs": {"currency": "USD"}}, {"code": "Larkspur_Inc", "attrs": {"currency": "USD"}}, {"code": "Larkspur_Labs", "attrs": {"currency": "USD"}}],
+      "Account": [
+        {"code": "Subscription_Revenue", "class": "revenue"},
+        {"code": "Salaries", "class": "expense"}, {"code": "Benefits", "class": "expense"},
+        {"code": "Software_Tools", "class": "expense"}, {"code": "Office_Rent", "class": "expense"}, {"code": "Marketing_Programs", "class": "expense"},
+        {"code": "Headcount", "class": "statistical", "measure": "count", "unit": "EA", "time": "average"},
+        {"code": "Avg_Salary", "class": "statistical", "measure": "price", "time": "last", "agg": "none"},
+        {"code": "Benefit_Rate", "class": "statistical", "measure": "ratio", "unit": "PCT", "time": "last", "agg": "none"},
+        {"code": "Customers", "class": "statistical", "measure": "count", "unit": "EA", "time": "last"},
+        {"code": "Price_Per_Customer", "class": "statistical", "measure": "price", "time": "last", "agg": "none"},
+        {"code": "CF_Receipts", "class": "statistical", "measure": "money", "time": "flow"},
+        {"code": "CF_Payroll_Paid", "class": "statistical", "measure": "money", "time": "flow"},
+        {"code": "CF_Supplier_Paid", "class": "statistical", "measure": "money", "time": "flow"}
+      ]
+    },
+    "trees": [
+      {"type": "entity_rollup", "tree": {"Larkspur_Group": ["Larkspur_Inc", "Larkspur_Labs"]}},
+      {"type": "department_rollup", "tree": {"All_Departments": {
+        "Product_Development": ["Engineering", "Design"],
+        "Go_To_Market": ["Sales", "Marketing", "Customer_Success"],
+        "General_Admin": ["Finance_Ops"]}}},
+      {"type": "product_rollup", "tree": {"All_Products": ["Core_Platform", "Insights_Addon"]}},
+      {"type": "account_rollup", "tree": {"Revenue": ["Subscription_Revenue"]}},
+      {"type": "account_rollup", "tree": {"Operating_Expense": {
+        "Personnel": ["Salaries", "Benefits"],
+        "Programs_And_Tools": ["Software_Tools", "Office_Rent", "Marketing_Programs"]}}},
+      {"type": "account_rollup", "tree": {"Net_Cash_Flow": ["CF_Receipts", "CF_Payroll_Paid", "CF_Supplier_Paid"]}}
+    ],
+    "model_accounts": {
+      "Workforce": {"input": ["Headcount", "Avg_Salary", "Benefit_Rate"], "calc": ["Salaries", "Benefits"]},
+      "Subscriptions": {"input": ["Customers", "Price_Per_Customer"], "calc": ["Subscription_Revenue"]},
+      "Opex": {"input": ["Software_Tools", "Office_Rent", "Marketing_Programs"], "receives": ["Salaries", "Benefits"]},
+      "CashFlow": {"receives": ["CF_Receipts", "CF_Payroll_Paid", "CF_Supplier_Paid"]}
+    },
+    "measure_qualifiers": [
+      {"measure": "Headcount", "dim": "Product", "requirement": "not_allowed"},
+      {"measure": "Avg_Salary", "dim": "Product", "requirement": "not_allowed"},
+      {"measure": "Benefit_Rate", "dim": "Product", "requirement": "not_allowed"},
+      {"measure": "Benefit_Rate", "dim": "Department", "requirement": "not_allowed"},
+      {"measure": "Salaries", "dim": "Product", "requirement": "not_allowed"},
+      {"measure": "Benefits", "dim": "Product", "requirement": "not_allowed"},
+      {"measure": "Software_Tools", "dim": "Product", "requirement": "not_allowed"},
+      {"measure": "Office_Rent", "dim": "Product", "requirement": "not_allowed"},
+      {"measure": "Marketing_Programs", "dim": "Product", "requirement": "not_allowed"},
+      {"measure": "Customers", "dim": "Department", "requirement": "not_allowed"},
+      {"measure": "Price_Per_Customer", "dim": "Department", "requirement": "not_allowed"},
+      {"measure": "Subscription_Revenue", "dim": "Department", "requirement": "not_allowed"}
+    ],
+    "definitions": [
+      {"kind": "rule", "code": "wf_salaries", "lang": "ulr", "source": "rule wf_salaries \"Pay: heads times average salary\"\n  model Workforce\n  Salaries = Headcount * Avg_Salary\nend"},
+      {"kind": "rule", "code": "wf_benefits", "lang": "ulr", "source": "rule wf_benefits \"Benefits: a rate of pay, set per company\"\n  model Workforce\n  Benefits = Salaries * Benefit_Rate[Department = none]\nend"},
+      {"kind": "rule", "code": "subs_revenue", "lang": "ulr", "source": "rule subs_revenue \"Subscription revenue: customers times price\"\n  model Subscriptions\n  Subscription_Revenue = Customers * Price_Per_Customer\nend"},
+      {"kind": "model_contract", "code": "wf_to_opex", "lang": "ulr", "source": "contract wf_to_opex \"Pay and benefits into operating expenses, by department\"\n  from Workforce to Opex\n  move Salaries -> Salaries, Benefits -> Benefits\n  timing same_month\nend"},
+      {"kind": "model_contract", "code": "opex_to_cash_payroll", "lang": "ulr", "source": "contract opex_to_cash_payroll \"Pay and benefits are paid in the month\"\n  from Opex to CashFlow\n  move Salaries -> CF_Payroll_Paid negate, Benefits -> CF_Payroll_Paid negate\n  grain all -> none\n  timing same_month\nend"},
+      {"kind": "model_contract", "code": "opex_to_cash_suppliers", "lang": "ulr", "source": "contract opex_to_cash_suppliers \"Suppliers are paid a month later\"\n  from Opex to CashFlow\n  move Software_Tools -> CF_Supplier_Paid negate, Office_Rent -> CF_Supplier_Paid negate, Marketing_Programs -> CF_Supplier_Paid negate\n  grain all -> none\n  timing lag 1\nend"},
+      {"kind": "model_contract", "code": "subs_to_cash", "lang": "ulr", "source": "contract subs_to_cash \"Customers pay a month after billing\"\n  from Subscriptions to CashFlow\n  move Subscription_Revenue -> CF_Receipts\n  grain all -> none\n  timing lag 1\nend"}
+    ]
+  },
+  "plan_files": [{"file": "larkspur_forecast_fy2027.json", "rows": [
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Headcount", "dims": {"Department": "Engineering"}, "unit": "EA", "from": "FY2027 P01", "values": ["20", "20", "20", "22", "22", "22", "24", "24", "24", "24", "24", "24"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Avg_Salary", "dims": {"Department": "Engineering"}, "unit": "USD", "from": "FY2027 P01", "values": ["11000.00", "11000.00", "11000.00", "11000.00", "11000.00", "11000.00", "11000.00", "11000.00", "11000.00", "11000.00", "11000.00", "11000.00"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Headcount", "dims": {"Department": "Design"}, "unit": "EA", "from": "FY2027 P01", "values": ["4", "4", "4", "4", "4", "4", "4", "4", "4", "4", "4", "4"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Avg_Salary", "dims": {"Department": "Design"}, "unit": "USD", "from": "FY2027 P01", "values": ["9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Headcount", "dims": {"Department": "Sales"}, "unit": "EA", "from": "FY2027 P01", "values": ["10", "10", "10", "10", "10", "10", "12", "12", "12", "12", "12", "12"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Avg_Salary", "dims": {"Department": "Sales"}, "unit": "USD", "from": "FY2027 P01", "values": ["8000.00", "8000.00", "8000.00", "8000.00", "8000.00", "8000.00", "8000.00", "8000.00", "8000.00", "8000.00", "8000.00", "8000.00"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Headcount", "dims": {"Department": "Marketing"}, "unit": "EA", "from": "FY2027 P01", "values": ["5", "5", "5", "5", "5", "5", "5", "5", "5", "5", "5", "5"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Avg_Salary", "dims": {"Department": "Marketing"}, "unit": "USD", "from": "FY2027 P01", "values": ["7500.00", "7500.00", "7500.00", "7500.00", "7500.00", "7500.00", "7500.00", "7500.00", "7500.00", "7500.00", "7500.00", "7500.00"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Headcount", "dims": {"Department": "Customer_Success"}, "unit": "EA", "from": "FY2027 P01", "values": ["6", "6", "6", "6", "6", "6", "6", "6", "6", "6", "6", "6"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Avg_Salary", "dims": {"Department": "Customer_Success"}, "unit": "USD", "from": "FY2027 P01", "values": ["6500.00", "6500.00", "6500.00", "6500.00", "6500.00", "6500.00", "6500.00", "6500.00", "6500.00", "6500.00", "6500.00", "6500.00"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Headcount", "dims": {"Department": "Finance_Ops"}, "unit": "EA", "from": "FY2027 P01", "values": ["4", "4", "4", "4", "4", "4", "4", "4", "4", "4", "4", "4"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Avg_Salary", "dims": {"Department": "Finance_Ops"}, "unit": "USD", "from": "FY2027 P01", "values": ["7000.00", "7000.00", "7000.00", "7000.00", "7000.00", "7000.00", "7000.00", "7000.00", "7000.00", "7000.00", "7000.00", "7000.00"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Benefit_Rate", "unit": "PCT", "from": "FY2027 P01", "values": ["20", "20", "20", "20", "20", "20", "20", "20", "20", "20", "20", "20"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Labs", "account": "Headcount", "dims": {"Department": "Engineering"}, "unit": "EA", "from": "FY2027 P01", "values": ["8", "8", "8", "8", "8", "8", "8", "8", "8", "8", "8", "8"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Labs", "account": "Avg_Salary", "dims": {"Department": "Engineering"}, "unit": "USD", "from": "FY2027 P01", "values": ["10500.00", "10500.00", "10500.00", "10500.00", "10500.00", "10500.00", "10500.00", "10500.00", "10500.00", "10500.00", "10500.00", "10500.00"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Labs", "account": "Headcount", "dims": {"Department": "Design"}, "unit": "EA", "from": "FY2027 P01", "values": ["2", "2", "2", "2", "2", "2", "2", "2", "2", "2", "2", "2"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Labs", "account": "Avg_Salary", "dims": {"Department": "Design"}, "unit": "USD", "from": "FY2027 P01", "values": ["9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00", "9000.00"]},
+    {"model": "Workforce", "scenario": "Forecast", "entity": "Larkspur_Labs", "account": "Benefit_Rate", "unit": "PCT", "from": "FY2027 P01", "values": ["18", "18", "18", "18", "18", "18", "18", "18", "18", "18", "18", "18"]},
+    {"model": "Opex", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Software_Tools", "dims": {"Department": "Engineering"}, "unit": "USD", "from": "FY2027 P01", "values": ["6000.00", "6000.00", "6000.00", "6000.00", "6000.00", "6000.00", "6000.00", "6000.00", "6000.00", "6000.00", "6000.00", "6000.00"]},
+    {"model": "Opex", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Software_Tools", "dims": {"Department": "Sales"}, "unit": "USD", "from": "FY2027 P01", "values": ["2500.00", "2500.00", "2500.00", "2500.00", "2500.00", "2500.00", "2500.00", "2500.00", "2500.00", "2500.00", "2500.00", "2500.00"]},
+    {"model": "Opex", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Software_Tools", "dims": {"Department": "Marketing"}, "unit": "USD", "from": "FY2027 P01", "values": ["1500.00", "1500.00", "1500.00", "1500.00", "1500.00", "1500.00", "1500.00", "1500.00", "1500.00", "1500.00", "1500.00", "1500.00"]},
+    {"model": "Opex", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Office_Rent", "dims": {"Department": "Finance_Ops"}, "unit": "USD", "from": "FY2027 P01", "values": ["18000.00", "18000.00", "18000.00", "18000.00", "18000.00", "18000.00", "18000.00", "18000.00", "18000.00", "18000.00", "18000.00", "18000.00"]},
+    {"model": "Opex", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Marketing_Programs", "dims": {"Department": "Marketing"}, "unit": "USD", "from": "FY2027 P01", "values": ["25000.00", "25000.00", "25000.00", "25000.00", "25000.00", "25000.00", "25000.00", "25000.00", "25000.00", "25000.00", "25000.00", "25000.00"]},
+    {"model": "Opex", "scenario": "Forecast", "entity": "Larkspur_Labs", "account": "Software_Tools", "dims": {"Department": "Engineering"}, "unit": "USD", "from": "FY2027 P01", "values": ["1800.00", "1800.00", "1800.00", "1800.00", "1800.00", "1800.00", "1800.00", "1800.00", "1800.00", "1800.00", "1800.00", "1800.00"]},
+    {"model": "Opex", "scenario": "Forecast", "entity": "Larkspur_Labs", "account": "Office_Rent", "dims": {"Department": "Engineering"}, "unit": "USD", "from": "FY2027 P01", "values": ["4000.00", "4000.00", "4000.00", "4000.00", "4000.00", "4000.00", "4000.00", "4000.00", "4000.00", "4000.00", "4000.00", "4000.00"]},
+    {"model": "Subscriptions", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Customers", "dims": {"Product": "Core_Platform"}, "unit": "EA", "from": "FY2027 P01", "values": ["400", "410", "420", "430", "440", "450", "460", "470", "480", "490", "500", "510"]},
+    {"model": "Subscriptions", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Price_Per_Customer", "dims": {"Product": "Core_Platform"}, "unit": "USD", "from": "FY2027 P01", "values": ["1200.00", "1200.00", "1200.00", "1200.00", "1200.00", "1200.00", "1200.00", "1200.00", "1200.00", "1200.00", "1200.00", "1200.00"]},
+    {"model": "Subscriptions", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Customers", "dims": {"Product": "Insights_Addon"}, "unit": "EA", "from": "FY2027 P01", "values": ["120", "125", "130", "135", "140", "145", "150", "155", "160", "165", "170", "175"]},
+    {"model": "Subscriptions", "scenario": "Forecast", "entity": "Larkspur_Inc", "account": "Price_Per_Customer", "dims": {"Product": "Insights_Addon"}, "unit": "USD", "from": "FY2027 P01", "values": ["300.00", "300.00", "300.00", "300.00", "300.00", "300.00", "300.00", "300.00", "300.00", "300.00", "300.00", "300.00"]}
+  ]}]
+}

@@ -1,0 +1,191 @@
+import { useEffect, useMemo, useState } from 'react';
+import * as api from './api.gen';
+import { format, parse } from './grid';
+
+// Phase G1, decisions 233 to 236: Explore opens the application itself, with no grid chosen. Every dimension starts in
+// the point of view at its top; drag any of them to rows or columns (or use its Place menu). Every model's measures read
+// together, each from its one source; a cell whose measure doesn't carry a dimension it stands below shows ·. Values
+// typed at an input cell are saved through the one door; numbers other models make from them move on the next read
+// (the page says Calculating while the calculation catches up). The screen computes no number: every value, total and
+// state comes from the database (ledger.explore).
+
+type Member = { code: string; parent?: string | null; depth: number; leaf?: boolean; grain?: string; year?: number; class?: string };
+type DimInfo = { dim: string; role: string; kind: string; top?: string; members: Member[] };
+type Catalogue = { application: { code: string; name: string }; dims: DimInfo[]; defaults: { scenario: string; from: string; to: string };
+  view: { rows: string[]; columns: string[]; pov: Record<string, string>; from: string; to: string; expanded: Record<string, string[] | string> } };
+type View = { rows: string[]; columns: string[]; pov: Record<string, string>; from: string; to: string; expanded: Record<string, string[] | string> };
+type Node = { depth: number; leaf: boolean; children: boolean; expanded: boolean; top: boolean };
+type Header = { key: Record<string, string>; nodes: Record<string, Node> };
+type State = { source: string; editable?: boolean; why?: string; via?: string; unit?: string; hidden?: boolean; mixed_units?: boolean };
+type Page = Omit<api.ExplorePage, 'rows' | 'columns' | 'states' | 'pov'> & { rows: Header[]; columns: Header[]; states: State[];
+  pov: { dim: string; member: string; top: boolean }[] };
+
+const MARK: Record<string, string> = { received: '⇠', rule: 'ƒ', 'n/a': '·' };
+const WHY: Record<string, string> = {
+  not_in_shape: 'This measure does not carry this dimension', not_at_write_grain: 'A total: open it to the leaves to type',
+  received_by_contract: 'Received from another model through a contract', calculated: 'Calculated by a rule',
+  not_an_input: 'Not typed into any model', actual_scenario: 'Actuals come from the ledger', not_typed: 'Loaded, not typed' };
+const year = (period: string) => parseInt(period.replace(/^\D*/, ''), 10);
+const label = (code: string) => code === '*' ? 'All' : code.replace(/_/g, ' ');
+
+export function Explore() {
+  const [cat, setCat] = useState<Catalogue | null>(null);
+  const [view, setView] = useState<View | null>(null);
+  const [page, setPage] = useState<Page | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [edits, setEdits] = useState<Record<string, { row: Record<string, string>; column: Record<string, string>; value: string | null }>>({});
+  const [editing, setEditing] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [drag, setDrag] = useState<string | null>(null);
+  const app = cat?.application.code;
+
+  useEffect(() => {
+    api.exploreCatalogue('main').then((c) => { const k = c as unknown as Catalogue; setCat(k); setView({ ...k.view }); })
+      .catch((e) => setErr((e as Error).message));
+  }, []);
+
+  // read the page; while the calculation catches up, read again (decision 236)
+  useEffect(() => {
+    if (!view || !app) return;
+    let live = true, tries = 0;
+    const read = () => api.exploreQuery(app, { rows: view.rows, columns: view.columns, pov: view.pov, expanded: view.expanded, from: view.from, to: view.to })
+      .then((p) => {
+        if (!live) return;
+        setPage(p as unknown as Page); setErr(null);
+        if (p.calculating && tries++ < 40) setTimeout(read, 500);
+      })
+      .catch((e) => live && setErr((e as Error).message));
+    read();
+    return () => { live = false; };
+  }, [view, app]);
+
+  const dims = useMemo(() => cat?.dims.map((d) => d.dim) ?? [], [cat]);
+  if (err && !page) return <p role="alert">{err}</p>;
+  if (!cat || !view) return <p>Opening the application…</p>;
+
+  const place = (d: string) => view.rows.includes(d) ? 'rows' : view.columns.includes(d) ? 'columns' : 'pov';
+  const move = (d: string, to: 'rows' | 'columns' | 'pov') => {
+    if (place(d) === to) return;
+    const rows = view.rows.filter((x) => x !== d), columns = view.columns.filter((x) => x !== d);
+    if (to === 'rows') rows.push(d);
+    if (to === 'columns') columns.push(d);
+    const pov = { ...view.pov };
+    if (to !== 'pov' && d !== 'Scenario') delete pov[d];
+    setEdits({}); setView({ ...view, rows, columns, pov });
+  };
+  const pick = (d: string, member: string) => {
+    const pov = { ...view.pov };
+    const info = cat.dims.find((x) => x.dim === d);
+    const top = info?.top ?? page?.pov.find((p) => p.dim === d && p.top)?.member;
+    if (!member || member === top) delete pov[d]; else pov[d] = member;
+    setEdits({}); setView({ ...view, pov });
+  };
+  const toggle = (d: string, code: string, open: boolean) => {
+    const cur = view.expanded[d];
+    const all = (cat.dims.find((x) => x.dim === d)?.members ?? []).filter((m) => m.leaf === false || m.grain === 'quarter' || m.grain === 'year').map((m) => m.code);
+    const list: string[] = cur === 'all' ? all : Array.isArray(cur) ? cur : (d === 'Period' ? [] : [cat.dims.find((x) => x.dim === d)?.top ?? '*']);
+    const next = open ? [...list.filter((x) => x !== code), code] : list.filter((x) => x !== code);
+    setView({ ...view, expanded: { ...view.expanded, [d]: next } });
+  };
+  const months = (cat.dims.find((x) => x.dim === 'Period')?.members ?? []).filter((m) => m.grain === 'period');
+  const keyText = (h: Header, axis: string[]) => axis.map((d) => h.key[d]).join('/');
+  const nChanges = Object.keys(edits).length;
+
+  const submit = async () => {
+    if (!page || !app) return;
+    const context: Record<string, string> = {};
+    for (const p of page.pov) if (!p.top || p.dim === 'Scenario') context[p.dim] = p.member;
+    delete context.Period;
+    try {
+      const r = await api.exploreCells(app, { request_id: crypto.randomUUID(), read_at: page.as_of_tx, context, cells: Object.values(edits) });
+      setEdits({}); setStatus(`Saved at commit ${r.commit}`); setView({ ...view });
+    } catch (e) { setStatus((e as Error).message); }
+  };
+
+  return (
+    <section className="explore">
+      <header className="toolbar">
+        <strong>{cat.application.name}</strong>
+        <label>From <select aria-label="From" value={view.from} onChange={(e) => setView({ ...view, from: e.target.value })}>
+          {months.map((m) => <option key={m.code}>{m.code}</option>)}</select></label>
+        <label>To <select aria-label="To" value={view.to} onChange={(e) => setView({ ...view, to: e.target.value })}>
+          {months.map((m) => <option key={m.code}>{m.code}</option>)}</select></label>
+        {page?.calculating && <span role="status" className="calculating">Calculating…</span>}
+      </header>
+      <div className="zones">
+        {(['pov', 'rows', 'columns'] as const).map((z) => (
+          <div key={z} className="zone" aria-label={z === 'pov' ? 'Point of view' : z === 'rows' ? 'Rows' : 'Columns'} role="list"
+               onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const d = drag ?? e.dataTransfer.getData('text/plain'); if (d) move(d, z); setDrag(null); }}>
+            <span className="zone-title">{z === 'pov' ? 'Point of view' : z === 'rows' ? 'Rows' : 'Columns'}</span>
+            {(z === 'pov' ? dims.filter((d) => place(d) === 'pov') : z === 'rows' ? view.rows : view.columns).map((d) => {
+              const info = cat.dims.find((x) => x.dim === d)!;
+              const member = page?.pov.find((p) => p.dim === d)?.member ?? view.pov[d] ?? info.top ?? '';
+              return <span key={d} role="listitem" className="chip" draggable aria-label={`Dimension ${d}`}
+                           onDragStart={(e) => { setDrag(d); e.dataTransfer.setData('text/plain', d); }}>
+                <span className="chip-name">{d}</span>
+                {z === 'pov' && <select aria-label={d} value={member} onChange={(e) => pick(d, e.target.value)}>
+                  {d === 'Period' && page && <option value={page.pov.find((p) => p.dim === 'Period' && p.top)?.member ?? ''}>{`${view.from} to ${view.to}`}</option>}
+                  {(d === 'Period' ? info.members.filter((m) => (m.year ?? 0) >= year(view.from) && (m.year ?? 0) <= year(view.to)) : info.members)
+                    .map((m) => <option key={m.code} value={m.code}>{'  '.repeat(m.depth)}{label(m.code)}</option>)}
+                </select>}
+                <select aria-label={`Place of ${d}`} value={z} onChange={(e) => move(d, e.target.value as 'rows' | 'columns' | 'pov')}>
+                  <option value="pov">point of view</option><option value="rows">rows</option><option value="columns">columns</option>
+                </select>
+              </span>;
+            })}
+          </div>
+        ))}
+      </div>
+      {err && <p role="alert">{err}</p>}
+      {page && <div className="scroller">
+        <table role="grid" aria-label="Explore" className="xgrid">
+          <thead><tr>
+            <th className="corner">{view.rows.join(' / ')}</th>
+            {page.columns.map((c, j) => <th key={String(j)} scope="col" data-col={keyText(c, view.columns)}>
+              {view.columns.map((d) => { const n = c.nodes?.[d]; return <span key={d} className="part" style={{ paddingLeft: (n?.depth ?? 0) * 6 }}>
+                {n?.children && <button className="twisty" aria-label={(n.expanded ? 'Close ' : 'Open ') + c.key[d]} onClick={() => toggle(d, c.key[d], !n.expanded)}>{n.expanded ? '▾' : '▸'}</button>}
+                {label(c.key[d])}</span>; })}
+            </th>)}
+          </tr></thead>
+          <tbody>{page.rows.map((r, i) => {
+            const rk = keyText(r, view.rows);
+            const total = view.rows.some((d) => r.nodes?.[d] && !r.nodes[d].leaf);
+            return <tr key={rk} className={total ? 'total' : undefined}>
+              <th scope="row" className="label" data-row={rk}>{view.rows.map((d) => { const n = r.nodes?.[d]; return <span key={d} className="part" style={{ paddingLeft: (n?.depth ?? 0) * 12 }}>
+                {n?.children && <button className="twisty" aria-label={(n.expanded ? 'Close ' : 'Open ') + r.key[d]} onClick={() => toggle(d, r.key[d], !n.expanded)}>{n.expanded ? '▾' : '▸'}</button>}
+                {label(r.key[d])}</span>; })}</th>
+              {page.columns.map((c, j) => {
+                const st = page.states[page.cells[i][j]] ?? { source: 'missing' };
+                const id = `${rk}|${keyText(c, view.columns)}`;
+                const scale = Number((st.unit ? page.units[st.unit]?.scale : undefined) ?? 2);
+                const ed = edits[id];
+                const shown = st.source === 'n/a' ? '·' : format(ed ? ed.value : page.values[i][j], scale);
+                const title = st.why ? WHY[st.why] ?? st.why : st.via ? `Received through ${st.via}` : undefined;
+                return <td key={String(j)} data-cell={id} data-source={st.source} title={title}
+                           className={[st.source === 'total' ? 'tot' : '', st.editable ? 'edit' : '', ed ? 'dirty' : '', st.source === 'n/a' ? 'na' : ''].join(' ')}
+                           onClick={() => st.editable && setEditing(id)}>
+                  {editing === id
+                    ? <input autoFocus aria-label="Cell value" defaultValue={shown}
+                             onKeyDown={(e) => {
+                               if (e.key === 'Escape') setEditing(null);
+                               if (e.key === 'Enter') {
+                                 const v = parse((e.target as HTMLInputElement).value, scale);
+                                 if (v === undefined) { setStatus('Not a number for this cell'); return; }
+                                 setEdits({ ...edits, [id]: { row: r.key, column: c.key, value: v } }); setEditing(null);
+                               }
+                             }} />
+                    : <>{ed && <span className="mark" aria-label="changed">●</span>}{st.source !== 'n/a' && MARK[st.source] && <span className="mark" aria-hidden>{MARK[st.source]}</span>}{shown}</>}
+                </td>;
+              })}
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>}
+      <footer className="actions">
+        <button disabled={nChanges === 0} onClick={submit}>{`Submit ${nChanges} change${nChanges === 1 ? '' : 's'}`}</button>
+        {status && <span role="status">{status}</span>}
+        {page && <span className="meta">At commit {page.as_of_tx} · {page.total_rows} rows · read in {page.read_ms} ms</span>}
+      </footer>
+    </section>
+  );
+}

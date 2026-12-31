@@ -1,0 +1,950 @@
+{
+ "org": "ridgeline",
+ "name": "Ridgeline Components",
+ "about": "A fictional manufacturer of drivetrain and hydraulic parts with three plants. Built from an empty organisation: every dimension, measure, model, rule and number below is its own. Synthetic data only.",
+ "people": [
+  {
+   "name": "Admin",
+   "clearance": "personal"
+  },
+  {
+   "name": "Planner",
+   "clearance": "personal"
+  }
+ ],
+ "calendar": {
+  "fy_start_month": 1
+ },
+ "fiscal_years": [
+  2027
+ ],
+ "reporting_currency": "USD",
+ "model": {
+  "units": [
+   {
+    "code": "EA",
+    "kind": "count",
+    "scale": 2
+   }
+  ],
+  "scenarios": [
+   {
+    "code": "Forecast",
+    "class": "forecast"
+   },
+   {
+    "code": "Budget",
+    "class": "plan"
+   }
+  ],
+  "models": [
+   {
+    "code": "Production",
+    "kind": "plan"
+   },
+   {
+    "code": "Workforce",
+    "kind": "plan"
+   },
+   {
+    "code": "Capex",
+    "kind": "plan"
+   },
+   {
+    "code": "Operations",
+    "kind": "plan"
+   },
+   {
+    "code": "CashFlow",
+    "kind": "plan"
+   }
+  ],
+  "dims": [
+   {
+    "code": "Plant",
+    "role": "custom",
+    "slot": 1
+   },
+   {
+    "code": "Product_Line",
+    "role": "custom",
+    "slot": 2
+   }
+  ],
+  "link_types": [
+   {
+    "code": "entity_rollup",
+    "semantic": "hierarchy",
+    "from": "Entity",
+    "to": "Entity",
+    "purpose": "management"
+   },
+   {
+    "code": "account_rollup",
+    "semantic": "hierarchy",
+    "from": "Account",
+    "to": "Account",
+    "purpose": "statement"
+   },
+   {
+    "code": "plant_rollup",
+    "semantic": "hierarchy",
+    "from": "Plant",
+    "to": "Plant",
+    "purpose": "management"
+   },
+   {
+    "code": "product_line_rollup",
+    "semantic": "hierarchy",
+    "from": "Product_Line",
+    "to": "Product_Line",
+    "purpose": "management"
+   },
+   {
+    "code": "entity_controller",
+    "semantic": "responsibility",
+    "from": "Entity",
+    "to_kind": "principal"
+   }
+  ],
+  "members": {
+   "Entity": [
+    {
+     "code": "Ridgeline_Group",
+     "attrs": {
+      "currency": "USD"
+     }
+    },
+    {
+     "code": "Ridgeline_Components_Inc",
+     "attrs": {
+      "currency": "USD"
+     }
+    }
+   ],
+   "Account": [
+    {
+     "code": "Units_Produced",
+     "class": "statistical",
+     "measure": "quantity",
+     "unit": "EA",
+     "time": "flow"
+    },
+    {
+     "code": "Material_Cost_Per_Unit",
+     "class": "statistical",
+     "measure": "price",
+     "time": "last",
+     "agg": "none"
+    },
+    {
+     "code": "Materials_Cost",
+     "class": "expense"
+    },
+    {
+     "code": "Operators",
+     "class": "statistical",
+     "measure": "count",
+     "unit": "EA",
+     "time": "average"
+    },
+    {
+     "code": "Monthly_Wage",
+     "class": "statistical",
+     "measure": "price",
+     "time": "last",
+     "agg": "none"
+    },
+    {
+     "code": "Wages",
+     "class": "expense"
+    },
+    {
+     "code": "Utilities",
+     "class": "expense"
+    },
+    {
+     "code": "Maintenance",
+     "class": "expense"
+    },
+    {
+     "code": "Depreciation",
+     "class": "expense"
+    },
+    {
+     "code": "Equipment_Spend",
+     "class": "statistical",
+     "measure": "money",
+     "time": "flow"
+    },
+    {
+     "code": "CF_Supplier_Paid",
+     "class": "statistical",
+     "measure": "money",
+     "time": "flow"
+    },
+    {
+     "code": "CF_Payroll_Paid",
+     "class": "statistical",
+     "measure": "money",
+     "time": "flow"
+    },
+    {
+     "code": "CF_Capex_Paid",
+     "class": "statistical",
+     "measure": "money",
+     "time": "flow"
+    }
+   ]
+  },
+  "trees": [
+   {
+    "type": "entity_rollup",
+    "tree": {
+     "Ridgeline_Group": [
+      "Ridgeline_Components_Inc"
+     ]
+    }
+   },
+   {
+    "type": "plant_rollup",
+    "tree": {
+     "All_Plants": {
+      "Midwest": [
+       "Toledo_Plant",
+       "Dayton_Plant"
+      ],
+      "South": [
+       "Huntsville_Plant"
+      ]
+     }
+    }
+   },
+   {
+    "type": "product_line_rollup",
+    "tree": {
+     "All_Product_Lines": {
+      "Drivetrain": [
+       "Gearboxes",
+       "Axles"
+      ],
+      "Hydraulics": [
+       "Pumps"
+      ]
+     }
+    }
+   },
+   {
+    "type": "account_rollup",
+    "tree": {
+     "Cost_Of_Production": {
+      "Direct_Costs": [
+       "Materials_Cost",
+       "Wages"
+      ],
+      "Plant_Overhead": [
+       "Utilities",
+       "Maintenance",
+       "Depreciation"
+      ]
+     }
+    }
+   },
+   {
+    "type": "account_rollup",
+    "tree": {
+     "Net_Cash_Flow": [
+      "CF_Supplier_Paid",
+      "CF_Payroll_Paid",
+      "CF_Capex_Paid"
+     ]
+    }
+   }
+  ],
+  "links": [
+   {
+    "type": "entity_controller",
+    "from": "Ridgeline_Group",
+    "to": "Planner"
+   },
+   {
+    "type": "entity_controller",
+    "from": "Ridgeline_Group",
+    "to": "Admin"
+   }
+  ],
+  "model_accounts": {
+   "Production": {
+    "input": [
+     "Units_Produced",
+     "Material_Cost_Per_Unit"
+    ],
+    "calc": [
+     "Materials_Cost"
+    ]
+   },
+   "Workforce": {
+    "input": [
+     "Operators",
+     "Monthly_Wage"
+    ],
+    "calc": [
+     "Wages"
+    ]
+   },
+   "Capex": {
+    "input": [
+     "Equipment_Spend"
+    ]
+   },
+   "Operations": {
+    "input": [
+     "Utilities",
+     "Maintenance"
+    ],
+    "receives": [
+     "Materials_Cost",
+     "Wages",
+     "Depreciation"
+    ]
+   },
+   "CashFlow": {
+    "receives": [
+     "CF_Supplier_Paid",
+     "CF_Payroll_Paid",
+     "CF_Capex_Paid"
+    ]
+   }
+  },
+  "measure_qualifiers": [
+   {
+    "measure": "Operators",
+    "dim": "Product_Line",
+    "requirement": "not_allowed"
+   },
+   {
+    "measure": "Monthly_Wage",
+    "dim": "Product_Line",
+    "requirement": "not_allowed"
+   },
+   {
+    "measure": "Wages",
+    "dim": "Product_Line",
+    "requirement": "not_allowed"
+   },
+   {
+    "measure": "Utilities",
+    "dim": "Product_Line",
+    "requirement": "not_allowed"
+   },
+   {
+    "measure": "Maintenance",
+    "dim": "Product_Line",
+    "requirement": "not_allowed"
+   },
+   {
+    "measure": "Equipment_Spend",
+    "dim": "Product_Line",
+    "requirement": "not_allowed"
+   },
+   {
+    "measure": "Depreciation",
+    "dim": "Product_Line",
+    "requirement": "not_allowed"
+   }
+  ],
+  "definitions": [
+   {
+    "kind": "rule",
+    "code": "prod_materials",
+    "lang": "ulr",
+    "source": "rule prod_materials \"Materials: units made times material cost per unit\"\n  model Production\n  Materials_Cost = Units_Produced * Material_Cost_Per_Unit\nend"
+   },
+   {
+    "kind": "rule",
+    "code": "wf_wages",
+    "lang": "ulr",
+    "source": "rule wf_wages \"Wages: operators times monthly wage\"\n  model Workforce\n  Wages = Operators * Monthly_Wage\nend"
+   },
+   {
+    "kind": "model_contract",
+    "code": "prod_to_ops",
+    "lang": "ulr",
+    "source": "contract prod_to_ops \"Materials into plant costs, by plant and product line\"\n  from Production to Operations\n  move Materials_Cost -> Materials_Cost\n  timing same_month\nend"
+   },
+   {
+    "kind": "model_contract",
+    "code": "wf_to_ops",
+    "lang": "ulr",
+    "source": "contract wf_to_ops \"Wages into plant costs, by plant\"\n  from Workforce to Operations\n  move Wages -> Wages\n  timing same_month\nend"
+   },
+   {
+    "kind": "model_contract",
+    "code": "capex_to_ops",
+    "lang": "ulr",
+    "source": "contract capex_to_ops \"Equipment depreciated over 60 months from the month after\"\n  from Capex to Operations\n  move Equipment_Spend -> Depreciation\n  timing straight_line 60 after 1\nend"
+   },
+   {
+    "kind": "model_contract",
+    "code": "ops_to_cash_suppliers",
+    "lang": "ulr",
+    "source": "contract ops_to_cash_suppliers \"Suppliers are paid a month later\"\n  from Operations to CashFlow\n  move Materials_Cost -> CF_Supplier_Paid negate, Utilities -> CF_Supplier_Paid negate, Maintenance -> CF_Supplier_Paid negate\n  grain all -> none\n  timing lag 1\nend"
+   },
+   {
+    "kind": "model_contract",
+    "code": "ops_to_cash_payroll",
+    "lang": "ulr",
+    "source": "contract ops_to_cash_payroll \"Wages are paid in the month\"\n  from Operations to CashFlow\n  move Wages -> CF_Payroll_Paid negate\n  grain all -> none\n  timing same_month\nend"
+   },
+   {
+    "kind": "model_contract",
+    "code": "capex_to_cash",
+    "lang": "ulr",
+    "source": "contract capex_to_cash \"Equipment is paid in the month it is bought\"\n  from Capex to CashFlow\n  move Equipment_Spend -> CF_Capex_Paid negate\n  grain all -> none\n  timing same_month\nend"
+   }
+  ]
+ },
+ "plan_files": [
+  {
+   "file": "ridgeline_forecast_fy2027.json",
+   "rows": [
+    {
+     "model": "Production",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Units_Produced",
+     "dims": {
+      "Plant": "Toledo_Plant",
+      "Product_Line": "Gearboxes"
+     },
+     "unit": "EA",
+     "from": "FY2027 P01",
+     "values": [
+      "1200",
+      "1200",
+      "1200",
+      "1200",
+      "1200",
+      "1200",
+      "1200",
+      "1200",
+      "1200",
+      "1200",
+      "1200",
+      "1200"
+     ]
+    },
+    {
+     "model": "Production",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Material_Cost_Per_Unit",
+     "dims": {
+      "Plant": "Toledo_Plant",
+      "Product_Line": "Gearboxes"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "85.00",
+      "85.00",
+      "85.00",
+      "85.00",
+      "85.00",
+      "85.00",
+      "85.00",
+      "85.00",
+      "85.00",
+      "85.00",
+      "85.00",
+      "85.00"
+     ]
+    },
+    {
+     "model": "Production",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Units_Produced",
+     "dims": {
+      "Plant": "Toledo_Plant",
+      "Product_Line": "Axles"
+     },
+     "unit": "EA",
+     "from": "FY2027 P01",
+     "values": [
+      "800",
+      "800",
+      "800",
+      "800",
+      "800",
+      "800",
+      "800",
+      "800",
+      "800",
+      "800",
+      "800",
+      "800"
+     ]
+    },
+    {
+     "model": "Production",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Material_Cost_Per_Unit",
+     "dims": {
+      "Plant": "Toledo_Plant",
+      "Product_Line": "Axles"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00"
+     ]
+    },
+    {
+     "model": "Production",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Units_Produced",
+     "dims": {
+      "Plant": "Dayton_Plant",
+      "Product_Line": "Axles"
+     },
+     "unit": "EA",
+     "from": "FY2027 P01",
+     "values": [
+      "600",
+      "600",
+      "600",
+      "600",
+      "600",
+      "600",
+      "600",
+      "600",
+      "600",
+      "600",
+      "600",
+      "600"
+     ]
+    },
+    {
+     "model": "Production",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Material_Cost_Per_Unit",
+     "dims": {
+      "Plant": "Dayton_Plant",
+      "Product_Line": "Axles"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00",
+      "60.00"
+     ]
+    },
+    {
+     "model": "Production",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Units_Produced",
+     "dims": {
+      "Plant": "Huntsville_Plant",
+      "Product_Line": "Pumps"
+     },
+     "unit": "EA",
+     "from": "FY2027 P01",
+     "values": [
+      "900",
+      "900",
+      "900",
+      "900",
+      "900",
+      "900",
+      "900",
+      "900",
+      "900",
+      "900",
+      "900",
+      "900"
+     ]
+    },
+    {
+     "model": "Production",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Material_Cost_Per_Unit",
+     "dims": {
+      "Plant": "Huntsville_Plant",
+      "Product_Line": "Pumps"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "110.00",
+      "110.00",
+      "110.00",
+      "110.00",
+      "110.00",
+      "110.00",
+      "110.00",
+      "110.00",
+      "110.00",
+      "110.00",
+      "110.00",
+      "110.00"
+     ]
+    },
+    {
+     "model": "Workforce",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Operators",
+     "dims": {
+      "Plant": "Toledo_Plant"
+     },
+     "unit": "EA",
+     "from": "FY2027 P01",
+     "values": [
+      "40",
+      "40",
+      "40",
+      "40",
+      "40",
+      "40",
+      "40",
+      "40",
+      "40",
+      "40",
+      "40",
+      "40"
+     ]
+    },
+    {
+     "model": "Workforce",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Monthly_Wage",
+     "dims": {
+      "Plant": "Toledo_Plant"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "4800.00",
+      "4800.00",
+      "4800.00",
+      "4800.00",
+      "4800.00",
+      "4800.00",
+      "4800.00",
+      "4800.00",
+      "4800.00",
+      "4800.00",
+      "4800.00",
+      "4800.00"
+     ]
+    },
+    {
+     "model": "Operations",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Utilities",
+     "dims": {
+      "Plant": "Toledo_Plant"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "22000.00",
+      "22000.00",
+      "22000.00",
+      "22000.00",
+      "22000.00",
+      "22000.00",
+      "22000.00",
+      "22000.00",
+      "22000.00",
+      "22000.00",
+      "22000.00",
+      "22000.00"
+     ]
+    },
+    {
+     "model": "Operations",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Maintenance",
+     "dims": {
+      "Plant": "Toledo_Plant"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "9000.00",
+      "9000.00",
+      "9000.00",
+      "9000.00",
+      "9000.00",
+      "9000.00",
+      "9000.00",
+      "9000.00",
+      "9000.00",
+      "9000.00",
+      "9000.00",
+      "9000.00"
+     ]
+    },
+    {
+     "model": "Workforce",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Operators",
+     "dims": {
+      "Plant": "Dayton_Plant"
+     },
+     "unit": "EA",
+     "from": "FY2027 P01",
+     "values": [
+      "25",
+      "25",
+      "25",
+      "25",
+      "25",
+      "25",
+      "25",
+      "25",
+      "25",
+      "25",
+      "25",
+      "25"
+     ]
+    },
+    {
+     "model": "Workforce",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Monthly_Wage",
+     "dims": {
+      "Plant": "Dayton_Plant"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "4600.00",
+      "4600.00",
+      "4600.00",
+      "4600.00",
+      "4600.00",
+      "4600.00",
+      "4600.00",
+      "4600.00",
+      "4600.00",
+      "4600.00",
+      "4600.00",
+      "4600.00"
+     ]
+    },
+    {
+     "model": "Operations",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Utilities",
+     "dims": {
+      "Plant": "Dayton_Plant"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "14000.00",
+      "14000.00",
+      "14000.00",
+      "14000.00",
+      "14000.00",
+      "14000.00",
+      "14000.00",
+      "14000.00",
+      "14000.00",
+      "14000.00",
+      "14000.00",
+      "14000.00"
+     ]
+    },
+    {
+     "model": "Operations",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Maintenance",
+     "dims": {
+      "Plant": "Dayton_Plant"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "6000.00",
+      "6000.00",
+      "6000.00",
+      "6000.00",
+      "6000.00",
+      "6000.00",
+      "6000.00",
+      "6000.00",
+      "6000.00",
+      "6000.00",
+      "6000.00",
+      "6000.00"
+     ]
+    },
+    {
+     "model": "Workforce",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Operators",
+     "dims": {
+      "Plant": "Huntsville_Plant"
+     },
+     "unit": "EA",
+     "from": "FY2027 P01",
+     "values": [
+      "30",
+      "30",
+      "30",
+      "30",
+      "30",
+      "30",
+      "30",
+      "30",
+      "30",
+      "30",
+      "30",
+      "30"
+     ]
+    },
+    {
+     "model": "Workforce",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Monthly_Wage",
+     "dims": {
+      "Plant": "Huntsville_Plant"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "4400.00",
+      "4400.00",
+      "4400.00",
+      "4400.00",
+      "4400.00",
+      "4400.00",
+      "4400.00",
+      "4400.00",
+      "4400.00",
+      "4400.00",
+      "4400.00",
+      "4400.00"
+     ]
+    },
+    {
+     "model": "Operations",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Utilities",
+     "dims": {
+      "Plant": "Huntsville_Plant"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "18000.00",
+      "18000.00",
+      "18000.00",
+      "18000.00",
+      "18000.00",
+      "18000.00",
+      "18000.00",
+      "18000.00",
+      "18000.00",
+      "18000.00",
+      "18000.00",
+      "18000.00"
+     ]
+    },
+    {
+     "model": "Operations",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Maintenance",
+     "dims": {
+      "Plant": "Huntsville_Plant"
+     },
+     "unit": "USD",
+     "from": "FY2027 P01",
+     "values": [
+      "7500.00",
+      "7500.00",
+      "7500.00",
+      "7500.00",
+      "7500.00",
+      "7500.00",
+      "7500.00",
+      "7500.00",
+      "7500.00",
+      "7500.00",
+      "7500.00",
+      "7500.00"
+     ]
+    },
+    {
+     "model": "Capex",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Equipment_Spend",
+     "dims": {
+      "Plant": "Toledo_Plant"
+     },
+     "unit": "USD",
+     "from": "FY2027 P03",
+     "values": [
+      "360000.00"
+     ]
+    },
+    {
+     "model": "Capex",
+     "scenario": "Forecast",
+     "entity": "Ridgeline_Components_Inc",
+     "account": "Equipment_Spend",
+     "dims": {
+      "Plant": "Huntsville_Plant"
+     },
+     "unit": "USD",
+     "from": "FY2027 P06",
+     "values": [
+      "240000.00"
+     ]
+    }
+   ]
+  }
+ ]
+}

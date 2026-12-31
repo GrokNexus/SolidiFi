@@ -1,4 +1,5 @@
-"""The universal default model. Every tenant gets this on day one, whatever the industry. A company extends it
+"""The universal default model: a template an organisation may pick (decision 232), never there unless picked; an
+organisation starts empty (ulp.onboard). Picked, it works on day one, whatever the industry. A company extends it
 (packs/<company>.py) and never edits it. Everything here is data applied by ulp.pack.Loader through DML.
 
 Booked grain (claim slots): Entity, Account, Flow, Origin, Counterparty + d1 CostCentre, d2 Product, d3 Project,
@@ -335,7 +336,10 @@ PACK = {
                    'Below_Line': ['Interest', 'Tax', 'NCI_Income', 'IC_Diff_PL', 'IC_Diff_Dividend', 'Deferred_Tax_Credit', 'Hyperinflation_NMP']}},
             'STAT': ['Headcount', 'FTE', 'Hours', 'IC_Margin', 'Units_Sold', 'Fuel_Litres', 'Electricity_kWh',
                      'Avg_Salary', 'Benefit_Rate', 'Price_Per_Unit'],
-            'PLAN_CASH_FLOW': ['CF_Receipts', 'CF_Payroll_Paid', 'CF_Supplier_Paid', 'CF_Capex_Paid', 'CF_Net'],
+            'PLAN_CASH_FLOW': ['CF_Receipts', 'CF_Payroll_Paid', 'CF_Supplier_Paid', 'CF_Capex_Paid'],
+            # the plan's net cash flow is the rule cf_net over the lines above, so it is not one of them: under the same
+            # parent it counted twice in the parent's total (found by Explore, phase G1)
+            'PLAN_NET_CASH': ['CF_Net'],
             'FUNCTIONAL_PL': ['PL_Cost_of_Sales', 'PL_Research_Development', 'PL_Sales_Marketing', 'PL_General_Admin', 'PL_Operations']}},
         {'type': 'book_rollup', 'tree': {'MGMT': ['LEDGER', 'MGMT_ADJ'], 'LOCAL': {'LOCAL_BASE': ['LOCAL_ADJ']}, 'TAX': ['TAX_ADJ']}},
     ],
@@ -420,6 +424,13 @@ PACK = {
          'seed': 'carry_forward', 'owner': 'vendor'},
     ],
     'external_systems': [{'code': 'ERP', 'kind': 'erp'}, {'code': 'FILE', 'kind': 'file_drop'}],
+    # decision 234: the shape of the plan's measures where it is not the whole application's: the dimensions each does not
+    # carry (a received measure carries what its contract keeps, read from the contract itself)
+    'measure_qualifiers': [
+        *[{'measure': m, 'dim': d, 'requirement': 'not_allowed'} for m in ('Rent', 'Travel_Expense', 'Other_Opex') for d in ('Position',)],
+        *[{'measure': 'Benefit_Rate', 'dim': d, 'requirement': 'not_allowed'} for d in ('CostCentre', 'Position')],
+        *[{'measure': 'CF_Net', 'dim': d, 'requirement': 'not_allowed'} for d in ('CostCentre', 'Product', 'Project', 'Position')],
+    ],
     'model_accounts': {
         'Workforce': {'input': ['Headcount', 'Avg_Salary', 'Benefit_Rate'], 'calc': ['Salaries', 'Benefits']},
         'Revenue': {'input': ['Units_Sold', 'Price_Per_Unit'], 'calc': ['Revenue']},

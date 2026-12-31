@@ -240,6 +240,277 @@
     "title": "Commit",
     "type": "object"
    },
+   "ExplorePage": {
+    "description": "One page of the application (ledger.explore): values as text in minor units (null: missing or not applicable),\none state per cell as an index into states (source: input, received, rule, total, stored, missing or n/a; editable;\nwhy; via; unit), and calculating when the numbers rules and contracts make are not yet caught up with the newest\ncommit (read again).",
+    "properties": {
+     "as_of_tx": {
+      "title": "As Of Tx",
+      "type": "integer"
+     },
+     "axes": {
+      "additionalProperties": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "title": "Axes",
+      "type": "object"
+     },
+     "calculating": {
+      "title": "Calculating",
+      "type": "boolean"
+     },
+     "cells": {
+      "items": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "title": "Cells",
+      "type": "array"
+     },
+     "columns": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Columns",
+      "type": "array"
+     },
+     "from": {
+      "title": "From",
+      "type": "string"
+     },
+     "page": {
+      "title": "Page",
+      "type": "integer"
+     },
+     "page_size": {
+      "title": "Page Size",
+      "type": "integer"
+     },
+     "pov": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Pov",
+      "type": "array"
+     },
+     "read_ms": {
+      "title": "Read Ms",
+      "type": "integer"
+     },
+     "rows": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "states": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "States",
+      "type": "array"
+     },
+     "structure": {
+      "additionalProperties": true,
+      "title": "Structure",
+      "type": "object"
+     },
+     "to": {
+      "title": "To",
+      "type": "string"
+     },
+     "total_rows": {
+      "title": "Total Rows",
+      "type": "integer"
+     },
+     "units": {
+      "additionalProperties": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Units",
+      "type": "object"
+     },
+     "values": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Values",
+      "type": "array"
+     }
+    },
+    "required": [
+     "as_of_tx",
+     "calculating",
+     "from",
+     "to",
+     "structure",
+     "axes",
+     "pov",
+     "rows",
+     "columns",
+     "values",
+     "cells",
+     "states",
+     "units",
+     "total_rows",
+     "page",
+     "page_size",
+     "read_ms"
+    ],
+    "title": "ExplorePage",
+    "type": "object"
+   },
+   "ExploreView": {
+    "description": "Decisions 233 to 236: a view over the whole application (no grid definition). Every field is optional.",
+    "properties": {
+     "columns": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the dimensions on the columns (default: Period)",
+      "title": "Columns"
+     },
+     "cut": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "read as at this commit",
+      "title": "Cut"
+     },
+     "expanded": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "description": "dimension code to the members shown open, or \"all\"",
+      "title": "Expanded",
+      "type": "object"
+     },
+     "from": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "first month of the span",
+      "title": "From"
+     },
+     "page": {
+      "default": 1,
+      "minimum": 1.0,
+      "title": "Page",
+      "type": "integer"
+     },
+     "page_size": {
+      "anyOf": [
+       {
+        "maximum": 1000.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Page Size"
+     },
+     "pov": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "dimension code to the member every cell reads at; a dimension not named sits at its top (Scenario at the default, Model at \"*\": each measure from its one source)",
+      "title": "Pov",
+      "type": "object"
+     },
+     "rows": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the dimensions on the rows, outer first (default: Account)",
+      "title": "Rows"
+     },
+     "suppress": {
+      "anyOf": [
+       {
+        "pattern": "^(missing|none)$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "\"missing\" (default) hides rows with nothing in them",
+      "title": "Suppress"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "last month of the span",
+      "title": "To"
+     }
+    },
+    "title": "ExploreView",
+    "type": "object"
+   },
    "GridCell": {
     "properties": {
      "column": {
@@ -1031,6 +1302,247 @@
  },
  "openapi": "3.1.0",
  "paths": {
+  "/v1/apps/{app_code}/catalogue": {
+   "get": {
+    "description": "Decision 233: what a screen needs to open the application with no grid chosen: every dimension with its top and\nmembers in tree order, the scenarios, the models, and the view it opens on.",
+    "operationId": "explore_catalogue_v1_apps__app_code__catalogue_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app_code",
+      "required": true,
+      "schema": {
+       "title": "App Code",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Explore Catalogue V1 Apps  App Code  Catalogue Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Explore Catalogue",
+    "tags": [
+     "explore"
+    ]
+   }
+  },
+  "/v1/apps/{app_code}/cells": {
+   "post": {
+    "description": "Decision 236: save values typed in Explore through the one door (ledger.submit_grid with no grid); each cell\ngoes to the model its measure is typed into, or the Model its key names.",
+    "operationId": "explore_cells_v1_apps__app_code__cells_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app_code",
+      "required": true,
+      "schema": {
+       "title": "App Code",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SubmitCells"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Commit"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Explore Cells",
+    "tags": [
+     "explore"
+    ]
+   }
+  },
+  "/v1/apps/{app_code}/query": {
+   "post": {
+    "description": "Decisions 233 to 236: one page of the whole application: any dimension on rows or columns, the rest in the point\nof view, every model's measures together, read in one pass at one commit.",
+    "operationId": "explore_query_v1_apps__app_code__query_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app_code",
+      "required": true,
+      "schema": {
+       "title": "App Code",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExploreView"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExplorePage"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Explore Query",
+    "tags": [
+     "explore"
+    ]
+   }
+  },
   "/v1/catalogue/health": {
    "get": {
     "operationId": "catalogue_health_v1_catalogue_health_get",
