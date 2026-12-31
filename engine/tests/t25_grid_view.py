@@ -735,6 +735,28 @@ def meridian(R):
         s.q("update ul.change_set set status = 'withdrawn' where tenant_id = ul.t() and change_set_id = %s", (c_,))
     s.commit()
 
+    # ---------------------------------------------------------------- 208: the preview's before and after by basis
+    bb = [list(r_) for r_ in s.q("select tree, node, depth, basis, scenario, fiscal_year, unit, before, after, change from ul.cs_basis(%s)", (csl,))]
+    mover_pl = s.q("""select (select code from ul.unit u where u.tenant_id = ul.t() and u.unit_id = c.unit_id), sum(c.amount)
+        from ul.claim c join ul.period p on p.tenant_id = c.tenant_id and p.period_id = c.period_id
+        join ul.account_class a on a.tenant_id = c.tenant_id and a.account_id = c.account_id and a.tx_to is null
+        join ul.scenario sc on sc.tenant_id = c.tenant_id and sc.scenario_id = c.scenario_id and sc.scenario_class = 'plan' and sc.purpose = 'main'
+        where c.tenant_id = ul.t() and p.fiscal_year = 2026 and c.workspace_id is null and a.statement_class in ('revenue', 'expense')
+          and c.d1 = (select member_id from ul.member where tenant_id = ul.t() and code = %s)
+          and not exists (select 1 from ul.claim_retraction x where x.tenant_id = c.tenant_id and x.scenario_class = c.scenario_class
+                          and x.fiscal_year = c.fiscal_year and x.claim_id = c.claim_id)
+        group by 1""", (mover_l,))
+    plan_rows = [r_ for r_ in bb if r_[3] == 'plan']
+    ch = {(r_[1], r_[6]): r_[7:10] for r_ in plan_rows}
+    PB = R['preview_by_basis'] = {}
+    # the group it leaves changes by its plan; the group it joins gains it (with no figure there before in that unit, its
+    # before is missing and so is its change, never zero); the top of the tree does not change
+    PB['the_plan_moves_with_the_cost_centre'] = dict(mover=mover_pl, rows=plan_rows[:12],
+        ok=bool(mover_pl) and all(ch[('CCG_OpsUS', u)][2] == -int(v) and ch[(eu_grp, u)][1] == int(v) + int(ch[(eu_grp, u)][0] or 0)
+                                  and (ch[(eu_grp, u)][2] is None) == (ch[(eu_grp, u)][0] is None) for u, v in mover_pl)
+           and all(r_[9] == 0 for r_ in plan_rows if r_[2] == 0))
+    pv_ = ap.execute("select ledger.cs_preview(%s)", (csl,)).fetchone()[0]; ap.commit()
+    PB['the_preview_carries_it'] = dict(rows=len(pv_.get('by_basis', [])), ok=len(pv_.get('by_basis', [])) == len(bb) and 'consumers' in pv_)
     # ---------------------------------------------------------------- 208: compare today with after through the request
     Cz = R['compare'] = {}
     cp_ = view(ap, 'opex_tree', {'structure': 'as_of', 'compare': {'with': [str(csl)]}})
