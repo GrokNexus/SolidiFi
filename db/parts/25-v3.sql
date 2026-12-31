@@ -8205,6 +8205,12 @@ begin
     if coalesce(p_t[pos], '') <> ')' then raise exception 'selector: a bracket is not closed' using errcode = 'UL422'; end if;
     pos := pos + 1; ast := a; return;
   end if;
+  -- decision 225: changed since a date: the member's properties, state or place in a tree written by a commit on or after it
+  if lower(tok) = 'changed' and lower(coalesce(p_t[pos + 1], '')) = 'since' then
+    if p_t[pos + 2] is null or (ul.sel_lit(p_t[pos + 2]) #>> '{}') !~ '^\d{4}-\d{2}-\d{2}$' then
+      raise exception 'selector: changed since takes a date, such as "2026-10-01"' using errcode = 'UL422'; end if;
+    ast := jsonb_build_object('changed_since', ul.sel_lit(p_t[pos + 2]) #>> '{}'); pos := pos + 3; return;
+  end if;
   if lower(tok) in ('member', 'children', 'descendants', 'idescendants', 'leaves') and p_t[pos + 1] = '(' then
     if p_t[pos + 3] is distinct from ')' or p_t[pos + 2] is null then
       raise exception 'selector: %(X) names one member', lower(tok) using errcode = 'UL422'; end if;
@@ -8264,6 +8270,13 @@ begin
   if p_ast ? 'op' then
     if p_ast->>'op' = 'not' then return '(not coalesce(' || ul.sel_sql(p_ast->'arg', p_dim) || ', false))'; end if;
     return '(' || ul.sel_sql(p_ast->'args'->0, p_dim) || ' ' || (p_ast->>'op') || ' ' || ul.sel_sql(p_ast->'args'->1, p_dim) || ')';
+  end if;
+  if p_ast ? 'changed_since' then
+    s := quote_literal(p_ast->>'changed_since') || '::date';
+    return format('exists (select 1 from ul.commit_log k where k.tenant_id = ul.t() and k.at >= %1$s and ('
+      || 'exists (select 1 from ul.member_attr x where x.tenant_id = ul.t() and x.member_id = b.member_id and k.tx in (x.tx_from, x.tx_to)) '
+      || 'or exists (select 1 from ul.member_state x where x.tenant_id = ul.t() and x.member_id = b.member_id and k.tx in (x.tx_from, x.tx_to)) '
+      || 'or exists (select 1 from ul.link x where x.tenant_id = ul.t() and x.change_set_id is null and x.from_member_id = b.member_id and k.tx in (x.tx_from, x.tx_to))))', s);
   end if;
   if p_ast ? 'set' then
     s := quote_literal(p_ast->>'of');

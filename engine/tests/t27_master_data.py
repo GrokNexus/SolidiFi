@@ -149,6 +149,10 @@ def main():
                                                ok=sel('code like "CC_*"') == sorted(m for m in tree6 if m.startswith('CC_'))
                                                   and sel('code like "CC_*" and not (ancestor = ALL_CC)') == [])
     X['level'] = dict(got=sel('level = 1'), ok=sel('level = 1') == sorted(m for m, p in tree6.items() if p and tree6.get(p) is None))
+    t_since = s.one("select current_date")
+    X['changed_since_a_date'] = dict(got=sel(f'changed since "{t_since}" and region = "AMER"', '2026-02-01'),
+        ok=set(sel(f'changed since "{t_since}" and region = "AMER"', '2026-02-01')) >= {g1} and sel(f'changed since "{t_since + timedelta(days=2)}"', '2026-02-01') == [])
+    X['changed_since_takes_a_date'] = refused(s, "select * from ul.member_select(1, 'CostCentre', 'changed since \"soon\"', '2026-06-30')", (), 'takes a date')
     X['in_a_list'] = dict(got=sel('region in ("EMEA", "APAC") and leaf'),
                           ok=sel('region in ("EMEA", "APAC") and leaf') == sorted(m for m, p in tree6.items() if p in (g1, g2) and m.startswith('CC_')))
     X['a_broken_selector_names_its_fault'] = refused(s, "select * from ul.member_select(1, 'CostCentre', %s, '2026-06-30')", ('leaf and',), 'missing at its end')
