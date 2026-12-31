@@ -114,15 +114,21 @@ export function Explore() {
       </header>
       <div className="zones">
         {(['pov', 'rows', 'columns'] as const).map((z) => (
-          <div key={z} className="zone" aria-label={z === 'pov' ? 'Point of view' : z === 'rows' ? 'Rows' : 'Columns'} role="list"
-               onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const d = drag ?? e.dataTransfer.getData('text/plain'); if (d) move(d, z); setDrag(null); }}>
+          <div key={z} className={drag ? 'zone dropping' : 'zone'} data-zone={z} aria-label={z === 'pov' ? 'Point of view' : z === 'rows' ? 'Rows' : 'Columns'} role="list">
             <span className="zone-title">{z === 'pov' ? 'Point of view' : z === 'rows' ? 'Rows' : 'Columns'}</span>
             {(z === 'pov' ? dims.filter((d) => place(d) === 'pov') : z === 'rows' ? view.rows : view.columns).map((d) => {
               const info = cat.dims.find((x) => x.dim === d)!;
               const member = page?.pov.find((p) => p.dim === d)?.member ?? view.pov[d] ?? info.top ?? '';
-              return <span key={d} role="listitem" className="chip" draggable aria-label={`Dimension ${d}`}
-                           onDragStart={(e) => { setDrag(d); e.dataTransfer.setData('text/plain', d); }}>
-                <span className="chip-name">{d}</span>
+              // dragged with pointer events (mouse, pen and touch alike): press the name, let go over a zone
+              return <span key={d} role="listitem" className={drag === d ? 'chip dragged' : 'chip'} aria-label={`Dimension ${d}`}>
+                <span className="chip-name"
+                      onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrag(d); }}
+                      onPointerUp={(e) => {
+                        const zone = (document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-zone]') as HTMLElement | null)?.dataset.zone;
+                        if (zone === 'rows' || zone === 'columns' || zone === 'pov') move(d, zone);
+                        setDrag(null);
+                      }}
+                      onPointerCancel={() => setDrag(null)}>{d}</span>
                 {z === 'pov' && <select aria-label={d} value={member} onChange={(e) => pick(d, e.target.value)}>
                   {d === 'Period' && page && <option value={page.pov.find((p) => p.dim === 'Period' && p.top)?.member ?? ''}>{`${view.from} to ${view.to}`}</option>}
                   {(d === 'Period' ? info.members.filter((m) => (m.year ?? 0) >= year(view.from) && (m.year ?? 0) <= year(view.to)) : info.members)
