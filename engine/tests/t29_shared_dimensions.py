@@ -1,0 +1,128 @@
+"""Shared dimensions, step SD0, decisions 237 to 239 (Pentatope's "Start it", 2026-12-31): a dimension belongs to the
+organisation's library and an application binds it.
+
+237 one library per organisation: a dimension can sit there before any application uses it, its code is unique in the
+organisation (a second "Entity" is refused, with a pointer to the one already there), and an application's own (local)
+dimension stays invisible to other applications until it is promoted to the library; 238 one binding per application
+and dimension, carrying the claim slot, so one library dimension can sit in a different slot in each application, a
+binding is never removed and its slot never moves; 239 a model and a tree can use only dimensions bound in their
+application.
+
+Proven on Larkspur Software (built from its document, tests/orgs/) plus a second application, Larkspur Workforce, made
+here in the same organisation. Synthetic data only."""
+import sys, os, json
+sys.path.insert(0, os.environ.get('UL_ROOT', '.'))
+from tests.common import *
+from tests.explore_orgs import build_orgs
+
+RESULTS = 'results'
+
+
+def refused(s, sql, args, needle):
+    """True when the statement is refused with an error that contains needle; the session is rolled back either way."""
+    try:
+        s.q(sql, args)
+        s.rollback()
+        return dict(ok=False, error=None)
+    except Exception as x:
+        s.rollback()
+        return dict(ok=needle in str(x), error=str(x).splitlines()[0])
+
+
+def dims(s, app):
+    return {r[0]: (r[1], r[2]) for r in s.q("select code, dim_id, slot from ul.dim where tenant_id = ul.t() and application_id = %s", (app,))}
+
+
+def main():
+    R = {}
+    (doc, s), = build_orgs(files=('larkspur_software.json',))
+    app1 = s.one("select application_id from ul.application where tenant_id = ul.t()")
+    unit = s.one("select reporting_unit_id from ul.application where tenant_id = ul.t() and application_id = %s", (app1,))
+    s.q("insert into ul.application (tenant_id, application_id, code, name, calendar_id, reporting_unit_id) values (ul.t(), 2, 'workforce', 'Larkspur Workforce', 1, %s)", (unit,))
+    s.commit()
+    d1 = dims(s, app1)
+
+    # ------------------------------------------------------------------ 237: one library, codes unique in it
+    L = R['library'] = {}
+    lib = s.one("select ul.library_dimensions()")
+    L['every_dimension_of_the_first_application_is_a_library_dimension'] = dict(
+        got=[(x['code'], x['owner'], [b['application'] for b in x['bound_in']]) for x in lib],
+        ok=sorted(x['code'] for x in lib) == sorted(d1) and all(x['owner'] == 'library' and [b['application'] for b in x['bound_in']] == ['main'] for x in lib))
+    region = s.one("select ul.library_dimension('Region', 'custom')"); s.commit()
+    lib = {x['code']: x for x in s.one("select ul.library_dimensions()")}
+    L['a_dimension_can_sit_in_the_library_before_any_application_binds_it'] = dict(
+        got=lib.get('Region'), ok=lib.get('Region', {}).get('bound_in') == [] and 'Region' not in dims(s, app1) and 'Region' not in dims(s, 2))
+    L['a_second_entity_is_refused_and_names_the_one_there'] = refused(
+        s, "insert into ul.dim (tenant_id, dim_id, application_id, code, role) values (ul.t(), 900, 2, 'Entity', 'entity')", None,
+        'already has a dimension coded Entity')
+    L['the_library_refuses_a_second_code_too'] = refused(s, "select ul.library_dimension('Department', 'custom')", None, 'already has a dimension coded Department')
+
+    # ------------------------------------------------------------------ 238: bind, with this application's slots
+    B = R['binding'] = {}
+    for code, slot in (('Entity', None), ('Account', None), ('Flow', None), ('Origin', None), ('Department', 3), ('Region', 1)):
+        s.q("select ul.bind_dimension(2, %s, %s::smallint)", (code, slot))
+    s.commit()
+    d2 = dims(s, 2)
+    B['the_second_application_reads_the_same_dimensions'] = dict(
+        got={k: d2[k] for k in ('Entity', 'Account', 'Department')},
+        ok=all(d2[k][0] == d1[k][0] for k in ('Entity', 'Account', 'Department')))
+    members = lambda app, code: [r[0] for r in s.q("""select m.member_id from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+                                                       where m.tenant_id = ul.t() and d.application_id = %s and d.code = %s order by 1""", (app, code))]
+    B['and_the_same_members'] = dict(n=len(members(app1, 'Department')),
+                                     ok=members(app1, 'Department') == members(2, 'Department') and len(members(2, 'Department')) > 0
+                                     and members(app1, 'Entity') == members(2, 'Entity'))
+    B['department_is_slot_1_in_main_and_slot_3_in_workforce'] = dict(got=[d1['Department'][1], d2['Department'][1]],
+                                                                       ok=(d1['Department'][1], d2['Department'][1]) == (1, 3))
+    B['region_is_in_workforce_only'] = dict(ok='Region' in d2 and 'Region' not in dims(s, app1))
+    lib = {x['code']: x for x in s.one("select ul.library_dimensions()")}
+    B['the_library_lists_both_bindings'] = dict(got=lib['Department']['bound_in'],
+                                                ok=lib['Department']['bound_in'] == [{'application': 'main', 'slot': 1}, {'application': 'workforce', 'slot': 3}])
+    B['binding_twice_is_refused'] = refused(s, "select ul.bind_dimension(2, 'Entity')", None, 'already bound')
+    B['a_binding_is_never_removed'] = refused(s, "delete from ul.app_dimension where tenant_id = ul.t() and application_id = 2 and dim_id = %s",
+                                              (d2['Region'][0],), 'never removed')
+    B['a_slot_never_moves'] = refused(s, "update ul.dim set slot = 4 where tenant_id = ul.t() and application_id = 2 and code = 'Department'", None, 'slot never moves')
+    B['slot_11_still_refused'] = refused(s, "select ul.bind_dimension(2, 'Product', 11::smallint)", None, 'dim_slot_check')
+    B['one_entity_per_application'] = refused(
+        s, "insert into ul.dim (tenant_id, dim_id, application_id, code, role) values (ul.t(), 901, 2, 'Entity2', 'entity')", None, 'dim_one_conformed_role')
+
+    # ------------------------------------------------------------------ 237: a local dimension, then promoted
+    P = R['local_dimension'] = {}
+    nid = s.one("select max(dim_id) + 1 from ul.dim_def where tenant_id = ul.t()")
+    s.q("insert into ul.dim (tenant_id, dim_id, application_id, code, role, slot, owner_application_id) values (ul.t(), %s, 2, 'Hiring_wave', 'custom', 2, 2)", (nid,))
+    s.commit()
+    lib = {x['code']: x for x in s.one("select ul.library_dimensions()")}
+    P['owned_by_workforce'] = dict(got=lib['Hiring_wave']['owner'], ok=lib['Hiring_wave']['owner'] == 'workforce')
+    P['main_cannot_bind_it'] = refused(s, "select ul.bind_dimension(%s, 'Hiring_wave', 5::smallint)", (app1,), 'belongs to application workforce')
+    s.q("update ul.dim_def set owner_application_id = null where tenant_id = ul.t() and code = 'Hiring_wave'"); s.commit()
+    s.q("select ul.bind_dimension(%s, 'Hiring_wave', 5::smallint)", (app1,)); s.commit()
+    P['promoted_then_main_binds_it'] = dict(ok='Hiring_wave' in dims(s, app1))
+    P['a_library_dimension_never_moves_back_into_one_application'] = refused(
+        s, "update ul.dim_def set owner_application_id = 2 where tenant_id = ul.t() and code = 'Hiring_wave'", None, 'never moves into one application')
+
+    # ------------------------------------------------------------------ 239: models and trees use bound dimensions only
+    M = R['models_and_trees'] = {}
+    s.q("insert into ul.model (tenant_id, model_id, application_id, code, kind) values (ul.t(), 90, 2, 'Headcount', 'plan')")
+    vt = ('(,)', s.one("select max(tx) from ul.commit_log where tenant_id = ul.t()"))
+    s.q("insert into ul.model_dimension (tenant_id, model_id, application_id, dim_id, valid, tx_from) values (ul.t(), 90, 2, %s, %s::daterange, %s)",
+        (d2['Department'][0], vt[0], vt[1]))
+    s.commit()
+    M['a_workforce_model_uses_the_library_department'] = dict(ok=s.one("select count(*) from ul.model_dimension where tenant_id = ul.t() and model_id = 90") == 1)
+    M['a_dimension_not_bound_in_workforce_is_refused'] = refused(
+        s, "insert into ul.model_dimension (tenant_id, model_id, application_id, dim_id, valid, tx_from) values (ul.t(), 90, 2, %s, %s::daterange, %s)",
+        (d1['Product'][0], vt[0], vt[1]), 'model_dimension_bound_fkey')
+    cols = [r[0] for r in s.q("""select column_name from information_schema.columns where table_schema = 'ul' and table_name = 'link_type'
+                                  and is_generated = 'NEVER' order by ordinal_position""")]
+    pick = lambda over: ', '.join(over.get(c, c) for c in cols)
+    lt = s.one("""select link_type_id from ul.link_type where tenant_id = ul.t() and application_id = %s and from_dim_id = %s and to_dim_id = %s limit 1""",
+               (app1, d1['Department'][0], d1['Department'][0]))
+    nlt = s.one("select max(link_type_id) + 1 from ul.link_type where tenant_id = ul.t()")
+    sql = f"insert into ul.link_type ({', '.join(cols)}) select {pick({'link_type_id': '%s', 'application_id': '2', 'code': chr(39) + 'WF_TREE' + chr(39)})} from ul.link_type where tenant_id = ul.t() and link_type_id = %s"
+    s.q(sql, (nlt, lt)); s.commit()
+    M['workforce_keeps_its_own_tree_over_the_library_department'] = dict(ok=s.one("select count(*) from ul.link_type where tenant_id = ul.t() and application_id = 2 and code = 'WF_TREE'") == 1)
+    sql2 = f"insert into ul.link_type ({', '.join(cols)}) select {pick({'link_type_id': '%s', 'application_id': '2', 'code': chr(39) + 'WF_PRODUCT' + chr(39), 'from_dim_id': '%s', 'to_dim_id': '%s'})} from ul.link_type where tenant_id = ul.t() and link_type_id = %s"
+    M['a_tree_on_a_dimension_not_bound_in_workforce_is_refused'] = refused(s, sql2, (nlt + 1, d1['Product'][0], d1['Product'][0], lt), 'not bound in this application')
+    return finish(R, f'{RESULTS}/t29_shared_dimensions.json')
+
+
+if __name__ == '__main__':
+    sys.exit(main())

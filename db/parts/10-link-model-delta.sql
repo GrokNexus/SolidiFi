@@ -188,12 +188,12 @@ begin
     raise exception 'driver link type % needs its driver account, declared once on the type', new.code; end if;
   if new.semantic = 'equivalence' then new.max_per_to := 1; end if;
   if new.from_dim_id is not null then
-    select * into fd from ul.dim where tenant_id = new.tenant_id and dim_id = new.from_dim_id;
-    if fd.application_id <> new.application_id then raise exception 'from dimension is in another application'; end if;
+    select * into fd from ul.dim where tenant_id = new.tenant_id and dim_id = new.from_dim_id and application_id = new.application_id;
+    if not found then raise exception 'from dimension is not bound in this application'; end if;   -- decision 238
   end if;
   if new.to_dim_id is not null then
-    select * into td from ul.dim where tenant_id = new.tenant_id and dim_id = new.to_dim_id;
-    if td.application_id <> new.application_id then raise exception 'to dimension is in another application'; end if;
+    select * into td from ul.dim where tenant_id = new.tenant_id and dim_id = new.to_dim_id and application_id = new.application_id;
+    if not found then raise exception 'to dimension is not bound in this application'; end if;
   end if;
   if new.semantic = 'ownership' and (fd.role <> 'entity' or td.role <> 'entity') then
     raise exception 'ownership links run entity -> entity'; end if;
