@@ -26,6 +26,21 @@ export async function readMs(page: Page, view: Record<string, unknown>) {
 // onto the zone's title, then wait until the chip sits in that zone.
 export async function dragDim(page: Page, dim: string, zone: 'Rows' | 'Columns' | 'Point of view') {
   const target = page.getByRole('list', { name: zone });
+  await page.evaluate(() => {
+    const w = window as unknown as { __ev: string[] }; w.__ev = [];
+    for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'dragstart'])
+      window.addEventListener(t, (e) => { const p = e as PointerEvent; if (t !== 'pointermove' || w.__ev.length < 40) w.__ev.push(`${t} ${Math.round(p.clientX)},${Math.round(p.clientY)} ${(e.target as HTMLElement)?.className ?? ''}`); }, true);
+  });
   await page.getByRole('listitem', { name: `Dimension ${dim}` }).locator('.chip-name').dragTo(target.locator('.zone-title'));
-  await expect(target.getByRole('listitem', { name: `Dimension ${dim}` })).toBeVisible();
+  try {
+    await expect(target.getByRole('listitem', { name: `Dimension ${dim}` })).toBeVisible({ timeout: 3000 });
+  } catch (e) {
+    // what the browser saw, for the CI log
+    console.log('dragDim events', await page.evaluate(() => (window as unknown as { __ev: string[] }).__ev.join(' | ')));
+    console.log('dragDim zones', await page.locator('.zones').evaluate((z) => z.outerHTML.slice(0, 3000)));
+    const s = await page.getByRole('listitem', { name: `Dimension ${dim}` }).locator('.chip-name').boundingBox();
+    const t = await target.locator('.zone-title').boundingBox();
+    console.log('dragDim boxes', JSON.stringify({ s, t }));
+    throw e;
+  }
 }
