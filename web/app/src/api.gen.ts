@@ -165,6 +165,10 @@ export const gridView = (grid: string, body: GridView) =>
 export const health = () =>
   call<Record<string, unknown>>('GET', `/v1/health`);
 
+/** Library */
+export const library = () =>
+  call<Record<string, unknown>>('GET', `/v1/library`);
+
 /** Me */
 export const me = () =>
   call<Person>('GET', `/v1/me`);

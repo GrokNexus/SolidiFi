@@ -14,6 +14,7 @@ import sys, os, json
 sys.path.insert(0, os.environ.get('UL_ROOT', '.'))
 from tests.common import *
 from tests.explore_orgs import build_orgs
+from tests.t28_explore import person
 
 RESULTS = 'results'
 
@@ -121,6 +122,16 @@ def main():
     M['workforce_keeps_its_own_tree_over_the_library_department'] = dict(ok=s.one("select count(*) from ul.link_type where tenant_id = ul.t() and application_id = 2 and code = 'WF_TREE'") == 1)
     sql2 = f"insert into ul.link_type ({', '.join(cols)}) select {pick({'link_type_id': '%s', 'application_id': '2', 'code': chr(39) + 'WF_PRODUCT' + chr(39), 'from_dim_id': '%s', 'to_dim_id': '%s'})} from ul.link_type where tenant_id = ul.t() and link_type_id = %s"
     M['a_tree_on_a_dimension_not_bound_in_workforce_is_refused'] = refused(s, sql2, (nlt + 1, d1['Product'][0], d1['Product'][0], lt), 'not bound in this application')
+    # ------------------------------------------------------------------ the Library page's read (ledger.library)
+    W = R['library_page'] = {}
+    c = person(s, doc)
+    lp = c.execute('select ledger.library()').fetchone()[0]; c.commit()
+    by = {x['code']: x for x in lp['dimensions']}
+    W['signed_in_to_main_with_two_applications'] = dict(got=[lp['application'], [a['code'] for a in lp['applications']]],
+                                                        ok=lp['application'] == 'main' and [a['code'] for a in lp['applications']] == ['main', 'workforce'])
+    W['department_used_by_both_in_their_own_columns'] = dict(got=by['Department']['bound_in'],
+                                                              ok=by['Department']['bound_in'] == [{'application': 'main', 'slot': 1}, {'application': 'workforce', 'slot': 3}])
+    W['region_shows_workforce_only'] = dict(got=by['Region']['bound_in'], ok=by['Region']['bound_in'] == [{'application': 'workforce', 'slot': 1}] and by['Region']['owner'] == 'library')
     return finish(R, f'{RESULTS}/t29_shared_dimensions.json')
 
 

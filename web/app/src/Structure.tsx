@@ -18,10 +18,10 @@ type Page = { dimension: string; code: string; date: string; state: string; labe
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const today = () => new Date().toISOString().slice(0, 10);
 
-export function Structure() {
+export function Structure({ initial = null }: { initial?: string | null } = {}) {
   const dims = useQuery({ queryKey: ['structure-dims'], queryFn: () => api.structureDimensions() as Promise<unknown> as Promise<Dim[]> });
   const periods = useQuery({ queryKey: ['model'], queryFn: () => api.model() as Promise<{ periods: { label: string; grain: string; ends: string }[] }> });
-  const [dim, setDim] = useState<string | null>(null);
+  const [dim, setDim] = useState<string | null>(initial);
   const [tree, setTree] = useState<string | null>(null);
   const [member, setMember] = useState<string | null>(null);
   const [date, setDate] = useState(today());

@@ -16,13 +16,14 @@ import uvicorn
 from tests.t23_gateway import seed
 from tests.demo_opex import demo_opex
 from solidifi_api.app import create_app
-from tests.explore_orgs import build_orgs, bind_people
+from tests.explore_orgs import build_orgs, bind_people, second_application
 from tests.t14_ledger_api import su
 from ulp import calcd
 
 s, st, ccs = seed('webdev', web_dist=os.path.join(REPO, 'web', 'app', 'dist'))
 demo_opex(s)
 orgs = build_orgs()
+second_application(dict((d['org'], so) for d, so in orgs)['larkspur'])   # decision 237: the Library page shows two applications
 a0 = su()
 for doc, so in orgs:
     st.dev_logins.update(bind_people(a0, doc, so))

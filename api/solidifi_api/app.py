@@ -510,6 +510,12 @@ def create_app(settings: Settings) -> FastAPI:
         _, rows = call(request, login, 'select ledger.structure_dimensions(%s::date) d', (date,))
         return rows[0]['d']
 
+    @app.get('/v1/library', tags=['structure'], responses=R)
+    def library(request: Request, login: str = Depends(who)) -> dict[str, Any]:
+        """The organisation's library (decision 237): every dimension, whose it is, its members and the applications that use it."""
+        _, rows = call(request, login, 'select ledger.library() l')
+        return rows[0]['l']
+
     @app.get('/v1/dimensions/{dimension}/members/{code}', tags=['structure'], responses=R)
     def member_page(request: Request, dimension: str, code: str, date: Optional[str] = None, login: str = Depends(who)) -> dict[str, Any]:
         """A member's page: state, labels, dated attributes, its parent and placements in each tree, open requests."""

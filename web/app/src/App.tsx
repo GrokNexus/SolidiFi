@@ -5,6 +5,7 @@ import { Grid } from './Grid';
 import { Build } from './Build';
 import { Structure } from './Structure';
 import { Explore } from './Explore';
+import { Library } from './Library';
 import './grid.css';
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true } } });
@@ -33,7 +34,8 @@ function Shell({ person, onSignOut }: { person: string; onSignOut: () => void })
   // decision 205: Build mode holds the Build workspace; Plan mode the grids
   const q = new URLSearchParams(location.search).get('mode');
   // phase G1: Explore opens the application itself; it is where an organisation with no grids starts
-  const [chosen, setMode] = useState<'explore' | 'plan' | 'build' | 'structure' | null>(q === 'build' || q === 'structure' || q === 'explore' || q === 'plan' ? q : null);
+  const [chosen, setMode] = useState<'explore' | 'plan' | 'build' | 'structure' | 'library' | null>(q === 'build' || q === 'structure' || q === 'explore' || q === 'plan' || q === 'library' ? q : null);
+  const [pick, setPick] = useState<string | null>(null);   // a dimension opened from the Library
   const mode = chosen ?? (m.isSuccess && grids.length === 0 ? 'explore' : 'plan');
   return (
     <main>
@@ -43,6 +45,7 @@ function Shell({ person, onSignOut }: { person: string; onSignOut: () => void })
         <button aria-pressed={mode === 'plan'} onClick={() => setMode('plan')}>Plan</button>
         <button aria-pressed={mode === 'build'} onClick={() => setMode('build')}>Build</button>
         <button aria-pressed={mode === 'structure'} onClick={() => setMode('structure')}>Structure</button>
+        <button aria-pressed={mode === 'library'} onClick={() => setMode('library')}>Library</button>
         {mode === 'plan' && <label>Grid <select aria-label="Grid" value={open ?? ''} onChange={(e) => setGrid(e.target.value)}>
           {grids.map((g) => <option key={g.code} value={g.code}>{g.title}{g.form ? ' (form)' : ''}</option>)}</select></label>}
         <button onClick={onSignOut}>Sign out</button>
@@ -51,7 +54,8 @@ function Shell({ person, onSignOut }: { person: string; onSignOut: () => void })
       {mode === 'explore' && <Explore />}
       {mode === 'plan' && open && <Grid key={open} grid={open} />}
       {mode === 'build' && <Build />}
-      {mode === 'structure' && <Structure />}
+      {mode === 'structure' && <Structure key={pick ?? ''} initial={pick} />}
+      {mode === 'library' && <Library onOpen={(d) => { setPick(d); setMode('structure'); }} />}
     </main>
   );
 }
