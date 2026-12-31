@@ -8397,7 +8397,7 @@ begin
   if cardinality(codes) = 0 then raise exception 'selector "%" picks no member of % on %', p_selector, p_dim, d using errcode = 'UL422'; end if;
   if not (p_action ? 'set' or p_action ? 'clear' or p_action ? 'move_under' or p_action ? 'copy' or p_action ? 'lookup' or p_action ? 'retire'
           or p_action ? 'insert_level' or p_action ? 'remove_level' or p_action ? 'reparent' or p_action ? 'add_like' or p_action ? 'rename'
-          or p_action ? 'formula') then
+          or p_action ? 'formula' or p_action ? 'copy_subtree') then
     raise exception 'an operation sets an attribute, sets one by a formula, clears one to inherited, copies one, sets one from a table, renames by a pattern, retires members, adds one like another, moves or reparents members, or inserts or removes a level' using errcode = 'UL422'; end if;
   tree := coalesce(tree, p_action->'insert_level'->>'tree', p_action->'remove_level'->>'tree', p_action->'reparent'->>'tree');
   if p_action ? 'reparent' then
@@ -8503,6 +8503,27 @@ begin
       items := items + 1;
     end loop;
     perform set_config('ul.change_op', '', true);
+  elsif p_action ? 'copy_subtree' then
+    -- decision 216: copy a subtree to another tree of the dimension: each selected member is placed under the parent the
+    -- action names (or at the top), and every member below it in the source tree under the same parent as there
+    v_lt := ul.lt(c.application_id, p_action->'copy_subtree'->>'from_tree');
+    if v_lt is null or ul.lt(c.application_id, p_action->'copy_subtree'->>'to_tree') is null then
+      raise exception 'a copy names the tree it reads (from_tree) and the tree it writes (to_tree)' using errcode = 'UL422'; end if;
+    foreach m in array codes loop
+      mid := (select member_id from ul.member where tenant_id = ul.t() and dim_id = v_dim and code = m);
+      if p_action->'copy_subtree'->>'parent' is not null then
+        perform ul.ci_stage(p_cs, 'link', 'add', jsonb_build_object('type', p_action->'copy_subtree'->>'to_tree', 'from', m, 'to', p_action->'copy_subtree'->>'parent'),
+                            '{}', 'copy of ' || m, p_author, p_evidence);
+        items := items + 1;
+      end if;
+      for tl in select ul.member_code(l.from_member_id) ch_code, ul.member_code(l.to_member_id) par_code
+                from ul.closure(v_lt, d) cl join ul.links_at(d) l on l.link_type_id = v_lt and l.from_member_id = cl.descendant_id
+                where cl.ancestor_id = mid order by cl.depth, 1 loop
+        perform ul.ci_stage(p_cs, 'link', 'add', jsonb_build_object('type', p_action->'copy_subtree'->>'to_tree', 'from', tl.ch_code, 'to', tl.par_code),
+                            '{}', 'copy of ' || m, p_author, p_evidence);
+        items := items + 1;
+      end loop;
+    end loop;
   elsif p_action ? 'formula' then
     -- decision 215: set by formula: {"attr", "case": [{"when": condition, "then": value}, ...], "else": value}. Each member
     -- takes the value of the first condition (a selector, 225) it meets; with no else, a member that meets none is left as it is

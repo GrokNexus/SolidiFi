@@ -139,7 +139,7 @@
     "properties": {
      "action": {
       "additionalProperties": true,
-      "description": "{\"set\": {\"attr\", \"value\"}}, {\"formula\": {\"attr\", \"case\": [{\"when\", \"then\"}], \"else\"}}, {\"clear\": attr}, {\"copy\": {\"from\", \"to\"}}, {\"lookup\": {\"attr\", \"table\"}}, {\"rename\": {\"attr\", \"pattern\", \"replace\"}}, {\"retire\": true}, {\"add_like\": {\"code\"}}, {\"move_under\": {\"parent\", \"tree\"}}, {\"reparent\": {\"tree\", \"table\"}}, {\"insert_level\": {\"tree\", \"code\", \"parent\"}} or {\"remove_level\": {\"tree\"}}",
+      "description": "{\"set\": {\"attr\", \"value\"}}, {\"formula\": {\"attr\", \"case\": [{\"when\", \"then\"}], \"else\"}}, {\"clear\": attr}, {\"copy\": {\"from\", \"to\"}}, {\"lookup\": {\"attr\", \"table\"}}, {\"rename\": {\"attr\", \"pattern\", \"replace\"}}, {\"retire\": true}, {\"add_like\": {\"code\"}}, {\"move_under\": {\"parent\", \"tree\"}}, {\"reparent\": {\"tree\", \"table\"}}, {\"insert_level\": {\"tree\", \"code\", \"parent\"}}, {\"remove_level\": {\"tree\"}} or {\"copy_subtree\": {\"from_tree\", \"to_tree\", \"parent\"}}",
       "title": "Action",
       "type": "object"
      },

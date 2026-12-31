@@ -441,6 +441,16 @@ def main():
     F['and_not_in_the_middle_of_a_period'] = held(k11, '2026-06-15') == []
     k12 = staged('A note outside the tree', '2027-06-01', {'set': {'attr': 'region_note', 'value': 'not a move'}}, f'member({tmpl})')
     F['a_set_that_does_not_touch_the_tree_is_not_held'] = held(k12, '2026-06-28') == []
+    # ---------------------------------------------------------------- 216: copy a subtree to another tree (last: a second tree makes
+    # every read of the dimension name its tree)
+    La.apply({'link_types': [{'code': 'cc_alt', 'semantic': 'hierarchy', 'from': 'CostCentre', 'to': 'CostCentre'}]}, 'a second tree'); s.commit()
+    k18 = s.one("select ul.cs_open(1, 'structure', 'Copy a group to the second tree', '2026-06-01', %s)", (A,))
+    r18 = s.one("select ul.cs_stage_op(%s, 'CostCentre', %s, %s, %s)", (k18, f'member({g2})', json.dumps({'tree': 'cc_rollup', 'copy_subtree': {'from_tree': 'cc_rollup', 'to_tree': 'cc_alt'}}), A))
+    go(k18)
+    src = sorted(map(tuple, s.q("select member, parent from ul.structure_export(1, 'cc_rollup', '2026-06-15') where %s = any(path) and member <> %s", (g2, g2))))
+    dst = sorted(map(tuple, s.q("select member, parent from ul.structure_export(1, 'cc_alt', '2026-06-15') where member <> %s", (g2,))))
+    O['copy_a_subtree_to_another_tree'] = dict(result=r18, source=src, copy=dst, ok=bool(src) and src == dst
+        and s.one("select parent from ul.structure_export(1, 'cc_alt', '2026-06-15') where member = %s", (g2,)) is None)
     return finish(R, f'{RESULTS}/t27_master_data.json')
 
 
