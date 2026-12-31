@@ -71,6 +71,10 @@ export const csApply = (cs: string) =>
 export const csApprove = (cs: string, body: ChangeSetApprove) =>
   call<ChangeSetRef>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/approve`, undefined, body);
 
+/** Cs Consumers */
+export const csConsumers = (cs: string) =>
+  call<Rows>('GET', `/v1/change-sets/${encodeURIComponent(cs)}/consumers`);
+
 /** Cs Acknowledge */
 export const csAcknowledge = (cs: string, item: number, check: string, query: { note?: string | null } = {}) =>
   call<Commit>('POST', `/v1/change-sets/${encodeURIComponent(cs)}/findings/${encodeURIComponent(item)}/${encodeURIComponent(check)}/acknowledge`, query);
@@ -98,6 +102,10 @@ export const csSubmit = (cs: string) =>
 /** Changes */
 export const changes = (query: { after?: number; limit?: number } = {}) =>
   call<Rows>('GET', `/v1/changes`, query);
+
+/** Consumer Run */
+export const consumerRun = (consumer: string) =>
+  call<Record<string, unknown>>('POST', `/v1/consumers/${encodeURIComponent(consumer)}/runs`);
 
 /** Dev Sign In */
 export const devSignIn = (body: SignIn) =>
@@ -194,6 +202,14 @@ export const treeExport = (tree: string, query: { date?: string | null; tx?: num
 /** Tree Import */
 export const treeImport = (tree: string, body: TreeImport) =>
   call<Record<string, unknown>>('POST', `/v1/trees/${encodeURIComponent(tree)}/import`, undefined, body);
+
+/** Cert Diff */
+export const certDiff = (tree: string, root: string) =>
+  call<Rows>('GET', `/v1/trees/${encodeURIComponent(tree)}/members/${encodeURIComponent(root)}/certification`);
+
+/** Certify */
+export const certify = (tree: string, root: string, query: { answer: string; note?: string | null }) =>
+  call<Record<string, unknown>>('POST', `/v1/trees/${encodeURIComponent(tree)}/members/${encodeURIComponent(root)}/certification`, query);
 
 /** Valid Members */
 export const validMembers = (query: { period: string; dimension: string; cell: string }) =>

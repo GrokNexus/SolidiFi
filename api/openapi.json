@@ -1600,6 +1600,80 @@
     ]
    }
   },
+  "/v1/change-sets/{cs}/consumers": {
+   "get": {
+    "description": "Decision 228: the systems and extracts a change set reaches.",
+    "operationId": "cs_consumers_v1_change_sets__cs__consumers_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "cs",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Cs",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rows"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Cs Consumers",
+    "tags": [
+     "catalogue"
+    ]
+   }
+  },
   "/v1/change-sets/{cs}/findings/{item}/{check}/acknowledge": {
    "post": {
     "description": "Decision 226: acknowledge a warning on an item, recorded with who and when; an error is fixed, not acknowledged.",
@@ -2208,6 +2282,81 @@
     "summary": "Changes",
     "tags": [
      "feed"
+    ]
+   }
+  },
+  "/v1/consumers/{consumer}/runs": {
+   "post": {
+    "description": "Decision 228: the changes since the consumer's watermark, with action codes; the run is recorded and the watermark advances.",
+    "operationId": "consumer_run_v1_consumers__consumer__runs_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "consumer",
+      "required": true,
+      "schema": {
+       "title": "Consumer",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Consumer Run V1 Consumers  Consumer  Runs Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Consumer Run",
+    "tags": [
+     "catalogue"
     ]
    }
   },
@@ -4334,6 +4483,196 @@
     "summary": "Tree Import",
     "tags": [
      "grid"
+    ]
+   }
+  },
+  "/v1/trees/{tree}/members/{root}/certification": {
+   "get": {
+    "description": "Decision 227: a subtree's changes since its owner last certified it, each with its request and approver.",
+    "operationId": "cert_diff_v1_trees__tree__members__root__certification_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "tree",
+      "required": true,
+      "schema": {
+       "title": "Tree",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "root",
+      "required": true,
+      "schema": {
+       "title": "Root",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rows"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Cert Diff",
+    "tags": [
+     "structure"
+    ]
+   },
+   "post": {
+    "description": "Decision 227: the owner attests the subtree's changes or raises a question (a note), recorded with the diff's hash.",
+    "operationId": "certify_v1_trees__tree__members__root__certification_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "tree",
+      "required": true,
+      "schema": {
+       "title": "Tree",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "root",
+      "required": true,
+      "schema": {
+       "title": "Root",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "answer",
+      "required": true,
+      "schema": {
+       "pattern": "^(attested|question)$",
+       "title": "Answer",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "note",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Note"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Certify V1 Trees  Tree  Members  Root  Certification Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Certify",
+    "tags": [
+     "structure"
     ]
    }
   },

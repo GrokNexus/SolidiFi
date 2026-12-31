@@ -209,6 +209,12 @@ def main():
     mm = pl.get('/v1/members/match', params=dict(dimension='CostCentre', code=ccs[0].upper()))
     G['match_candidates_before_an_add'] = dict(status=mm.status_code, rows=mm.json().get('rows'),
         ok=mm.status_code == 200 and mm.json()['columns'] == ['member', 'label', 'score', 'reasons'] and [r['member'] for r in mm.json()['rows']] == [ccs[0]])
+    cd = pl.get('/v1/trees/cc_rollup/members/CCG_OpsUS/certification')
+    cf = pl.post('/v1/trees/cc_rollup/members/CCG_OpsUS/certification', params={'answer': 'attested'})
+    cr = pl.post('/v1/consumers/no_such_consumer/runs')
+    G['certification_and_consumers_through_the_gateway'] = dict(diff=cd.status_code, certify=cf.status_code, certify_says=cf.text[:200], run=cr.status_code,
+        ok=cd.status_code == 200 and cd.json()['columns'] == ['area', 'member', 'change', 'tx', 'request', 'approved_by']
+           and (cf.status_code == 200 or (cf.status_code == 422 and 'owner' in cf.text)) and cr.status_code == 422)
     G['members'] = dict(got=[r['code'] for r in mb['rows']], ok=[r['code'] for r in mb['rows']] == ccs[:4] and mb['columns'][0] == 'code')
     v1 = pl.post('/v1/grids/opex_tree/view', json={'expanded': {'CostCentre': ['CCG_OpsUS']}}).json()
     keys = [(r['key']['CostCentre'], r['key']['Account']) for r in v1['rows']]

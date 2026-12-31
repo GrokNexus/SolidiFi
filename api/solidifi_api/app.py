@@ -591,6 +591,31 @@ def create_app(settings: Settings) -> FastAPI:
         _, rows = call(request, login, 'select ledger.set_label_set(%s) s', (set_ or None,))
         return {'label_set': rows[0]['s']}
 
+    @app.get('/v1/trees/{tree}/members/{root}/certification', tags=['structure'], response_model=Rows, responses=R)
+    def cert_diff(request: Request, tree: str, root: str, login: str = Depends(who)):
+        """Decision 227: a subtree's changes since its owner last certified it, each with its request and approver."""
+        cols, rows = call(request, login, 'select * from ledger.cert_diff(%s, %s)', (tree, root))
+        return Rows(columns=cols, rows=rows)
+
+    @app.post('/v1/trees/{tree}/members/{root}/certification', tags=['structure'], responses=R)
+    def certify(request: Request, tree: str, root: str, answer: str = Query(..., pattern='^(attested|question)$'),
+                note: Optional[str] = None, login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 227: the owner attests the subtree's changes or raises a question (a note), recorded with the diff's hash."""
+        _, rows = call(request, login, 'select ledger.certify(%s, %s, %s, %s) c', (tree, root, answer, note))
+        return {'certification': rows[0]['c']}
+
+    @app.get('/v1/change-sets/{cs}/consumers', tags=['catalogue'], response_model=Rows, responses=R)
+    def cs_consumers(request: Request, cs: uuid.UUID, login: str = Depends(who)):
+        """Decision 228: the systems and extracts a change set reaches."""
+        cols, rows = call(request, login, 'select * from ledger.cs_consumers(%s)', (cs,))
+        return Rows(columns=cols, rows=rows)
+
+    @app.post('/v1/consumers/{consumer}/runs', tags=['catalogue'], responses=R)
+    def consumer_run(request: Request, consumer: str, login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 228: the changes since the consumer's watermark, with action codes; the run is recorded and the watermark advances."""
+        _, rows = call(request, login, 'select ledger.consumer_run(%s) r', (consumer,))
+        return rows[0]['r']
+
     @app.get('/v1/my-issues', tags=['catalogue'], response_model=Rows, responses=R)
     def my_issues(request: Request, login: str = Depends(who)):
         """Decision 226: the open findings in the change sets this person wrote."""
