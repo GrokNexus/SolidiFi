@@ -26,7 +26,7 @@ const WHY: Record<string, string> = {
   received_by_contract: 'Received from another model through a contract', calculated: 'Calculated by a rule',
   not_an_input: 'Not typed into any model', actual_scenario: 'Actuals come from the ledger', not_typed: 'Loaded, not typed' };
 const year = (period: string) => parseInt(period.replace(/^\D*/, ''), 10);
-const label = (code: string) => code === '*' ? 'All' : code.replace(/_/g, ' ');
+const label = (code: string | undefined) => code == null ? '' : code === '*' ? 'All' : code.replace(/_/g, ' ');
 
 export function Explore() {
   const [cat, setCat] = useState<Catalogue | null>(null);
@@ -146,23 +146,23 @@ export function Explore() {
       {page && <div className="scroller">
         <table role="grid" aria-label="Explore" className="xgrid">
           <thead><tr>
-            <th className="corner">{view.rows.join(' / ')}</th>
-            {page.columns.map((c, j) => <th key={String(j)} scope="col" data-col={keyText(c, view.columns)}>
-              {view.columns.map((d) => { const n = c.nodes?.[d]; return <span key={d} className="part" style={{ paddingLeft: (n?.depth ?? 0) * 6 }}>
+            <th className="corner">{page.axes.rows.join(' / ')}</th>
+            {page.columns.map((c, j) => <th key={String(j)} scope="col" data-col={keyText(c, page.axes.columns)}>
+              {page.axes.columns.map((d) => { const n = c.nodes?.[d]; return <span key={d} className="part" style={{ paddingLeft: (n?.depth ?? 0) * 6 }}>
                 {n?.children && <button className="twisty" aria-label={(n.expanded ? 'Close ' : 'Open ') + c.key[d]} onClick={() => toggle(d, c.key[d], !n.expanded)}>{n.expanded ? '▾' : '▸'}</button>}
                 {label(c.key[d])}</span>; })}
             </th>)}
           </tr></thead>
           <tbody>{page.rows.map((r, i) => {
-            const rk = keyText(r, view.rows);
-            const total = view.rows.some((d) => r.nodes?.[d] && !r.nodes[d].leaf);
+            const rk = keyText(r, page.axes.rows);
+            const total = page.axes.rows.some((d) => r.nodes?.[d] && !r.nodes[d].leaf);
             return <tr key={rk} className={total ? 'total' : undefined}>
-              <th scope="row" className="label" data-row={rk}>{view.rows.map((d) => { const n = r.nodes?.[d]; return <span key={d} className="part" style={{ paddingLeft: (n?.depth ?? 0) * 12 }}>
+              <th scope="row" className="label" data-row={rk}>{page.axes.rows.map((d) => { const n = r.nodes?.[d]; return <span key={d} className="part" style={{ paddingLeft: (n?.depth ?? 0) * 12 }}>
                 {n?.children && <button className="twisty" aria-label={(n.expanded ? 'Close ' : 'Open ') + r.key[d]} onClick={() => toggle(d, r.key[d], !n.expanded)}>{n.expanded ? '▾' : '▸'}</button>}
                 {label(r.key[d])}</span>; })}</th>
               {page.columns.map((c, j) => {
                 const st = page.states[page.cells[i][j]] ?? { source: 'missing' };
-                const id = `${rk}|${keyText(c, view.columns)}`;
+                const id = `${rk}|${keyText(c, page.axes.columns)}`;
                 const scale = Number((st.unit ? page.units[st.unit]?.scale : undefined) ?? 2);
                 const ed = edits[id];
                 const shown = st.source === 'n/a' ? '·' : format(ed ? ed.value : page.values[i][j], scale);
