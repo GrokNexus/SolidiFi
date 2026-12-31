@@ -44,3 +44,6 @@ export async function dragDim(page: Page, dim: string, zone: 'Rows' | 'Columns' 
     throw e;
   }
 }
+
+// A cell's text is its number, after the mark of where it came from (⇠ received, ƒ rule) when it has one
+export const amount = (n: string) => new RegExp('(?:^|[^0-9,.\\-])' + n.replace(/[.\-]/g, '\\$&') + '$');
