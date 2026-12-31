@@ -11,6 +11,7 @@ export async function openExplore(page: Page, person: string) {
 }
 
 export async function typeInto(page: Page, row: string, column: string, text: string) {
+  await expect(cell(page, row, column)).toHaveClass(/\bedit\b/);   // the page that makes it typeable has arrived
   await cell(page, row, column).click();
   const box = page.getByLabel('Cell value');
   await box.fill(text);
