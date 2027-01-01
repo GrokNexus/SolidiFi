@@ -9507,6 +9507,8 @@ begin
       from ul.scenario s where s.tenant_id = b.tenant_id and s.application_id = b.application_id and s.purpose = 'main'
         and s.code = coalesce(v_pov->>'Scenario', v_def->>'scenario');
     if not exists (select 1 from _xn where dim = 'Scenario') then
+      if coalesce(v_pov->>'Scenario', v_def->>'scenario') is null then   -- decision 238: a new application before its first scenario
+        raise exception 'this application has no scenarios yet, so Explore has nothing to open' using errcode = 'UL422'; end if;
       raise exception 'no scenario %', coalesce(v_pov->>'Scenario', v_def->>'scenario') using errcode = 'UL422'; end if;
   end if;
   insert into _xb select 'Scenario', n.code, s.scenario_id, 1 from _xn n join ul.scenario s on s.tenant_id = b.tenant_id and s.application_id = b.application_id and s.code = n.code
@@ -10038,4 +10040,30 @@ begin
   end if;
   perform ul.bind_dimension(v_app, p_dimension, v_slot);
   return ledger.library();
+end $$;
+
+-- Decision 238 (switching between applications): the applications a signed-in person may use and a switch between
+-- them. An administrator (a login that may approve) may use every application of the organisation; anyone else only
+-- the one their login is bound to, until the access model (stage 6) says otherwise. A switch moves the login's binding,
+-- so every screen reads the new application from the next call, and the choice stays after a reload or sign-in.
+create function ledger.my_applications() returns jsonb
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  return jsonb_build_object(
+    'current', (select a.code from ul.application a where a.tenant_id = b.tenant_id and a.application_id = b.application_id),
+    'applications', coalesce((select jsonb_agg(jsonb_build_object('code', a.code, 'name', a.name) order by a.name)
+                              from ul.application a where a.tenant_id = b.tenant_id and (b.may_approve or a.application_id = b.application_id)), '[]'));
+end $$;
+
+create function ledger.switch_application(p_code text) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login(); v_app int;
+begin
+  select application_id into v_app from ul.application where tenant_id = b.tenant_id and code = p_code;
+  if v_app is null then raise exception 'the organisation has no application coded %', p_code; end if;
+  if v_app <> b.application_id and not b.may_approve then
+    raise exception 'you may use only the application your sign-in is bound to'; end if;
+  update ul.login_binding set application_id = v_app where login_name = b.login_name;
+  return ledger.my_applications();
 end $$;

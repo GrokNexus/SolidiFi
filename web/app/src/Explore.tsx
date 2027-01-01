@@ -28,7 +28,7 @@ const WHY: Record<string, string> = {
 const year = (period: string) => parseInt(period.replace(/^\D*/, ''), 10);
 const label = (code: string | undefined) => code == null ? '' : code === '*' ? 'All' : code.replace(/_/g, ' ');
 
-export function Explore() {
+export function Explore({ appCode }: { appCode: string }) {
   const [cat, setCat] = useState<Catalogue | null>(null);
   const [view, setView] = useState<View | null>(null);
   const [page, setPage] = useState<Page | null>(null);
@@ -40,9 +40,9 @@ export function Explore() {
   const app = cat?.application.code;
 
   useEffect(() => {
-    api.exploreCatalogue('main').then((c) => { const k = c as unknown as Catalogue; setCat(k); setView({ ...k.view }); })
+    api.exploreCatalogue(appCode).then((c) => { const k = c as unknown as Catalogue; setCat(k); setView({ ...k.view }); })
       .catch((e) => setErr((e as Error).message));
-  }, []);
+  }, [appCode]);
 
   // read the page; while the calculation catches up, read again (decision 236)
   useEffect(() => {

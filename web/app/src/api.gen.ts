@@ -48,6 +48,14 @@ async function call<T>(method: string, path: string, query?: Record<string, unkn
 export const createApplication = (body: NewApplication) =>
   call<Record<string, unknown>>('POST', `/v1/applications`, undefined, body);
 
+/** My Applications */
+export const myApplications = () =>
+  call<Record<string, unknown>>('GET', `/v1/applications/mine`);
+
+/** Switch Application */
+export const switchApplication = (code: string) =>
+  call<Record<string, unknown>>('POST', `/v1/applications/${encodeURIComponent(code)}/switch`);
+
 /** Explore Catalogue */
 export const exploreCatalogue = (appCode: string) =>
   call<Record<string, unknown>>('GET', `/v1/apps/${encodeURIComponent(appCode)}/catalogue`);

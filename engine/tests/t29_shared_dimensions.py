@@ -175,6 +175,25 @@ def main():
     K['a_planner_cannot_add_a_dimension'] = tried2(c, "select ledger.create_dimension('Other')", None, 'only an administrator')
     K['a_planner_cannot_link_one'] = tried2(c, "select ledger.link_dimension('sales', 'Department')", None, 'only an administrator')
     K['linking_twice_is_refused'] = tried2(admin, "select ledger.link_dimension('sales', 'Channel')", None, 'already bound')
+    # ------------------------------------------------------------------ 238: switching between applications
+    S = R['switching'] = {}
+    one = lambda conn, q, args=None: (conn.execute(q, args).fetchone()[0], conn.commit())[0]
+    mine = one(admin, 'select ledger.my_applications()')
+    S['an_administrator_may_use_every_application'] = dict(got=mine, ok=mine['current'] == 'main' and sorted(a['code'] for a in mine['applications']) == ['main', 'sales', 'workforce'])
+    one(admin, "select ledger.switch_application('sales')")
+    S['after_switching_the_sign_in_reads_sales'] = dict(got=one(admin, 'select ledger.application()'), ok=one(admin, 'select ledger.application()')['code'] == 'sales')
+    dl = [d['code'] for d in one(admin, 'select ledger.structure_dimensions()')]
+    S['structure_shows_sales_dimensions'] = dict(got=dl, ok='Product' in dl and 'Channel' in dl and 'Department' not in dl)
+    try:
+        admin.execute("select ledger.explore('{}'::jsonb)"); admin.commit(); S['explore_says_no_scenarios_yet'] = dict(ok=False)
+    except Exception as x:
+        admin.rollback(); S['explore_says_no_scenarios_yet'] = dict(ok='no scenarios yet' in str(x), error=str(x).splitlines()[0])
+    one(admin, "select ledger.switch_application('main')")
+    S['switching_back'] = dict(ok=one(admin, 'select ledger.application()')['code'] == 'main')
+    pm = one(c, 'select ledger.my_applications()')
+    S['a_planner_sees_only_their_application'] = dict(got=pm, ok=[a['code'] for a in pm['applications']] == ['main'])
+    S['a_planner_cannot_switch'] = tried2(c, "select ledger.switch_application('sales')", None, 'only the application your sign-in is bound to')
+    S['an_unknown_application_is_refused'] = tried2(admin, "select ledger.switch_application('nope')", None, 'no application coded nope')
     return finish(R, f'{RESULTS}/t29_shared_dimensions.json')
 
 

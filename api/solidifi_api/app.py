@@ -557,6 +557,18 @@ def create_app(settings: Settings) -> FastAPI:
         _, rows = call(request, login, 'select ledger.link_dimension(%s, %s) l', (body.application, body.dimension))
         return rows[0]['l']
 
+    @app.get('/v1/applications/mine', tags=['structure'], responses=R)
+    def my_applications(request: Request, login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 238: the application the person is in and the applications they may switch to."""
+        _, rows = call(request, login, 'select ledger.my_applications() a')
+        return rows[0]['a']
+
+    @app.post('/v1/applications/{code}/switch', tags=['structure'], responses=R)
+    def switch_application(request: Request, code: str, login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 238: move the person's sign-in to another application they may use; every later call reads that one."""
+        _, rows = call(request, login, 'select ledger.switch_application(%s) a', (code,))
+        return rows[0]['a']
+
     @app.get('/v1/dimensions/{dimension}/members/{code}', tags=['structure'], responses=R)
     def member_page(request: Request, dimension: str, code: str, date: Optional[str] = None, login: str = Depends(who)) -> dict[str, Any]:
         """A member's page: state, labels, dated attributes, its parent and placements in each tree, open requests."""
