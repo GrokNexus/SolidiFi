@@ -9,6 +9,7 @@ export type ChangeSetApprove = { "fingerprint": string };
 export type ChangeSetOpen = { "effective"?: string | null; "kind": string; "title": string };
 export type ChangeSetRef = { "change_set": string };
 export type Commit = { "commit": number };
+export type DimensionLink = { "application": string; "dimension": string };
 export type ExplorePage = { "as_of_tx": number; "axes": Record<string, string[]>; "calculating": boolean; "cells": number[][]; "columns": Record<string, unknown>[]; "from": string; "page": number; "page_size": number; "pov": Record<string, unknown>[]; "read_ms": number; "rows": Record<string, unknown>[]; "states": Record<string, unknown>[]; "structure": Record<string, unknown>; "to": string; "total_rows": number; "units": Record<string, Record<string, unknown>>; "values": ((string | null)[])[] };
 export type ExploreView = { "columns"?: string[] | null; "cut"?: number | null; "expanded"?: Record<string, string[] | string>; "from"?: string | null; "page"?: number; "page_size"?: number | null; "pov"?: Record<string, string>; "rows"?: string[] | null; "suppress"?: string | null; "to"?: string | null };
 export type GridCell = { "column": Record<string, string>; "row": Record<string, string>; "value": string | null };
@@ -16,7 +17,8 @@ export type GridPage = { "columns": string[]; "grid": string; "rows": Record<str
 export type GridPageV2 = { "as_of_tx"?: number | null; "axes": Record<string, string[]>; "columns": Record<string, unknown>[]; "compare"?: Record<string, unknown> | null; "context": Record<string, unknown>[]; "empty_rows"?: string | null; "grid": string; "hidden_as_of"?: Record<string, unknown> | null; "model"?: string | null; "page": number; "page_size": number; "read_from"?: string | null; "rows": Record<string, unknown>[]; "scenarios"?: string[]; "source": string; "states": Record<string, unknown>[][]; "structure"?: Record<string, unknown> | null; "title"?: string | null; "total_rows": number; "units": Record<string, Record<string, unknown>>; "values": ((string | null)[])[]; "version": number; "writable": boolean };
 export type GridView = { "columns"?: string[] | null; "compare"?: Record<string, string[]> | null; "context"?: Record<string, string>; "cut"?: number | null; "expanded"?: Record<string, string[]>; "from"?: string | null; "lens"?: Record<string, string[]> | null; "page"?: number; "page_size"?: number | null; "rows"?: string[] | null; "structure"?: string | Record<string, string> | null; "suppress"?: string | null; "to"?: string | null };
 export type ModelStage = { "document": Record<string, unknown>; "read_hash": string };
-export type NewApplication = { "code": string; "dimensions"?: string[]; "name": string };
+export type NewApplication = { "calendar": string; "code": string; "currency": string; "dimensions"?: string[]; "model": string; "model_kind"?: string; "name": string };
+export type NewDimension = { "code": string };
 export type Person = { "people": string[]; "person": string | null };
 export type Problem = { "code"?: string | null; "detail"?: Record<string, unknown> | null; "line"?: number | null; "message": string; "request_id": string };
 export type Rows = { "columns": string[]; "rows": Record<string, unknown>[] };
@@ -173,6 +175,14 @@ export const health = () =>
 /** Library */
 export const library = () =>
   call<Record<string, unknown>>('GET', `/v1/library`);
+
+/** Create Dimension */
+export const createDimension = (body: NewDimension) =>
+  call<Record<string, unknown>>('POST', `/v1/library/dimensions`, undefined, body);
+
+/** Link Dimension */
+export const linkDimension = (body: DimensionLink) =>
+  call<Record<string, unknown>>('POST', `/v1/library/links`, undefined, body);
 
 /** Me */
 export const me = () =>

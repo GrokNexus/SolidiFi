@@ -46,10 +46,11 @@ def bind_people(su, doc, s, people=('Planner', 'Admin'), tag=''):
 def second_application(s):
     """Shared dimensions (decision 237): a second application in the same organisation, Larkspur Workforce, that binds the
     library's Entity, Account, Flow, Origin and Department (Department in claim column d3), and one dimension, Region, that
-    sits in the library with no application yet. For the Library page and its browser test."""
+    sits in the library with no application yet, and a second currency (EUR). For the Library page and its browser tests."""
     unit = s.one("select reporting_unit_id from ul.application where tenant_id = ul.t() order by application_id limit 1")
     s.q("insert into ul.application (tenant_id, application_id, code, name, calendar_id, reporting_unit_id) values (ul.t(), 2, 'workforce', 'Larkspur Workforce', 1, %s)", (unit,))
     for code, slot in (('Entity', None), ('Account', None), ('Flow', None), ('Origin', None), ('Department', 3)):
         s.q("select ul.bind_dimension(2, %s, %s::smallint)", (code, slot))
     s.q("select ul.library_dimension('Region', 'custom')")
+    s.q("insert into ul.unit (tenant_id, unit_id, code, kind, scale) values (ul.t(), (select max(unit_id) + 1 from ul.unit where tenant_id = ul.t()), 'EUR', 'currency', 2)")   # a second currency to pick
     s.commit()

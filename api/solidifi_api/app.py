@@ -270,6 +270,21 @@ class NewApplication(BaseModel):
     code: str = Field(description='lower-case letters, digits or _, starting with a letter')
     name: str
     dimensions: list[str] = Field(default_factory=list, description='library dimension codes; entity, account, flow and origin are always bound')
+    calendar: str = Field(description='one of the organisation\'s calendars, by code')
+    currency: str = Field(description='the reporting currency, one of the organisation\'s currencies, by code')
+    model: str = Field(description='the code of the first model, which carries every bound dimension')
+    model_kind: str = Field('plan', description='"plan", "close" or "report"')
+
+
+class NewDimension(BaseModel):
+    """Decision 237: a dimension added to the organisation's library (custom role), used by no application yet."""
+    code: str
+
+
+class DimensionLink(BaseModel):
+    """Decision 238: a library dimension linked to an application; a custom one takes the application's next free claim column."""
+    application: str
+    dimension: str
 
 
 class TreeImport(BaseModel):
@@ -526,7 +541,20 @@ def create_app(settings: Settings) -> FastAPI:
     @app.post('/v1/applications', tags=['structure'], responses=R)
     def create_application(request: Request, body: NewApplication = Body(...), login: str = Depends(who)) -> dict[str, Any]:
         """Decision 238: create an application and pick its dimensions from the library; returns the library as it now stands."""
-        _, rows = call(request, login, 'select ledger.create_application(%s, %s, %s) l', (body.code, body.name, body.dimensions))
+        _, rows = call(request, login, 'select ledger.create_application(%s, %s, %s, %s, %s, %s, %s) l',
+                       (body.code, body.name, body.dimensions, body.calendar, body.currency, body.model, body.model_kind))
+        return rows[0]['l']
+
+    @app.post('/v1/library/dimensions', tags=['structure'], responses=R)
+    def create_dimension(request: Request, body: NewDimension = Body(...), login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 237: an administrator adds a dimension to the organisation's library; returns the library."""
+        _, rows = call(request, login, 'select ledger.create_dimension(%s) l', (body.code,))
+        return rows[0]['l']
+
+    @app.post('/v1/library/links', tags=['structure'], responses=R)
+    def link_dimension(request: Request, body: DimensionLink = Body(...), login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 238: an administrator links a library dimension to an application; returns the library."""
+        _, rows = call(request, login, 'select ledger.link_dimension(%s, %s) l', (body.application, body.dimension))
         return rows[0]['l']
 
     @app.get('/v1/dimensions/{dimension}/members/{code}', tags=['structure'], responses=R)

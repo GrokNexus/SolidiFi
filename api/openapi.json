@@ -240,6 +240,25 @@
     "title": "Commit",
     "type": "object"
    },
+   "DimensionLink": {
+    "description": "Decision 238: a library dimension linked to an application; a custom one takes the application's next free claim column.",
+    "properties": {
+     "application": {
+      "title": "Application",
+      "type": "string"
+     },
+     "dimension": {
+      "title": "Dimension",
+      "type": "string"
+     }
+    },
+    "required": [
+     "application",
+     "dimension"
+    ],
+    "title": "DimensionLink",
+    "type": "object"
+   },
    "ExplorePage": {
     "description": "One page of the application (ledger.explore): values as text in minor units (null: missing or not applicable),\none state per cell as an index into states (source: input, received, rule, total, stored, missing or n/a; editable;\nwhy; via; unit), and calculating when the numbers rules and contracts make are not yet caught up with the newest\ncommit (read again).",
     "properties": {
@@ -1004,9 +1023,19 @@
    "NewApplication": {
     "description": "Decision 238: an application made by an administrator, with the library dimensions it uses.",
     "properties": {
+     "calendar": {
+      "description": "one of the organisation's calendars, by code",
+      "title": "Calendar",
+      "type": "string"
+     },
      "code": {
       "description": "lower-case letters, digits or _, starting with a letter",
       "title": "Code",
+      "type": "string"
+     },
+     "currency": {
+      "description": "the reporting currency, one of the organisation's currencies, by code",
+      "title": "Currency",
       "type": "string"
      },
      "dimensions": {
@@ -1017,6 +1046,17 @@
       "title": "Dimensions",
       "type": "array"
      },
+     "model": {
+      "description": "the code of the first model, which carries every bound dimension",
+      "title": "Model",
+      "type": "string"
+     },
+     "model_kind": {
+      "default": "plan",
+      "description": "\"plan\", \"close\" or \"report\"",
+      "title": "Model Kind",
+      "type": "string"
+     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -1024,9 +1064,26 @@
     },
     "required": [
      "code",
-     "name"
+     "name",
+     "calendar",
+     "currency",
+     "model"
     ],
     "title": "NewApplication",
+    "type": "object"
+   },
+   "NewDimension": {
+    "description": "Decision 237: a dimension added to the organisation's library (custom role), used by no application yet.",
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code"
+    ],
+    "title": "NewDimension",
     "type": "object"
    },
    "Person": {
@@ -3985,6 +4042,154 @@
      }
     },
     "summary": "Library",
+    "tags": [
+     "structure"
+    ]
+   }
+  },
+  "/v1/library/dimensions": {
+   "post": {
+    "description": "Decision 237: an administrator adds a dimension to the organisation's library; returns the library.",
+    "operationId": "create_dimension_v1_library_dimensions_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewDimension"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Create Dimension V1 Library Dimensions Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Create Dimension",
+    "tags": [
+     "structure"
+    ]
+   }
+  },
+  "/v1/library/links": {
+   "post": {
+    "description": "Decision 238: an administrator links a library dimension to an application; returns the library.",
+    "operationId": "link_dimension_v1_library_links_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DimensionLink"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Link Dimension V1 Library Links Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Link Dimension",
     "tags": [
      "structure"
     ]

@@ -137,16 +137,21 @@ def main():
     K = R['dimension_picker'] = {}
     def tried(conn, args, needle):
         try:
-            conn.execute('select ledger.create_application(%s, %s, %s)', args); conn.commit()
+            conn.execute('select ledger.create_application(%s, %s, %s, %s, %s, %s)', args); conn.commit()
             return dict(ok=False, error=None)
         except Exception as x:
             conn.rollback(); return dict(ok=needle in str(x), error=str(x).splitlines()[0])
-    K['a_planner_cannot_create_an_application'] = tried(c, ('sales', 'Larkspur Sales', ['Product']), 'only an administrator')
+    K['a_planner_cannot_create_an_application'] = tried(c, ('sales', 'Larkspur Sales', ['Product'], 'main', 'USD', 'Pipeline'), 'only an administrator')
     admin = person(s, doc, 'Admin')
     su().execute("update ul.login_binding set may_approve = true where tenant_id = %s and principal_id = (select principal_id from ul.principal where tenant_id = %s and display_name = 'Admin')", (s.tenant, s.tenant))
-    K['an_unknown_dimension_is_refused'] = tried(admin, ('sales', 'Larkspur Sales', ['Nope']), 'no dimension coded Nope')
-    K['a_bad_code_is_refused'] = tried(admin, ('Sales Team', 'Larkspur Sales', ['Product']), 'application code')
-    lp = admin.execute('select ledger.create_application(%s, %s, %s)', ('sales', 'Larkspur Sales', ['Product', 'Region'])).fetchone()[0]; admin.commit()
+    K['an_unknown_dimension_is_refused'] = tried(admin, ('sales', 'Larkspur Sales', ['Nope'], 'main', 'USD', 'Pipeline'), 'no dimension coded Nope')
+    K['a_bad_code_is_refused'] = tried(admin, ('Sales Team', 'Larkspur Sales', ['Product'], 'main', 'USD', 'Pipeline'), 'application code')
+    K['an_unknown_currency_is_refused'] = tried(admin, ('sales', 'Larkspur Sales', ['Product'], 'main', 'JPY', 'Pipeline'), 'no currency coded JPY')
+    K['a_new_application_needs_a_first_model'] = tried(admin, ('sales', 'Larkspur Sales', ['Product'], 'main', 'USD', ''), 'starts with a model')
+    s.q("insert into ul.unit (tenant_id, unit_id, code, kind, scale) values (ul.t(), (select max(unit_id) + 1 from ul.unit where tenant_id = ul.t()), 'EUR', 'currency', 2)"); s.commit()
+    lp = admin.execute('select ledger.create_application(%s, %s, %s, %s, %s, %s)', ('sales', 'Larkspur Sales', ['Product', 'Region'], 'main', 'EUR', 'Pipeline')).fetchone()[0]; admin.commit()
+    sales = next(a for a in lp['applications'] if a['code'] == 'sales')
+    K['sales_reports_in_eur_with_its_pipeline_model'] = dict(got=sales, ok=sales['currency'] == 'EUR' and sales['models'] == [{'code': 'Pipeline', 'kind': 'plan'}])
     by = {x['code']: x for x in lp['dimensions']}
     app3 = s.one("select application_id from ul.application where tenant_id = ul.t() and code = 'sales'")
     d3 = dims(s, app3)
@@ -154,7 +159,22 @@ def main():
                                                          ok=d3.get('Product', (0, 0))[1] == 1 and d3.get('Region', (0, 0))[1] == 2)
     K['entity_account_flow_origin_come_with_it'] = dict(got=sorted(d3), ok={'Entity', 'Account', 'Flow', 'Origin'} <= set(d3) and 'Department' not in d3)
     K['the_library_answer_shows_it'] = dict(ok={'application': 'sales', 'slot': 1} in by['Product']['bound_in'])
-    K['the_same_code_twice_is_refused'] = tried(admin, ('sales', 'Sales again', []), 'already has an application coded sales')
+    K['the_same_code_twice_is_refused'] = tried(admin, ('sales', 'Sales again', [], 'main', 'USD', 'Pipeline'), 'already has an application coded sales')
+    K['the_pipeline_model_carries_every_sales_dimension'] = dict(ok=s.one("""select count(*) from ul.model_dimension md join ul.model m on m.tenant_id = md.tenant_id and m.model_id = md.model_id
+                                                                              where md.tenant_id = ul.t() and m.code = 'Pipeline'""") == len(d3))
+    # an administrator adds a dimension to the library and links it to an application (next free column)
+    admin.execute("select ledger.create_dimension('Channel')"); admin.commit()
+    lp = admin.execute("select ledger.link_dimension('sales', 'Channel')").fetchone()[0]; admin.commit()
+    by = {x['code']: x for x in lp['dimensions']}
+    K['channel_added_then_linked_in_the_next_free_column'] = dict(got=by['Channel']['bound_in'], ok=by['Channel']['bound_in'] == [{'application': 'sales', 'slot': 3}])
+    def tried2(conn, sql, args, needle):
+        try:
+            conn.execute(sql, args); conn.commit(); return dict(ok=False)
+        except Exception as x:
+            conn.rollback(); return dict(ok=needle in str(x), error=str(x).splitlines()[0])
+    K['a_planner_cannot_add_a_dimension'] = tried2(c, "select ledger.create_dimension('Other')", None, 'only an administrator')
+    K['a_planner_cannot_link_one'] = tried2(c, "select ledger.link_dimension('sales', 'Department')", None, 'only an administrator')
+    K['linking_twice_is_refused'] = tried2(admin, "select ledger.link_dimension('sales', 'Channel')", None, 'already bound')
     return finish(R, f'{RESULTS}/t29_shared_dimensions.json')
 
 

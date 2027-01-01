@@ -2,12 +2,15 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from './api.gen';
 
-// Shared dimensions (decision 237): the organisation's library on one page. Every dimension the person is cleared
+// Shared dimensions (decisions 237, 238): the organisation's library on one page. Every dimension the person is cleared
 // for, whose it is (the library or one application's own), how many members it has, and every application that uses
-// it with the claim column it fills there. A dimension the signed-in application uses opens in Structure.
+// it with the claim column it fills there. A dimension the signed-in application uses opens in Structure. An
+// administrator adds a dimension to the library, links one to an application, and creates an application from here.
 type Binding = { application: string; slot: number | null };
 type LibDim = { code: string; role: string; owner: string; members: number; bound_in: Binding[] };
-type Library = { application: string; applications: { code: string; name: string }[]; dimensions: LibDim[] };
+type App = { code: string; name: string; calendar: string; currency: string; models: { code: string; kind: string }[] };
+type Library = { application: string; applications: App[]; dimensions: LibDim[];
+  calendars: { code: string; pattern: string; fy_start_month: number }[]; currencies: string[] };
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -22,8 +25,9 @@ export function Library({ onOpen }: { onOpen: (dim: string) => void }) {
         {q.error && <p role="alert">{msg(q.error)}</p>}
         {lib && <p className="meta">{lib.dimensions.length} dimension(s) in the organisation · {lib.applications.length} application(s) · you are in {name(lib.application)}</p>}
         {lib && <NewApplication lib={lib} />}
+        {lib && <NewDimension />}
         {lib && <table aria-label="Organisation dimensions">
-          <thead><tr><th>Dimension</th><th>Role</th><th>Owner</th><th>Members</th><th>Used by</th><th></th></tr></thead>
+          <thead><tr><th>Dimension</th><th>Role</th><th>Owner</th><th>Members</th><th>Used by</th><th></th><th></th></tr></thead>
           <tbody>{lib.dimensions.map((d) => {
             const here = d.bound_in.some((b) => b.application === lib.application);
             return (
@@ -35,29 +39,80 @@ export function Library({ onOpen }: { onOpen: (dim: string) => void }) {
                 <td>{d.bound_in.length === 0 ? <span className="meta">no application yet</span>
                   : d.bound_in.map((b) => `${name(b.application)}${b.slot ? ` (column d${b.slot})` : ''}`).join(' · ')}</td>
                 <td>{here && <button onClick={() => onOpen(d.code)}>Open in Structure</button>}</td>
+                <td>{d.owner === 'library' && <Link lib={lib} dim={d} />}</td>
               </tr>);
           })}</tbody>
+        </table>}
+        {lib && <table aria-label="Applications">
+          <thead><tr><th>Application</th><th>Code</th><th>Calendar</th><th>Currency</th><th>Models</th></tr></thead>
+          <tbody>{lib.applications.map((a) => (
+            <tr key={a.code}><td>{a.name}</td><td>{a.code}</td><td>{a.calendar}</td><td>{a.currency}</td>
+              <td>{a.models.length === 0 ? <span className="meta">none</span> : a.models.map((m) => `${m.code} (${m.kind})`).join(', ')}</td></tr>))}</tbody>
         </table>}
       </section>
     </div>
   );
 }
 
-// Decision 238: the dimension picker. An administrator names a new application and ticks the library dimensions it
-// uses; entity, account, flow and origin are always part of it. Each ticked custom dimension takes the next claim
-// column (d1, d2, ...) in the order ticked. The new application takes this one's calendar and reporting currency.
+// Decision 238: link a library dimension to an application that doesn't use it yet (administrators; a custom one takes
+// that application's next free claim column)
+function Link({ lib, dim }: { lib: Library; dim: LibDim }) {
+  const qc = useQueryClient();
+  const free = lib.applications.filter((a) => !dim.bound_in.some((b) => b.application === a.code));
+  const [app, setApp] = useState('');
+  const link = useMutation({
+    mutationFn: () => api.linkDimension({ application: app, dimension: dim.code }) as Promise<unknown> as Promise<Library>,
+    onSuccess: (l) => { qc.setQueryData(['library'], l); setApp(''); },
+  });
+  if (free.length === 0) return null;
+  return (
+    <span>
+      <select aria-label={`Link ${dim.code} to`} value={app} onChange={(e) => setApp(e.target.value)}>
+        <option value="">Link to…</option>
+        {free.map((a) => <option key={a.code} value={a.code}>{a.name}</option>)}
+      </select>{' '}
+      <button disabled={!app || link.isPending} onClick={() => link.mutate()}>Link</button>
+      {link.error && <span role="alert"> {msg(link.error)}</span>}
+    </span>);
+}
+
+// Decision 237: an administrator adds a dimension to the library; no application uses it until one is linked
+function NewDimension() {
+  const qc = useQueryClient();
+  const [code, setCode] = useState('');
+  const add = useMutation({
+    mutationFn: () => api.createDimension({ code }) as Promise<unknown> as Promise<Library>,
+    onSuccess: (l) => { qc.setQueryData(['library'], l); setCode(''); },
+  });
+  return (
+    <form aria-label="New dimension" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
+      <label>New dimension <input aria-label="Dimension code" value={code} onChange={(e) => setCode(e.target.value)} /></label>{' '}
+      <button type="submit" disabled={!code || add.isPending}>Add to library</button>
+      {add.error && <span role="alert"> {msg(add.error)}</span>}
+    </form>);
+}
+
+// Decision 238: the new-application form. An administrator names the application, picks its calendar and reporting
+// currency, names its first model and ticks the library dimensions it uses; entity, account, flow and origin are always
+// part of it. Each ticked custom dimension takes the next claim column (d1, d2, ...) in the order ticked, and the first
+// model carries every dimension the application uses.
 const ALWAYS = ['entity', 'account', 'flow', 'origin'];
 
 function NewApplication({ lib }: { lib: Library }) {
   const qc = useQueryClient();
+  const here = lib.applications.find((a) => a.code === lib.application);
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  const [calendar, setCalendar] = useState(here?.calendar ?? lib.calendars[0]?.code ?? '');
+  const [currency, setCurrency] = useState(here?.currency ?? lib.currencies[0] ?? '');
+  const [model, setModel] = useState('');
+  const [kind, setKind] = useState('plan');
   const [picked, setPicked] = useState<string[]>([]);
   const [created, setCreated] = useState<string | null>(null);
   const create = useMutation({
-    mutationFn: () => api.createApplication({ code, name, dimensions: picked }) as Promise<unknown> as Promise<Library>,
-    onSuccess: (l) => { qc.setQueryData(['library'], l); setCreated(name); setOpen(false); setCode(''); setName(''); setPicked([]); },
+    mutationFn: () => api.createApplication({ code, name, dimensions: picked, calendar, currency, model, model_kind: kind }) as Promise<unknown> as Promise<Library>,
+    onSuccess: (l) => { qc.setQueryData(['library'], l); setCreated(name); setOpen(false); setCode(''); setName(''); setModel(''); setPicked([]); },
   });
   const pickable = lib.dimensions.filter((d) => d.owner === 'library' && d.role !== 'derived');
   const toggle = (c: string) => setPicked((p) => (p.includes(c) ? p.filter((x) => x !== c) : [...p, c]));
@@ -69,7 +124,17 @@ function NewApplication({ lib }: { lib: Library }) {
       <h3>New application</h3>
       <label>Name <input aria-label="Application name" value={name} onChange={(e) => setName(e.target.value)} /></label>{' '}
       <label>Code <input aria-label="Application code" value={code} onChange={(e) => setCode(e.target.value)} /></label>
-      <p className="meta">Uses the calendar and reporting currency of {lib.applications.find((a) => a.code === lib.application)?.name ?? lib.application}.</p>
+      <p>
+        <label>Calendar <select aria-label="Calendar" value={calendar} onChange={(e) => setCalendar(e.target.value)}>
+          {lib.calendars.map((c) => <option key={c.code} value={c.code}>{c.code} ({c.pattern}, year starts in month {c.fy_start_month})</option>)}</select></label>{' '}
+        <label>Currency <select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+          {lib.currencies.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+      </p>
+      <p>
+        <label>First model <input aria-label="First model" value={model} onChange={(e) => setModel(e.target.value)} /></label>{' '}
+        <label>Kind <select aria-label="Model kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="plan">plan</option><option value="close">close</option><option value="report">report</option></select></label>
+      </p>
       <fieldset aria-label="Dimensions from the library">
         <legend>Dimensions from the library</legend>
         {pickable.map((d) => {

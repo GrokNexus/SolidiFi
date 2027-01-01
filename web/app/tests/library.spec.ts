@@ -1,50 +1,71 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
-// Shared dimensions (decision 237): the Library page. Larkspur Software's dimensions sit in the organisation's library;
-// Larkspur Workforce, a second application, uses Entity, Account and Department from it (Department in another claim
-// column); Region sits in the library with no application yet. The page lists all of it, reads the same after a
-// reload, and opens a dimension the signed-in application uses in Structure.
-test('the library lists every dimension, its owner and the applications that use it', async ({ page }) => {
+// Shared dimensions (decisions 237, 238): the Library page. Larkspur Software's dimensions sit in the organisation's
+// library; Larkspur Workforce, a second application, uses Entity, Account and Department from it (Department in another
+// claim column); Region sits in the library with no application yet; the organisation has USD and EUR. The tests in
+// this file run in order, on one database.
+const signIn = async (page: Page, who: string) => {
   await page.goto('/?mode=library');
-  await page.getByRole('button', { name: 'Larkspur Software · Planner' }).click();
-  const table = page.getByRole('table', { name: 'Organisation dimensions' });
-  const row = (code: string) => table.getByRole('row').filter({ has: page.getByRole('cell', { name: code, exact: true }) });
-  await expect(row('Department')).toContainText('Library');
-  await expect(row('Department')).toContainText('Larkspur Software (column d1) · Larkspur Workforce (column d3)');
-  await expect(row('Entity')).toContainText('Larkspur Software · Larkspur Workforce');
-  await expect(row('Product')).not.toContainText('Larkspur Workforce');
-  await expect(row('Region')).toContainText('no application yet');
+  await page.getByRole('button', { name: who }).click();
+};
+const row = (page: Page, code: string) => page.getByRole('table', { name: 'Organisation dimensions' }).getByRole('row')
+  .filter({ has: page.getByRole('cell', { name: code, exact: true }) });
+const usedBy = (page: Page, code: string) => row(page, code).getByRole('cell').nth(4);
+
+test('the library lists every dimension, its owner and the applications that use it', async ({ page }) => {
+  await signIn(page, 'Larkspur Software · Planner');
+  await expect(row(page, 'Department').getByRole('cell').nth(2)).toHaveText('Library');
+  await expect(usedBy(page, 'Department')).toHaveText('Larkspur Software (column d1) · Larkspur Workforce (column d3)');
+  await expect(usedBy(page, 'Entity')).toHaveText('Larkspur Software · Larkspur Workforce');
+  await expect(usedBy(page, 'Product')).not.toContainText('Larkspur Workforce');
+  await expect(usedBy(page, 'Region')).toHaveText('no application yet');
   await expect(page.getByText('2 application(s)')).toBeVisible();
   await page.reload();
-  await expect(row('Region')).toContainText('no application yet');
-  await row('Department').getByRole('button', { name: 'Open in Structure' }).click();
+  await expect(usedBy(page, 'Region')).toHaveText('no application yet');
+  await row(page, 'Department').getByRole('button', { name: 'Open in Structure' }).click();
   await expect(page.getByRole('button', { name: 'Structure' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('list', { name: 'Dimension list' }).getByRole('button', { name: 'Department' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(row('Region')).toHaveCount(0);
 });
 
-// Decision 238: the dimension picker. An administrator creates Larkspur Sales on the Library page and picks Product
-// from the library; Entity, Account, Flow and Origin come with it. The Library then shows Product used by Larkspur Sales
-// in its first claim column, and it stays after a reload. (Runs after the test above: tests in one file run in order.)
-test('an administrator creates an application and picks its dimensions from the library', async ({ page }) => {
-  await page.goto('/?mode=library');
-  await page.getByRole('button', { name: 'Larkspur Software · Admin' }).click();
+// Decision 238: an administrator creates Larkspur Sales on the Library page: EUR as its currency, a first plan model
+// named Pipeline, and Product from the library. Entity, Account, Flow and Origin come with it.
+test('an administrator creates an application with its currency, first model and dimensions', async ({ page }) => {
+  await signIn(page, 'Larkspur Software · Admin');
   await page.getByRole('button', { name: 'New application' }).click();
   const form = page.getByRole('form', { name: 'New application' });
   await form.getByLabel('Application name').fill('Larkspur Sales');
   await form.getByLabel('Application code').fill('sales');
+  await form.getByLabel('Currency').selectOption('EUR');
+  await form.getByLabel('First model').fill('Pipeline');
   await expect(form.getByRole('checkbox', { name: 'Entity' })).toBeChecked();
   await expect(form.getByRole('checkbox', { name: 'Entity' })).toBeDisabled();
   await form.getByRole('checkbox', { name: 'Product' }).check();
   await expect(form).toContainText('column d1');
   await form.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('status')).toContainText('Created Larkspur Sales');
-  const table = page.getByRole('table', { name: 'Organisation dimensions' });
-  const row = (code: string) => table.getByRole('row').filter({ has: page.getByRole('cell', { name: code, exact: true }) });
-  await expect(row('Product')).toContainText('Larkspur Sales (column d1)');
-  await expect(row('Entity')).toContainText('Larkspur Sales');
-  await expect(row('Department')).not.toContainText('Larkspur Sales');
+  await expect(usedBy(page, 'Product')).toContainText('Larkspur Sales (column d1)');
+  await expect(usedBy(page, 'Entity')).toContainText('Larkspur Sales');
+  await expect(usedBy(page, 'Department')).not.toContainText('Larkspur Sales');
   await page.reload();
-  await expect(row('Product')).toContainText('Larkspur Sales (column d1)');
+  const apps = page.getByRole('table', { name: 'Applications' });
+  await expect(apps.getByRole('row').filter({ hasText: 'Larkspur Sales' })).toContainText('EUR');
+  await expect(apps.getByRole('row').filter({ hasText: 'Larkspur Sales' })).toContainText('Pipeline (plan)');
+  await expect(usedBy(page, 'Product')).toContainText('Larkspur Sales (column d1)');
   await expect(page.getByText('3 application(s)')).toBeVisible();
+});
+
+// Decision 237: an administrator adds Channel to the library, then links it, and Region, to Larkspur Sales.
+test('an administrator adds a dimension to the library and links dimensions to an application', async ({ page }) => {
+  await signIn(page, 'Larkspur Software · Admin');
+  await page.getByRole('form', { name: 'New dimension' }).getByLabel('Dimension code').fill('Channel');
+  await page.getByRole('button', { name: 'Add to library' }).click();
+  await expect(usedBy(page, 'Channel')).toHaveText('no application yet');
+  await row(page, 'Channel').getByLabel('Link Channel to').selectOption({ label: 'Larkspur Sales' });
+  await row(page, 'Channel').getByRole('button', { name: 'Link' }).click();
+  await expect(usedBy(page, 'Channel')).toHaveText('Larkspur Sales (column d2)');
+  await row(page, 'Region').getByLabel('Link Region to').selectOption({ label: 'Larkspur Sales' });
+  await row(page, 'Region').getByRole('button', { name: 'Link' }).click();
+  await expect(usedBy(page, 'Region')).toHaveText('Larkspur Sales (column d3)');
+  await page.reload();
+  await expect(usedBy(page, 'Channel')).toHaveText('Larkspur Sales (column d2)');
 });
