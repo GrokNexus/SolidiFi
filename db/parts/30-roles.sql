@@ -78,6 +78,7 @@ grant insert, update on ul.change_set, ul.change_item, ul.link, ul.member, ul.me
   ul.attr_definition, ul.definition, ul.meaning, ul.application, ul.model, ul.model_dimension, ul.model_account, ul.account_class to ledger_owner;
 grant delete on ul.change_item to ledger_owner;
 grant insert on ul.catalogue_version, ul.catalogue_image to ledger_owner;
+grant insert on ul.app_dimension to ledger_owner;   -- decision 238: an administrator creates an application with its dimensions
 grant insert on ul.change_op to ledger_owner;   -- decision 215: an operation staged through the gateway
 grant update (label_set) on ul.principal to ledger_owner;   -- decision 184: the reader sets their own label set
 grant insert on ul.cs_ack to ledger_owner;

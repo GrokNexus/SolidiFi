@@ -1001,6 +1001,34 @@
     "title": "ModelStage",
     "type": "object"
    },
+   "NewApplication": {
+    "description": "Decision 238: an application made by an administrator, with the library dimensions it uses.",
+    "properties": {
+     "code": {
+      "description": "lower-case letters, digits or _, starting with a letter",
+      "title": "Code",
+      "type": "string"
+     },
+     "dimensions": {
+      "description": "library dimension codes; entity, account, flow and origin are always bound",
+      "items": {
+       "type": "string"
+      },
+      "title": "Dimensions",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "name"
+    ],
+    "title": "NewApplication",
+    "type": "object"
+   },
    "Person": {
     "properties": {
      "people": {
@@ -1302,6 +1330,80 @@
  },
  "openapi": "3.1.0",
  "paths": {
+  "/v1/applications": {
+   "post": {
+    "description": "Decision 238: create an application and pick its dimensions from the library; returns the library as it now stands.",
+    "operationId": "create_application_v1_applications_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewApplication"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Create Application V1 Applications Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Create Application",
+    "tags": [
+     "structure"
+    ]
+   }
+  },
   "/v1/apps/{app_code}/catalogue": {
    "get": {
     "description": "Decision 233: what a screen needs to open the application with no grid chosen: every dimension with its top and\nmembers in tree order, the scenarios, the models, and the view it opens on.",

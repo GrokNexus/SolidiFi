@@ -15,6 +15,7 @@ sys.path.insert(0, os.environ.get('UL_ROOT', '.'))
 from tests.common import *
 from tests.explore_orgs import build_orgs
 from tests.t28_explore import person
+from tests.t14_ledger_api import su
 
 RESULTS = 'results'
 
@@ -132,6 +133,28 @@ def main():
     W['department_used_by_both_in_their_own_columns'] = dict(got=by['Department']['bound_in'],
                                                               ok=by['Department']['bound_in'] == [{'application': 'main', 'slot': 1}, {'application': 'workforce', 'slot': 3}])
     W['region_shows_workforce_only'] = dict(got=by['Region']['bound_in'], ok=by['Region']['bound_in'] == [{'application': 'workforce', 'slot': 1}] and by['Region']['owner'] == 'library')
+    # ------------------------------------------------------------------ 238: the dimension picker (ledger.create_application)
+    K = R['dimension_picker'] = {}
+    def tried(conn, args, needle):
+        try:
+            conn.execute('select ledger.create_application(%s, %s, %s)', args); conn.commit()
+            return dict(ok=False, error=None)
+        except Exception as x:
+            conn.rollback(); return dict(ok=needle in str(x), error=str(x).splitlines()[0])
+    K['a_planner_cannot_create_an_application'] = tried(c, ('sales', 'Larkspur Sales', ['Product']), 'only an administrator')
+    admin = person(s, doc, 'Admin')
+    su().execute("update ul.login_binding set may_approve = true where tenant_id = %s and principal_id = (select principal_id from ul.principal where tenant_id = %s and display_name = 'Admin')", (s.tenant, s.tenant))
+    K['an_unknown_dimension_is_refused'] = tried(admin, ('sales', 'Larkspur Sales', ['Nope']), 'no dimension coded Nope')
+    K['a_bad_code_is_refused'] = tried(admin, ('Sales Team', 'Larkspur Sales', ['Product']), 'application code')
+    lp = admin.execute('select ledger.create_application(%s, %s, %s)', ('sales', 'Larkspur Sales', ['Product', 'Region'])).fetchone()[0]; admin.commit()
+    by = {x['code']: x for x in lp['dimensions']}
+    app3 = s.one("select application_id from ul.application where tenant_id = ul.t() and code = 'sales'")
+    d3 = dims(s, app3)
+    K['sales_uses_product_in_d1_and_region_in_d2'] = dict(got={k: d3.get(k) for k in ('Product', 'Region')},
+                                                         ok=d3.get('Product', (0, 0))[1] == 1 and d3.get('Region', (0, 0))[1] == 2)
+    K['entity_account_flow_origin_come_with_it'] = dict(got=sorted(d3), ok={'Entity', 'Account', 'Flow', 'Origin'} <= set(d3) and 'Department' not in d3)
+    K['the_library_answer_shows_it'] = dict(ok={'application': 'sales', 'slot': 1} in by['Product']['bound_in'])
+    K['the_same_code_twice_is_refused'] = tried(admin, ('sales', 'Sales again', []), 'already has an application coded sales')
     return finish(R, f'{RESULTS}/t29_shared_dimensions.json')
 
 

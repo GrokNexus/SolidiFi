@@ -16,6 +16,7 @@ export type GridPage = { "columns": string[]; "grid": string; "rows": Record<str
 export type GridPageV2 = { "as_of_tx"?: number | null; "axes": Record<string, string[]>; "columns": Record<string, unknown>[]; "compare"?: Record<string, unknown> | null; "context": Record<string, unknown>[]; "empty_rows"?: string | null; "grid": string; "hidden_as_of"?: Record<string, unknown> | null; "model"?: string | null; "page": number; "page_size": number; "read_from"?: string | null; "rows": Record<string, unknown>[]; "scenarios"?: string[]; "source": string; "states": Record<string, unknown>[][]; "structure"?: Record<string, unknown> | null; "title"?: string | null; "total_rows": number; "units": Record<string, Record<string, unknown>>; "values": ((string | null)[])[]; "version": number; "writable": boolean };
 export type GridView = { "columns"?: string[] | null; "compare"?: Record<string, string[]> | null; "context"?: Record<string, string>; "cut"?: number | null; "expanded"?: Record<string, string[]>; "from"?: string | null; "lens"?: Record<string, string[]> | null; "page"?: number; "page_size"?: number | null; "rows"?: string[] | null; "structure"?: string | Record<string, string> | null; "suppress"?: string | null; "to"?: string | null };
 export type ModelStage = { "document": Record<string, unknown>; "read_hash": string };
+export type NewApplication = { "code": string; "dimensions"?: string[]; "name": string };
 export type Person = { "people": string[]; "person": string | null };
 export type Problem = { "code"?: string | null; "detail"?: Record<string, unknown> | null; "line"?: number | null; "message": string; "request_id": string };
 export type Rows = { "columns": string[]; "rows": Record<string, unknown>[] };
@@ -40,6 +41,10 @@ async function call<T>(method: string, path: string, query?: Record<string, unkn
   if (!r.ok) throw new GatewayError(r.status, j.message !== undefined ? j : { message: JSON.stringify(j.detail ?? j), request_id: '' });
   return j as T;
 }
+
+/** Create Application */
+export const createApplication = (body: NewApplication) =>
+  call<Record<string, unknown>>('POST', `/v1/applications`, undefined, body);
 
 /** Explore Catalogue */
 export const exploreCatalogue = (appCode: string) =>

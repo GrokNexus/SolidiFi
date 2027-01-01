@@ -265,6 +265,13 @@ class Rows(BaseModel):
     rows: list[dict[str, Any]]
 
 
+class NewApplication(BaseModel):
+    """Decision 238: an application made by an administrator, with the library dimensions it uses."""
+    code: str = Field(description='lower-case letters, digits or _, starting with a letter')
+    name: str
+    dimensions: list[str] = Field(default_factory=list, description='library dimension codes; entity, account, flow and origin are always bound')
+
+
 class TreeImport(BaseModel):
     """Decision 185: a tree file to diff into one change request."""
     date: Optional[str] = Field(None, description='the date the file describes, YYYY-MM-DD (today by default); the request takes effect then')
@@ -514,6 +521,12 @@ def create_app(settings: Settings) -> FastAPI:
     def library(request: Request, login: str = Depends(who)) -> dict[str, Any]:
         """The organisation's library (decision 237): every dimension, whose it is, its members and the applications that use it."""
         _, rows = call(request, login, 'select ledger.library() l')
+        return rows[0]['l']
+
+    @app.post('/v1/applications', tags=['structure'], responses=R)
+    def create_application(request: Request, body: NewApplication = Body(...), login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 238: create an application and pick its dimensions from the library; returns the library as it now stands."""
+        _, rows = call(request, login, 'select ledger.create_application(%s, %s, %s) l', (body.code, body.name, body.dimensions))
         return rows[0]['l']
 
     @app.get('/v1/dimensions/{dimension}/members/{code}', tags=['structure'], responses=R)
