@@ -1,6 +1,7 @@
 -- Switching between applications (decision 238): ledger.my_applications and ledger.switch_application, for
 -- GET /v1/applications/mine and POST /v1/applications/{code}/switch; ledger.explore says plainly when a new application
--- has no scenarios yet. Functions from the draft tool; the grant by hand.
+-- has no scenarios yet; ledger.create_application gives a new application its first scenario. Functions from the
+-- draft tool; the grants by hand.
 set search_path = ul, public;
 set check_function_bodies = off;
 CREATE OR REPLACE FUNCTION ledger.explore(p_view jsonb DEFAULT '{}'::jsonb)
@@ -444,3 +445,65 @@ revoke all on function ledger.switch_application(p_code text) from public;
 grant execute on function ledger.switch_application(p_code text) to ledger_login;
 
 grant update (application_id) on ul.login_binding to ledger_owner;
+
+drop function ledger.create_application(p_code text, p_name text, p_dimensions text[], p_calendar text, p_currency text, p_model text, p_model_kind text);
+
+CREATE OR REPLACE FUNCTION ledger.create_application(p_code text, p_name text, p_dimensions text[], p_calendar text, p_currency text, p_model text, p_model_kind text DEFAULT 'plan'::text, p_scenario text DEFAULT 'Plan'::text, p_scenario_class text DEFAULT 'plan'::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'ul', 'pg_temp'
+AS $function$
+declare b ul.login_binding := ul.bind_login(); v_app int; v_cal int; v_cur smallint; v_model int; v_slot smallint := 0;
+        v_tx bigint; d record;
+begin
+  if not b.may_approve then raise exception 'only an administrator creates an application'; end if;
+  if p_code is null or p_code !~ '^[a-z][a-z0-9_]{1,30}$' then
+    raise exception 'an application code is 2 to 31 lower-case letters, digits or _ and starts with a letter'; end if;
+  if coalesce(btrim(p_name), '') = '' then raise exception 'an application needs a name'; end if;
+  if exists (select 1 from ul.application where tenant_id = b.tenant_id and code = p_code) then
+    raise exception 'the organisation already has an application coded %', p_code; end if;
+  if exists (select 1 from unnest(p_dimensions) c where not exists (select 1 from ul.dim_def where tenant_id = b.tenant_id and code = c)) then
+    raise exception 'the library has no dimension coded %',
+      (select c from unnest(p_dimensions) c where not exists (select 1 from ul.dim_def where tenant_id = b.tenant_id and code = c) limit 1); end if;
+  select calendar_id into v_cal from ul.calendar where tenant_id = b.tenant_id and code = p_calendar;
+  if v_cal is null then raise exception 'the organisation has no calendar coded %', p_calendar; end if;
+  select unit_id into v_cur from ul.unit where tenant_id = b.tenant_id and code = p_currency and kind = 'currency';
+  if v_cur is null then raise exception 'the organisation has no currency coded %', p_currency; end if;
+  if coalesce(btrim(p_model), '') = '' or p_model !~ '^[A-Za-z][A-Za-z0-9_]{0,40}$' then
+    raise exception 'a new application starts with a model: give it a code of letters, digits or _ that starts with a letter'; end if;
+  if p_model_kind not in ('plan', 'close', 'report') then raise exception 'a model is a plan, close or report model'; end if;
+  if coalesce(btrim(p_scenario), '') = '' or p_scenario !~ '^[A-Za-z][A-Za-z0-9_]{0,40}$' then
+    raise exception 'a new application starts with a scenario: give it a code of letters, digits or _ that starts with a letter'; end if;
+  if p_scenario_class not in ('plan', 'forecast', 'actual') then raise exception 'a first scenario is a plan, forecast or actual scenario'; end if;
+  v_app := (select max(application_id) + 1 from ul.application where tenant_id = b.tenant_id);
+  insert into ul.application (tenant_id, application_id, code, name, calendar_id, reporting_unit_id)
+  values (b.tenant_id, v_app, p_code, btrim(p_name), v_cal, v_cur);
+  for d in select dd.dim_id, dd.code, dd.role from ul.dim_def dd
+           where dd.tenant_id = b.tenant_id and dd.owner_application_id is null and ul.cleared(dd.sensitivity)
+             and (dd.code = any (p_dimensions)
+                  or (dd.role in ('entity','account','flow','origin')
+                      and dd.dim_id = (select min(x.dim_id) from ul.dim_def x where x.tenant_id = b.tenant_id and x.role = dd.role and x.owner_application_id is null)))
+           order by array_position(p_dimensions, dd.code) nulls first, dd.dim_id loop
+    if d.role = 'custom' then v_slot := v_slot + 1; end if;
+    insert into ul.app_dimension (tenant_id, application_id, dim_id, role, slot)
+    values (b.tenant_id, v_app, d.dim_id, d.role, case when d.role = 'custom' then v_slot end);
+  end loop;
+  v_tx := (select max(tx) from ul.commit_log where tenant_id = b.tenant_id);
+  v_model := (select coalesce(max(model_id), 0) + 1 from ul.model where tenant_id = b.tenant_id);
+  insert into ul.model (tenant_id, model_id, application_id, code, kind, tx_from) values (b.tenant_id, v_model, v_app, p_model, p_model_kind, v_tx);
+  insert into ul.model_dimension (tenant_id, model_id, application_id, dim_id, valid, tx_from)
+  select b.tenant_id, v_model, v_app, ad.dim_id, '(,)', v_tx from ul.app_dimension ad where ad.tenant_id = b.tenant_id and ad.application_id = v_app;
+  -- the first scenario, so Explore opens the new application (empty until data is loaded or typed)
+  insert into ul.scenario (tenant_id, scenario_id, application_id, code, scenario_class, purpose)
+  values (b.tenant_id, (select coalesce(max(scenario_id), 0) + 1 from ul.scenario where tenant_id = b.tenant_id), v_app, p_scenario, p_scenario_class, 'main');
+  return ledger.library();
+end $function$;
+
+alter function ledger.create_application(p_code text, p_name text, p_dimensions text[], p_calendar text, p_currency text, p_model text, p_model_kind text, p_scenario text, p_scenario_class text) owner to ledger_owner;
+
+revoke all on function ledger.create_application(p_code text, p_name text, p_dimensions text[], p_calendar text, p_currency text, p_model text, p_model_kind text, p_scenario text, p_scenario_class text) from public;
+
+grant execute on function ledger.create_application(p_code text, p_name text, p_dimensions text[], p_calendar text, p_currency text, p_model text, p_model_kind text, p_scenario text, p_scenario_class text) to ledger_login;
+
+grant insert on ul.scenario to ledger_owner;

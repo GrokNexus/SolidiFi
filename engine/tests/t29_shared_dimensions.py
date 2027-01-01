@@ -184,10 +184,19 @@ def main():
     S['after_switching_the_sign_in_reads_sales'] = dict(got=one(admin, 'select ledger.application()'), ok=one(admin, 'select ledger.application()')['code'] == 'sales')
     dl = [d['code'] for d in one(admin, 'select ledger.structure_dimensions()')]
     S['structure_shows_sales_dimensions'] = dict(got=dl, ok='Product' in dl and 'Channel' in dl and 'Department' not in dl)
+    cat = one(admin, 'select ledger.explore_catalogue()')
+    pg = one(admin, 'select ledger.explore(%s)', (json.dumps(cat['view']),))
+    S['explore_opens_sales_on_its_first_scenario_with_no_numbers'] = dict(got=[cat['view'].get('pov'), len(pg['rows']), len(pg['columns'])],
+        ok=cat['view']['pov'].get('Scenario') == 'Plan' and pg['rows'] == [] and len(pg['columns']) > 0)
+    s.q("insert into ul.application (tenant_id, application_id, code, name, calendar_id, reporting_unit_id) values (ul.t(), 9, 'bare', 'Bare', 1, 1)")
+    for code in ('Entity', 'Account', 'Flow', 'Origin'):
+        s.q("select ul.bind_dimension(9, %s)", (code,))
+    s.commit()   # an application made without the form: dimensions but no scenario
+    one(admin, "select ledger.switch_application('bare')")
     try:
-        admin.execute("select ledger.explore('{}'::jsonb)"); admin.commit(); S['explore_says_no_scenarios_yet'] = dict(ok=False)
+        admin.execute("select ledger.explore('{}'::jsonb)"); admin.commit(); S['an_application_without_scenarios_says_so'] = dict(ok=False)
     except Exception as x:
-        admin.rollback(); S['explore_says_no_scenarios_yet'] = dict(ok='no scenarios yet' in str(x), error=str(x).splitlines()[0])
+        admin.rollback(); S['an_application_without_scenarios_says_so'] = dict(ok='no scenarios yet' in str(x), error=str(x).splitlines()[0])
     one(admin, "select ledger.switch_application('main')")
     S['switching_back'] = dict(ok=one(admin, 'select ledger.application()')['code'] == 'main')
     pm = one(c, 'select ledger.my_applications()')

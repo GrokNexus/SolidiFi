@@ -274,6 +274,8 @@ class NewApplication(BaseModel):
     currency: str = Field(description='the reporting currency, one of the organisation\'s currencies, by code')
     model: str = Field(description='the code of the first model, which carries every bound dimension')
     model_kind: str = Field('plan', description='"plan", "close" or "report"')
+    scenario: str = Field('Plan', description='the code of the first scenario, so Explore opens the application')
+    scenario_class: str = Field('plan', description='"plan", "forecast" or "actual"')
 
 
 class NewDimension(BaseModel):
@@ -541,8 +543,9 @@ def create_app(settings: Settings) -> FastAPI:
     @app.post('/v1/applications', tags=['structure'], responses=R)
     def create_application(request: Request, body: NewApplication = Body(...), login: str = Depends(who)) -> dict[str, Any]:
         """Decision 238: create an application and pick its dimensions from the library; returns the library as it now stands."""
-        _, rows = call(request, login, 'select ledger.create_application(%s, %s, %s, %s, %s, %s, %s) l',
-                       (body.code, body.name, body.dimensions, body.calendar, body.currency, body.model, body.model_kind))
+        _, rows = call(request, login, 'select ledger.create_application(%s, %s, %s, %s, %s, %s, %s, %s, %s) l',
+                       (body.code, body.name, body.dimensions, body.calendar, body.currency, body.model, body.model_kind,
+                        body.scenario, body.scenario_class))
         return rows[0]['l']
 
     @app.post('/v1/library/dimensions', tags=['structure'], responses=R)

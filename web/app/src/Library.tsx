@@ -94,7 +94,7 @@ function NewDimension() {
 
 // Decision 238: the new-application form. An administrator names the application, picks its calendar and reporting
 // currency, names its first model and ticks the library dimensions it uses; entity, account, flow and origin are always
-// part of it. Each ticked custom dimension takes the next claim column (d1, d2, ...) in the order ticked, and the first
+// part of it, and a first scenario (Plan unless changed) so Explore opens it. Each ticked custom dimension takes the next claim column (d1, d2, ...) in the order ticked, and the first
 // model carries every dimension the application uses.
 const ALWAYS = ['entity', 'account', 'flow', 'origin'];
 
@@ -108,10 +108,12 @@ function NewApplication({ lib }: { lib: Library }) {
   const [currency, setCurrency] = useState(here?.currency ?? lib.currencies[0] ?? '');
   const [model, setModel] = useState('');
   const [kind, setKind] = useState('plan');
+  const [scenario, setScenario] = useState('Plan');
+  const [sclass, setSclass] = useState('plan');
   const [picked, setPicked] = useState<string[]>([]);
   const [created, setCreated] = useState<string | null>(null);
   const create = useMutation({
-    mutationFn: () => api.createApplication({ code, name, dimensions: picked, calendar, currency, model, model_kind: kind }) as Promise<unknown> as Promise<Library>,
+    mutationFn: () => api.createApplication({ code, name, dimensions: picked, calendar, currency, model, model_kind: kind, scenario, scenario_class: sclass }) as Promise<unknown> as Promise<Library>,
     onSuccess: (l) => { qc.setQueryData(['library'], l); setCreated(name); setOpen(false); setCode(''); setName(''); setModel(''); setPicked([]); },
   });
   const pickable = lib.dimensions.filter((d) => d.owner === 'library' && d.role !== 'derived');
@@ -134,6 +136,11 @@ function NewApplication({ lib }: { lib: Library }) {
         <label>First model <input aria-label="First model" value={model} onChange={(e) => setModel(e.target.value)} /></label>{' '}
         <label>Kind <select aria-label="Model kind" value={kind} onChange={(e) => setKind(e.target.value)}>
           <option value="plan">plan</option><option value="close">close</option><option value="report">report</option></select></label>
+      </p>
+      <p>
+        <label>First scenario <input aria-label="First scenario" value={scenario} onChange={(e) => setScenario(e.target.value)} /></label>{' '}
+        <label>Class <select aria-label="Scenario class" value={sclass} onChange={(e) => setSclass(e.target.value)}>
+          <option value="plan">plan</option><option value="forecast">forecast</option><option value="actual">actual</option></select></label>
       </p>
       <fieldset aria-label="Dimensions from the library">
         <legend>Dimensions from the library</legend>

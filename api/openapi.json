@@ -1060,6 +1060,18 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "scenario": {
+      "default": "Plan",
+      "description": "the code of the first scenario, so Explore opens the application",
+      "title": "Scenario",
+      "type": "string"
+     },
+     "scenario_class": {
+      "default": "plan",
+      "description": "\"plan\", \"forecast\" or \"actual\"",
+      "title": "Scenario Class",
+      "type": "string"
      }
     },
     "required": [

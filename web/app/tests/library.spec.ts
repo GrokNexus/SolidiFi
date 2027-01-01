@@ -71,7 +71,7 @@ test('an administrator adds a dimension to the library and links dimensions to a
 });
 
 // Decision 238: switching between applications. The administrator switches into Larkspur Sales (created above), sees
-// its own dimensions in Structure and the Library says so; the choice stays after a reload; switching back works. A
+// its own dimensions in Structure, opens Explore on its first scenario, and the Library says so; the choice stays after a reload; switching back works. A
 // Planner may use only their own application, so they get no switcher.
 test('an administrator switches into the new application and back; a planner has no switcher', async ({ page }) => {
   await signIn(page, 'Larkspur Software · Admin');
@@ -84,6 +84,12 @@ test('an administrator switches into the new application and back; a planner has
   await expect(dims.getByRole('button', { name: 'Product' })).toBeVisible();
   await expect(dims.getByRole('button', { name: 'Channel' })).toBeVisible();
   await expect(dims.getByRole('button', { name: 'Department' })).toHaveCount(0);
+  // its first scenario, Plan, lets Explore open it: an empty grid, no made-up numbers
+  await page.getByRole('button', { name: 'Explore' }).click();
+  await expect(page.getByRole('grid', { name: 'Explore' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Scenario', exact: true })).toHaveValue('Plan');
+  await expect(page.getByRole('grid', { name: 'Explore' })).toContainText('FY2027 P01');
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'Library' }).click();
   await expect(page.getByText('you are in Larkspur Sales')).toBeVisible();
   await page.reload();

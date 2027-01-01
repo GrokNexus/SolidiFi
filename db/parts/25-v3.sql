@@ -9965,13 +9965,15 @@ begin
 end $$;
 
 -- Decision 238 (shared dimensions, creating an application from the Library): an administrator creates an application
--- with its calendar, reporting currency, first model and dimensions picked from the organisation's library, in one call.
+-- with its calendar, reporting currency, first model, first scenario and dimensions picked from the organisation's
+-- library, in one call.
 -- The entity, account, flow and origin dimensions every claim needs are bound whatever is picked; each picked custom
 -- dimension takes the next claim column (d1, d2, ...); the first model carries every bound dimension. An administrator
 -- also adds a dimension to the library and links a library dimension to an application. Before go-live only: once the
 -- tenant is live, these come through an approved change set (decision 198), which the catalogue guard enforces.
 create function ledger.create_application(p_code text, p_name text, p_dimensions text[], p_calendar text, p_currency text,
-                                          p_model text, p_model_kind text default 'plan') returns jsonb
+                                          p_model text, p_model_kind text default 'plan',
+                                          p_scenario text default 'Plan', p_scenario_class text default 'plan') returns jsonb
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
 declare b ul.login_binding := ul.bind_login(); v_app int; v_cal int; v_cur smallint; v_model int; v_slot smallint := 0;
         v_tx bigint; d record;
@@ -9992,6 +9994,9 @@ begin
   if coalesce(btrim(p_model), '') = '' or p_model !~ '^[A-Za-z][A-Za-z0-9_]{0,40}$' then
     raise exception 'a new application starts with a model: give it a code of letters, digits or _ that starts with a letter'; end if;
   if p_model_kind not in ('plan', 'close', 'report') then raise exception 'a model is a plan, close or report model'; end if;
+  if coalesce(btrim(p_scenario), '') = '' or p_scenario !~ '^[A-Za-z][A-Za-z0-9_]{0,40}$' then
+    raise exception 'a new application starts with a scenario: give it a code of letters, digits or _ that starts with a letter'; end if;
+  if p_scenario_class not in ('plan', 'forecast', 'actual') then raise exception 'a first scenario is a plan, forecast or actual scenario'; end if;
   v_app := (select max(application_id) + 1 from ul.application where tenant_id = b.tenant_id);
   insert into ul.application (tenant_id, application_id, code, name, calendar_id, reporting_unit_id)
   values (b.tenant_id, v_app, p_code, btrim(p_name), v_cal, v_cur);
@@ -10010,6 +10015,9 @@ begin
   insert into ul.model (tenant_id, model_id, application_id, code, kind, tx_from) values (b.tenant_id, v_model, v_app, p_model, p_model_kind, v_tx);
   insert into ul.model_dimension (tenant_id, model_id, application_id, dim_id, valid, tx_from)
   select b.tenant_id, v_model, v_app, ad.dim_id, '(,)', v_tx from ul.app_dimension ad where ad.tenant_id = b.tenant_id and ad.application_id = v_app;
+  -- the first scenario, so Explore opens the new application (empty until data is loaded or typed)
+  insert into ul.scenario (tenant_id, scenario_id, application_id, code, scenario_class, purpose)
+  values (b.tenant_id, (select coalesce(max(scenario_id), 0) + 1 from ul.scenario where tenant_id = b.tenant_id), v_app, p_scenario, p_scenario_class, 'main');
   return ledger.library();
 end $$;
 
