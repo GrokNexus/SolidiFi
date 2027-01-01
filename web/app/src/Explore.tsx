@@ -13,7 +13,8 @@ type Member = { code: string; parent?: string | null; depth: number; leaf?: bool
 type DimInfo = { dim: string; role: string; kind: string; top?: string; members: Member[] };
 type Catalogue = { application: { code: string; name: string }; dims: DimInfo[]; defaults: { scenario: string; from: string; to: string };
   view: { rows: string[]; columns: string[]; pov: Record<string, string>; from: string; to: string; expanded: Record<string, string[] | string> } };
-type View = { rows: string[]; columns: string[]; pov: Record<string, string>; from: string; to: string; expanded: Record<string, string[] | string> };
+type View = { rows: string[]; columns: string[]; pov: Record<string, string>; from: string; to: string; expanded: Record<string, string[] | string>;
+  suppress?: 'missing' | 'none' };
 type Node = { depth: number; leaf: boolean; children: boolean; expanded: boolean; top: boolean };
 type Header = { key: Record<string, string>; nodes: Record<string, Node> };
 type State = { source: string; editable?: boolean; why?: string; via?: string; unit?: string; hidden?: boolean; mixed_units?: boolean };
@@ -48,7 +49,7 @@ export function Explore({ appCode }: { appCode: string }) {
   useEffect(() => {
     if (!view || !app) return;
     let live = true, tries = 0;
-    const read = () => api.exploreQuery(app, { rows: view.rows, columns: view.columns, pov: view.pov, expanded: view.expanded, from: view.from, to: view.to })
+    const read = () => api.exploreQuery(app, { rows: view.rows, columns: view.columns, pov: view.pov, expanded: view.expanded, from: view.from, to: view.to, suppress: view.suppress })
       .then((p) => {
         if (!live) return;
         setPage(p as unknown as Page); setErr(null);
@@ -110,8 +111,12 @@ export function Explore({ appCode }: { appCode: string }) {
           {months.map((m) => <option key={m.code}>{m.code}</option>)}</select></label>
         <label>To <select aria-label="To" value={view.to} onChange={(e) => setView({ ...view, to: e.target.value })}>
           {months.map((m) => <option key={m.code}>{m.code}</option>)}</select></label>
+        <label><input type="checkbox" aria-label="Empty rows" checked={view.suppress === 'none'}
+          onChange={(e) => setView({ ...view, suppress: e.target.checked ? 'none' : undefined })} /> Empty rows</label>
         {page?.calculating && <span role="status" className="calculating">Calculating…</span>}
       </header>
+      {page && page.total_rows === 0 && view.suppress !== 'none' &&
+        <p className="hint">Nothing is in this view yet. Tick Empty rows to see every line and type into it.</p>}
       <div className="zones">
         {(['pov', 'rows', 'columns'] as const).map((z) => (
           <div key={z} className={drag ? 'zone dropping' : 'zone'} data-zone={z} aria-label={z === 'pov' ? 'Point of view' : z === 'rows' ? 'Rows' : 'Columns'} role="list">

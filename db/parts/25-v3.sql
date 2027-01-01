@@ -9690,7 +9690,9 @@ begin
                                                                         else (select m.model_id from ul.model m where m.tenant_id = b.tenant_id and m.application_id = b.application_id and m.code = an.mdl) end)))),
       -- the role the measure has in the model a typed value goes to: the named model, else the one it is typed into
       role = (select coalesce(ma.role, '') from _xacc a left join ul.model_account ma on ma.tenant_id = b.tenant_id and ma.account_id = a.account_id and ma.tx_to is null
-                and ma.model_id = case when an.mdl = '*' then coalesce((select ma2.model_id from ul.model_account ma2 where ma2.tenant_id = b.tenant_id
+                and ma.model_id = case when an.mdl = '*' then coalesce((select ma2.model_id from ul.model_account ma2 join ul.model m2 on m2.tenant_id = ma2.tenant_id
+                                                                             and m2.model_id = ma2.model_id and m2.application_id = b.application_id
+                                                                           where ma2.tenant_id = b.tenant_id
                                                                            and ma2.account_id = a.account_id and ma2.tx_to is null and ma2.role = 'input' order by ma2.model_id limit 1), a.home)
                                        else (select m.model_id from ul.model m where m.tenant_id = b.tenant_id and m.application_id = b.application_id and m.code = an.mdl) end
               where a.code = an.acc limit 1),
@@ -10015,6 +10017,14 @@ begin
   insert into ul.model (tenant_id, model_id, application_id, code, kind, tx_from) values (b.tenant_id, v_model, v_app, p_model, p_model_kind, v_tx);
   insert into ul.model_dimension (tenant_id, model_id, application_id, dim_id, valid, tx_from)
   select b.tenant_id, v_model, v_app, ad.dim_id, '(,)', v_tx from ul.app_dimension ad where ad.tenant_id = b.tenant_id and ad.application_id = v_app;
+  -- the first model takes typed values: every account of the application that no account sums up into in the tree it
+  -- reads is an input there (nothing calculates in a new application yet), so Explore's cells can be typed into
+  insert into ul.model_account (tenant_id, model_id, account_id, role, tx_from)
+  select b.tenant_id, v_model, m.member_id, 'input', v_tx
+  from ul.app_dimension ad join ul.member m on m.tenant_id = ad.tenant_id and m.dim_id = ad.dim_id
+  where ad.tenant_id = b.tenant_id and ad.application_id = v_app and ad.role = 'account'
+    and not exists (select 1 from ul.links_at_sets(current_date, null, '{}') l
+                    where l.link_type_id = ul.explore_tree(v_app, ad.dim_id) and l.to_member_id = m.member_id);
   -- the first scenario, so Explore opens the new application (empty until data is loaded or typed)
   insert into ul.scenario (tenant_id, scenario_id, application_id, code, scenario_class, purpose)
   values (b.tenant_id, (select coalesce(max(scenario_id), 0) + 1 from ul.scenario where tenant_id = b.tenant_id), v_app, p_scenario, p_scenario_class, 'main');

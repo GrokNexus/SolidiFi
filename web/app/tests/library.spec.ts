@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { cell, typeInto } from './explore_helpers';
 
 // Shared dimensions (decisions 237, 238): the Library page. Larkspur Software's dimensions sit in the organisation's
 // library; Larkspur Workforce, a second application, uses Entity, Account and Department from it (Department in another
@@ -101,4 +102,24 @@ test('an administrator switches into the new application and back; a planner has
   await page.getByRole('button', { name: 'Larkspur Software · Planner' }).click();
   await expect(page.getByLabel('Application', { exact: true })).toHaveText('Larkspur Software');
   await expect(page.getByRole('combobox', { name: 'Application' })).toHaveCount(0);
+});
+
+test('an administrator types a number into the new application and it stays there', async ({ page }) => {
+  await signIn(page, 'Larkspur Software · Admin');
+  await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Sales' });
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
+  await expect(page.getByText('Nothing is in this view yet')).toBeVisible();
+  // every line, at one company: Salaries for January takes a number
+  await page.getByRole('checkbox', { name: 'Empty rows' }).check();
+  await page.getByRole('combobox', { name: 'Entity', exact: true }).selectOption('Larkspur_Inc');
+  await typeInto(page, 'Salaries', 'FY2027 P01', '1250');
+  await page.getByRole('button', { name: 'Submit 1 change' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved at commit' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('sales');
+  await expect(cell(page, 'Salaries', 'FY2027 P01')).toContainText('1,250');
+  await expect(page.getByText('Nothing is in this view yet')).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Software' });
+  await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('main');
 });

@@ -10,7 +10,7 @@ application.
 
 Proven on Larkspur Software (built from its document, tests/orgs/) plus a second application, Larkspur Workforce, made
 here in the same organisation. Synthetic data only."""
-import sys, os, json
+import sys, os, json, uuid
 sys.path.insert(0, os.environ.get('UL_ROOT', '.'))
 from tests.common import *
 from tests.explore_orgs import build_orgs
@@ -188,6 +188,22 @@ def main():
     pg = one(admin, 'select ledger.explore(%s)', (json.dumps(cat['view']),))
     S['explore_opens_sales_on_its_first_scenario_with_no_numbers'] = dict(got=[cat['view'].get('pov'), len(pg['rows']), len(pg['columns'])],
         ok=cat['view']['pov'].get('Scenario') == 'Plan' and pg['rows'] == [] and len(pg['columns']) > 0)
+    # data entry: the first model takes typed values, so a number typed in sales is kept there and nowhere else
+    ent = next(m['code'] for d in cat['dims'] if d['dim'] == 'Entity' for m in d['members'] if m['leaf'])
+    ve = dict(cat['view'], suppress='none', pov={'Scenario': 'Plan', 'Entity': ent})
+    pe = one(admin, 'select ledger.explore(%s)', (json.dumps(ve),))
+    ri = [r['key']['Account'] for r in pe['rows']].index('Salaries')
+    ci = [k['key']['Period'] for k in pe['columns']].index('FY2027 P01')
+    S['empty_rows_show_every_line_and_salaries_can_be_typed'] = dict(got=pe['states'][pe['cells'][ri][ci]], ok=pe['states'][pe['cells'][ri][ci]]['editable'])
+    in_main = lambda: s.q("select count(*) from ul.claim c join ul.application a on a.tenant_id = c.tenant_id and a.application_id = c.application_id "
+                          "where c.tenant_id = ul.t() and a.code = 'main'")[0][0]
+    before = in_main()
+    one(admin, 'select ledger.submit_grid(%s, null, %s, %s, %s)', (str(uuid.uuid4()), json.dumps([{'row': {'Account': 'Salaries'},
+        'column': {'Period': 'FY2027 P01'}, 'value': '125000'}]), pe['as_of_tx'], json.dumps({'Scenario': 'Plan', 'Entity': ent})))
+    pa = one(admin, 'select ledger.explore(%s)', (json.dumps(dict(ve, suppress='missing')),))
+    ra = {r['key']['Account']: pa['values'][i] for i, r in enumerate(pa['rows'])}
+    S['a_typed_value_is_kept_in_sales'] = dict(got=ra.get('Salaries', [])[:3], ok='125000' in (ra.get('Salaries') or []))
+    S['nothing_lands_in_main'] = dict(got=[before, in_main()], ok=before == in_main())
     s.q("insert into ul.application (tenant_id, application_id, code, name, calendar_id, reporting_unit_id) values (ul.t(), 9, 'bare', 'Bare', 1, 1)")
     for code in ('Entity', 'Account', 'Flow', 'Origin'):
         s.q("select ul.bind_dimension(9, %s)", (code,))
