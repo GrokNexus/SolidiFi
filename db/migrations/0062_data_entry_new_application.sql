@@ -1,7 +1,8 @@
 -- Data entry in a new application (decision 238): ledger.create_application gives the first model every account of
 -- the application that no account sums up into, as an input, so Explore's cells can be typed into; ledger.explore
 -- looks for the model a measure is typed into inside the application it reads, not in another application that
--- binds the same Account dimension. Functions from the draft tool.
+-- binds the same Account dimension; ul.claim_shape_check refuses a claim under a dimension its measure does not carry
+-- (decision 188, not allowed, for projected facts). Functions and the trigger from the draft tool.
 set search_path = ul, public;
 set check_function_bodies = off;   -- functions refer to each other; pg_dump loads them the same way
 CREATE OR REPLACE FUNCTION ledger.create_application(p_code text, p_name text, p_dimensions text[], p_calendar text, p_currency text, p_model text, p_model_kind text DEFAULT 'plan'::text, p_scenario text DEFAULT 'Plan'::text, p_scenario_class text DEFAULT 'plan'::text)
@@ -463,3 +464,35 @@ begin
   into out;
   return out;
 end $function$;
+CREATE OR REPLACE FUNCTION ul.claim_shape_check()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+declare bad record;
+begin
+  select a.code acc, d.code dim into bad
+  from (select distinct tenant_id, application_id, account_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10 from new_rows
+        where scenario_class <> 'actual') n
+  cross join lateral (values (1, n.d1), (2, n.d2), (3, n.d3), (4, n.d4), (5, n.d5), (6, n.d6), (7, n.d7), (8, n.d8), (9, n.d9), (10, n.d10)) x(slot, mid)
+  join ul.dim d on d.tenant_id = n.tenant_id and d.application_id = n.application_id and d.slot = x.slot
+  join ul.measure_qualifier q on q.tenant_id = n.tenant_id and q.measure_id = n.account_id and q.dim_id = d.dim_id
+   and q.requirement = 'not_allowed' and q.tx_to is null
+  join ul.member a on a.tenant_id = n.tenant_id and a.member_id = n.account_id
+  where x.mid is not null
+  limit 1;
+  if found then
+    raise exception '% does not carry %: enter it with % at its top (decision 188)', bad.acc, bad.dim, bad.dim
+      using errcode = 'UL422', detail = jsonb_build_object('account', bad.acc, 'dimension', bad.dim)::text;
+  end if;
+  return null;
+end $function$;
+
+revoke all on function ul.claim_shape_check() from public;
+
+grant execute on function ul.claim_shape_check() to public;
+
+grant execute on function ul.claim_shape_check() to app;
+
+grant execute on function ul.claim_shape_check() to ledger_owner;
+
+CREATE TRIGGER claim_shape_check AFTER INSERT ON ul.claim REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION ul.claim_shape_check();

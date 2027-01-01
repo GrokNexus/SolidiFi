@@ -204,6 +204,16 @@ def main():
     ra = {r['key']['Account']: pa['values'][i] for i, r in enumerate(pa['rows'])}
     S['a_typed_value_is_kept_in_sales'] = dict(got=ra.get('Salaries', [])[:3], ok='125000' in (ra.get('Salaries') or []))
     S['nothing_lands_in_main'] = dict(got=[before, in_main()], ok=before == in_main())
+    # decision 188: a number under a dimension its measure doesn't carry is refused (Salaries has no Product); one it carries saves
+    cell = lambda acc, val: json.dumps([{'row': {'Account': acc}, 'column': {'Period': 'FY2027 P02'}, 'value': val}])
+    ctx = json.dumps({'Scenario': 'Plan', 'Entity': ent, 'Product': 'Core_Platform'})
+    S['salaries_under_a_product_is_refused'] = tried2(admin, 'select ledger.submit_grid(%s, null, %s, null, %s)',
+                                                      (str(uuid.uuid4()), cell('Salaries', '5000'), ctx), 'Salaries does not carry Product')
+    try:
+        one(admin, 'select ledger.submit_grid(%s, null, %s, null, %s)', (str(uuid.uuid4()), cell('Subscription_Revenue', '7000'), ctx))
+        S['subscription_revenue_under_a_product_saves'] = dict(ok=True)
+    except Exception as x:
+        admin.rollback(); S['subscription_revenue_under_a_product_saves'] = dict(ok=False, error=str(x).splitlines()[0])
     s.q("insert into ul.application (tenant_id, application_id, code, name, calendar_id, reporting_unit_id) values (ul.t(), 9, 'bare', 'Bare', 1, 1)")
     for code in ('Entity', 'Account', 'Flow', 'Origin'):
         s.q("select ul.bind_dimension(9, %s)", (code,))

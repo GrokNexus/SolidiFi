@@ -434,7 +434,8 @@ create trigger claim_member_check after insert on claim referencing new table as
 
 -- Decisions 188 and 194 (the input level part): per measure and qualifier, the level a projected fact may be entered at,
 -- 0 (a leaf) unless a pack or the customer sets a higher one: how many levels above the leaves of the qualifier's
--- primary tree. Requirement (required, optional, not allowed) is kept here for decision 188's check, not built yet.
+-- primary tree. Requirement (required, optional, not allowed) is kept here for decision 188's check: not allowed is
+-- checked on every claim (ul.claim_shape_check); required is not built yet.
 create table measure_qualifier (
   tenant_id uuid not null, measure_id int not null, dim_id int not null,
   requirement text not null default 'optional' check (requirement in ('required', 'optional', 'not_allowed')),
@@ -528,6 +529,34 @@ begin
 end $$;
 create trigger claim_leaf_check after insert on claim referencing new table as new_rows
   for each statement execute function ul.claim_leaf_check();
+
+-- Decision 188, the not-allowed part: a projected fact (any scenario but actuals) never names a member of a dimension
+-- its measure does not carry (the measure's qualifier says not allowed; decision 234 reads those cells as n/a).
+-- Salaries does not carry Product, so a plan number for Salaries under a product is refused, whatever path wrote it
+-- (Explore, a grid, a load). Actuals keep what the ledger books (T&E by position, for the controls that check it).
+-- Custom slots d1 to d10, the ones qualifiers name. One set-based check per insert statement over the distinct
+-- combinations.
+create function ul.claim_shape_check() returns trigger language plpgsql as $$
+declare bad record;
+begin
+  select a.code acc, d.code dim into bad
+  from (select distinct tenant_id, application_id, account_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10 from new_rows
+        where scenario_class <> 'actual') n
+  cross join lateral (values (1, n.d1), (2, n.d2), (3, n.d3), (4, n.d4), (5, n.d5), (6, n.d6), (7, n.d7), (8, n.d8), (9, n.d9), (10, n.d10)) x(slot, mid)
+  join ul.dim d on d.tenant_id = n.tenant_id and d.application_id = n.application_id and d.slot = x.slot
+  join ul.measure_qualifier q on q.tenant_id = n.tenant_id and q.measure_id = n.account_id and q.dim_id = d.dim_id
+   and q.requirement = 'not_allowed' and q.tx_to is null
+  join ul.member a on a.tenant_id = n.tenant_id and a.member_id = n.account_id
+  where x.mid is not null
+  limit 1;
+  if found then
+    raise exception '% does not carry %: enter it with % at its top (decision 188)', bad.acc, bad.dim, bad.dim
+      using errcode = 'UL422', detail = jsonb_build_object('account', bad.acc, 'dimension', bad.dim)::text;
+  end if;
+  return null;
+end $$;
+create trigger claim_shape_check after insert on claim referencing new table as new_rows
+  for each statement execute function ul.claim_shape_check();
 
 
 create function ul.claim_after_insert() returns trigger language plpgsql as $$
