@@ -99,6 +99,6 @@ test('an administrator switches into the new application and back; a planner has
   await expect(page.getByRole('list', { name: 'Dimension list' }).getByRole('button', { name: 'Department' })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: 'Larkspur Software · Planner' }).click();
-  await expect(page.getByLabel('Application')).toHaveText('Larkspur Software');
+  await expect(page.getByLabel('Application', { exact: true })).toHaveText('Larkspur Software');
   await expect(page.getByRole('combobox', { name: 'Application' })).toHaveCount(0);
 });
