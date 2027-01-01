@@ -80,6 +80,7 @@ grant delete on ul.change_item to ledger_owner;
 grant insert on ul.catalogue_version, ul.catalogue_image to ledger_owner;
 grant insert on ul.app_dimension, ul.dim_def to ledger_owner;   -- decisions 237, 238: an administrator adds library dimensions and creates applications with theirs
 grant update (application_id) on ul.login_binding to ledger_owner;   -- decision 238: a switch between applications moves the caller's own binding
+grant update (primary_link_type_id) on ul.app_dimension to ledger_owner;   -- decision 238: a dimension linked to an application takes its library tree
 grant insert on ul.scenario to ledger_owner;   -- decision 238: a new application's first scenario
 grant insert on ul.change_op to ledger_owner;   -- decision 215: an operation staged through the gateway
 grant update (label_set) on ul.principal to ledger_owner;   -- decision 184: the reader sets their own label set

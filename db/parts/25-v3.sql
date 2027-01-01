@@ -4752,12 +4752,28 @@ end $$;
 -- tree the model names for the dimension (model_dimension.link_type_id, as in force today); else the dimension's only
 -- tree. A dimension with two or more trees and none named is refused (UL422, naming the trees): no read picks one by
 -- how many links it has. Null when the dimension has no tree.
+-- Decision 238: the primary tree an application's binding names for a dimension (a library tree, whichever
+-- application first defined it), or null. ul.named_tree and ul.explore_tree read it after a model's own tree.
+create function ul.bound_tree(p_app int, p_dim int) returns int language plpgsql stable as $$
+begin
+  return (select ad.primary_link_type_id from ul.app_dimension ad where ad.tenant_id = ul.t() and ad.application_id = p_app and ad.dim_id = p_dim);
+end $$;
+-- the tree a new binding takes: the library's hierarchy for the dimension (one no application owns first, a statutory
+-- one last), or null when the dimension has none
+create function ul.library_tree(p_dim int) returns int language plpgsql stable as $$
+begin
+  return (select lt.link_type_id from ul.link_type lt where lt.tenant_id = ul.t() and lt.semantic = 'hierarchy'
+            and lt.from_dim_id = p_dim and lt.to_dim_id = p_dim
+          order by lt.application_id is not null, coalesce(lt.purpose, '') = 'statutory', lt.link_type_id limit 1);
+end $$;
+
 create function ul.named_tree(p_app int, p_dim int, p_model text, p_name text) returns int language plpgsql stable as $$
 declare v int; n int; names text;
 begin
   if p_name is not null then
     select lt.link_type_id into v from ul.link_type lt where lt.tenant_id = ul.t() and lt.semantic = 'hierarchy' and lt.from_dim_id = p_dim
-      and lt.to_dim_id = p_dim and (lt.application_id is null or lt.application_id = p_app) and lt.code = p_name;
+      and lt.to_dim_id = p_dim and (lt.application_id is null or lt.application_id = p_app or lt.link_type_id = ul.bound_tree(p_app, p_dim))
+      and lt.code = p_name;
     if v is null then raise exception 'dimension % has no hierarchy %', (select code from ul.dim where tenant_id = ul.t() and dim_id = p_dim), p_name
       using errcode = 'UL422'; end if;
     return v;
@@ -4768,6 +4784,8 @@ begin
       and x.valid @> current_date and x.link_type_id is not null;
     if v is not null then return v; end if;
   end if;
+  v := ul.bound_tree(p_app, p_dim);   -- decision 238: the tree the application's binding names
+  if v is not null then return v; end if;
   select min(lt.link_type_id), count(*), string_agg(lt.code, ', ' order by lt.code) into v, n, names from ul.link_type lt
   where lt.tenant_id = ul.t() and lt.semantic = 'hierarchy' and lt.from_dim_id = p_dim and lt.to_dim_id = p_dim
     and (lt.application_id is null or lt.application_id = p_app);
@@ -9264,6 +9282,7 @@ create function ul.explore_tree(p_app int, p_dim int) returns int language sql s
     (select md.link_type_id from ul.model_dimension md join ul.model m on m.tenant_id = md.tenant_id and m.model_id = md.model_id
      where md.tenant_id = ul.t() and m.application_id = p_app and md.dim_id = p_dim and md.tx_to is null and md.link_type_id is not null
      group by md.link_type_id order by count(*) desc, md.link_type_id limit 1),
+    ul.bound_tree(p_app, p_dim),
     (select lt.link_type_id from ul.link_type lt where lt.tenant_id = ul.t() and lt.semantic = 'hierarchy' and lt.from_dim_id = p_dim
        and lt.to_dim_id = p_dim and (lt.application_id is null or lt.application_id = p_app)
      order by coalesce(lt.purpose, '') = 'statutory', lt.link_type_id limit 1)) $$;
@@ -10038,8 +10057,9 @@ begin
                       and dd.dim_id = (select min(x.dim_id) from ul.dim_def x where x.tenant_id = b.tenant_id and x.role = dd.role and x.owner_application_id is null)))
            order by array_position(p_dimensions, dd.code) nulls first, dd.dim_id loop
     if d.role = 'custom' then v_slot := v_slot + 1; end if;
-    insert into ul.app_dimension (tenant_id, application_id, dim_id, role, slot)
-    values (b.tenant_id, v_app, d.dim_id, d.role, case when d.role = 'custom' then v_slot end);
+    -- with its tree: the library's hierarchy for the dimension, so totals add up in the new application
+    insert into ul.app_dimension (tenant_id, application_id, dim_id, role, slot, primary_link_type_id)
+    values (b.tenant_id, v_app, d.dim_id, d.role, case when d.role = 'custom' then v_slot end, ul.library_tree(d.dim_id));
   end loop;
   v_tx := (select max(tx) from ul.commit_log where tenant_id = b.tenant_id);
   v_model := (select coalesce(max(model_id), 0) + 1 from ul.model where tenant_id = b.tenant_id);
@@ -10086,6 +10106,8 @@ begin
     if v_slot is null then raise exception 'application % has no free claim column left (10 in use)', p_application; end if;
   end if;
   perform ul.bind_dimension(v_app, p_dimension, v_slot);
+  update ul.app_dimension set primary_link_type_id = ul.library_tree(d.dim_id)   -- with its tree, as create_application binds
+   where tenant_id = b.tenant_id and application_id = v_app and dim_id = d.dim_id;
   return ledger.library();
 end $$;
 

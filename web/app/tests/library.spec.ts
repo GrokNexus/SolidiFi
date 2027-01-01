@@ -123,3 +123,22 @@ test('an administrator types a number into the new application and it stays ther
   await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Software' });
   await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('main');
 });
+
+test('the new application reads the library account tree, so its totals add up', async ({ page }) => {
+  await signIn(page, 'Larkspur Software · Admin');
+  await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Sales' });
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Empty rows' }).check();
+  await page.getByRole('combobox', { name: 'Entity', exact: true }).selectOption('Larkspur_Inc');
+  // Personnel and Revenue are totals, not lines to type; Benefits sits under Personnel beside Salaries
+  await expect(cell(page, 'Benefits', 'FY2027 P01')).toHaveClass(/\bedit\b/);
+  await expect(cell(page, 'Personnel', 'FY2027 P01')).not.toHaveClass(/\bedit\b/);
+  await expect(cell(page, 'Revenue', 'FY2027 P01')).not.toHaveClass(/\bedit\b/);
+  await typeInto(page, 'Benefits', 'FY2027 P01', '250');
+  await page.getByRole('button', { name: 'Submit 1 change' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved at commit' })).toBeVisible();
+  await expect(cell(page, 'Personnel', 'FY2027 P01')).toContainText('1,500');
+  await expect(cell(page, 'Operating_Expense', 'FY2027 P01')).toContainText('1,500');
+  await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Software' });
+  await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('main');
+});

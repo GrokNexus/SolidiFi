@@ -204,6 +204,18 @@ def main():
     ra = {r['key']['Account']: pa['values'][i] for i, r in enumerate(pa['rows'])}
     S['a_typed_value_is_kept_in_sales'] = dict(got=ra.get('Salaries', [])[:3], ok='125000' in (ra.get('Salaries') or []))
     S['nothing_lands_in_main'] = dict(got=[before, in_main()], ok=before == in_main())
+    # the account tree: sales reads the library's account tree, so Personnel is Salaries plus Benefits and can't be typed
+    one(admin, 'select ledger.submit_grid(%s, null, %s, null, %s)', (str(uuid.uuid4()), json.dumps([{'row': {'Account': 'Benefits'},
+        'column': {'Period': 'FY2027 P01'}, 'value': '25000'}]), json.dumps({'Scenario': 'Plan', 'Entity': ent})))
+    pt = one(admin, 'select ledger.explore(%s)', (json.dumps(dict(ve, suppress='missing')),))
+    tv = {r['key']['Account']: pt['values'][i][ci] for i, r in enumerate(pt['rows'])}
+    tn = {r['key']['Account']: r['nodes']['Account'] for r in pt['rows']}
+    S['personnel_adds_salaries_and_benefits'] = dict(got=tv, ok=tv.get('Personnel') == '150000' and tv.get('Operating_Expense') == '150000'
+                                                     and tn['Personnel']['depth'] == 2 and not tn['Personnel']['leaf'])
+    rv = [r['key']['Account'] for r in pe['rows']].index('Revenue')
+    S['revenue_is_a_total_not_typed'] = dict(got=pe['states'][pe['cells'][rv][ci]].get('why'), ok=not pe['states'][pe['cells'][rv][ci]]['editable'])
+    S['typing_a_total_is_refused'] = tried2(admin, 'select ledger.submit_grid(%s, null, %s, null, %s)', (str(uuid.uuid4()), json.dumps([{'row': {'Account': 'Personnel'},
+        'column': {'Period': 'FY2027 P01'}, 'value': '1'}]), json.dumps({'Scenario': 'Plan', 'Entity': ent})), 'Personnel is not typed into any model')
     # decision 188: a number under a dimension its measure doesn't carry is refused (Salaries has no Product); one it carries saves
     cell = lambda acc, val: json.dumps([{'row': {'Account': acc}, 'column': {'Period': 'FY2027 P02'}, 'value': val}])
     ctx = json.dumps({'Scenario': 'Plan', 'Entity': ent, 'Product': 'Core_Platform'})
