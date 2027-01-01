@@ -18,6 +18,9 @@ from ulp.onboard import create_org
 from ulp.calcd import catch_up, behind
 
 RESULTS = 'results'
+# Decision 235's read limit: 300 ms here and on a developer's machine; GitHub's shared runners are slower and missed
+# 300 ms twice on 2026-12-31 (321 ms) with no code change, so CI runs allow 500 ms (Pentatope's "Raise it for CI").
+READ_LIMIT_MS = 500 if os.environ.get('CI') else 300
 
 
 def person(s, doc, name='Planner'):
@@ -148,7 +151,7 @@ def main():
         'Engineering/Salaries|FY2027 P02': ('22000000', 'received')})
     L['and_the_page_no_longer_says_calculating'] = not q['calculating']
     ms = fastest(c, dict(v, **{'to': 'FY2027 P12'}))
-    L['three_trees_open_read_in_one_pass_under_300_ms'] = dict(ms=ms, ok=ms < 300)
+    L['three_trees_open_read_in_one_pass_within_the_read_limit'] = dict(ms=ms, limit_ms=READ_LIMIT_MS, ok=ms < READ_LIMIT_MS)
 
     # ------------------------------------------------------------------ Ridgeline Components (built from empty)
     doc, s = orgs['ridgeline']
@@ -176,7 +179,7 @@ def main():
                                                               'All_Plants/CF_Payroll_Paid|FY2027 P03': ('-44860000', 'received'),
                                                               'Toledo_Plant/Wages|FY2027 P04': ('19200000', 'received')})
     ms = fastest(c, dict(v, **{'to': 'FY2027 P12'}))
-    M['three_trees_open_read_in_one_pass_under_300_ms'] = dict(ms=ms, ok=ms < 300)
+    M['three_trees_open_read_in_one_pass_within_the_read_limit'] = dict(ms=ms, limit_ms=READ_LIMIT_MS, ok=ms < READ_LIMIT_MS)
 
     # ------------------------------------------------------------------ Harbor Analytics (the default model, picked)
     doc, s = orgs['harbor']
@@ -207,7 +210,7 @@ def main():
         'Platform_Engineering/Salaries|FY2027 P03': ('10920000', 'received'), 'Platform_Engineering/Benefits|FY2027 P03': ('2402400', 'received'),
         'Platform_Engineering/Operating_Expense|FY2027 P03': ('16172400', 'total'), 'All_Cost_Centres/CF_Payroll_Paid|FY2027 P03': ('-17348400', 'received')})
     ms = fastest(c, dict(v, **{'to': 'FY2027 P06'}))
-    H['three_trees_open_read_in_one_pass_under_300_ms'] = dict(ms=ms, ok=ms < 300)
+    H['three_trees_open_read_in_one_pass_within_the_read_limit'] = dict(ms=ms, limit_ms=READ_LIMIT_MS, ok=ms < READ_LIMIT_MS)
     return finish(R, f'{RESULTS}/t28_explore.json')
 
 

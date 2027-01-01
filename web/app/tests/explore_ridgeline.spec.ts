@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { amount, cell, dragDim, openExplore, readMs, typeInto } from './explore_helpers';
+import { amount, cell, dragDim, openExplore, readMs, typeInto, readLimitMs } from './explore_helpers';
 
 // Phase G1 on Ridgeline Components, a manufacturer built from an empty organisation (engine/tests/orgs/ridgeline_components.json):
 // Plant dragged to rows shows wages and equipment depreciation by plant, cash shows · under each plant and its total on
@@ -22,5 +22,5 @@ test('G1 Ridgeline Components: pivot by plant, operators change reaches operatio
   await expect(cell(page, 'CF_Payroll_Paid/All_Plants', 'FY2027 P03')).toHaveText(amount('-448,600.00'));
 
   expect(await readMs(page, { rows: ['Plant', 'Account'], columns: ['Period'], pov: { Entity: 'Ridgeline_Components_Inc' },
-                              expanded: { Plant: 'all', Account: 'all', Period: 'all' } })).toBeLessThan(300);
+                              expanded: { Plant: 'all', Account: 'all', Period: 'all' } })).toBeLessThan(readLimitMs);
 });

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { amount, cell, dragDim, openExplore, readMs, typeInto } from './explore_helpers';
+import { amount, cell, dragDim, openExplore, readMs, typeInto, readLimitMs } from './explore_helpers';
 
 // Phase G1 on Larkspur Software, a software company built from an empty organisation (engine/tests/orgs/larkspur_software.json):
 // Explore opens the application with every dimension in the point of view; Department dragged to rows shows pay by
@@ -32,5 +32,5 @@ test('G1 Larkspur Software: open the application, pivot by department, a headcou
 
   // three trees open (Account, Department, Period), one pass
   expect(await readMs(page, { rows: ['Department', 'Account'], columns: ['Period'], pov: { Entity: 'Larkspur_Inc' },
-                              expanded: { Department: 'all', Account: 'all', Period: 'all' } })).toBeLessThan(300);
+                              expanded: { Department: 'all', Account: 'all', Period: 'all' } })).toBeLessThan(readLimitMs);
 });

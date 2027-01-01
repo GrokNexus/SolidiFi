@@ -18,6 +18,10 @@ export async function typeInto(page: Page, row: string, column: string, text: st
   await box.press('Enter');
 }
 
+// Decision 235's read limit: 300 ms locally; 500 ms on GitHub's shared runners, which missed 300 ms twice on 2026-12-31
+// with no code change (Pentatope's "Raise it for CI").
+export const readLimitMs = process.env.CI ? 500 : 300;
+
 export async function readMs(page: Page, view: Record<string, unknown>) {
   const p = await (await page.request.post('/v1/apps/main/query', { data: view })).json();
   return p.read_ms as number;

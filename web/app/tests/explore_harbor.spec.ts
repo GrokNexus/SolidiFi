@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { amount, cell, dragDim, openExplore, readMs, typeInto } from './explore_helpers';
+import { amount, cell, dragDim, openExplore, readMs, typeInto, readLimitMs } from './explore_helpers';
 
 // Phase G1 on Harbor Analytics, an organisation that picked the default model as its template (engine/tests/orgs/harbor_analytics.json):
 // CostCentre dragged to rows shows Workforce pay received in Opex by cost centre, cash and depreciation (which carry no
@@ -26,5 +26,5 @@ test('G1 Harbor Analytics: the default model picked, pivot by cost centre, headc
   await expect(cell(page, 'CF_Payroll_Paid/All_Cost_Centres', 'FY2027 P03')).toHaveText(amount('-173,484.00'));
 
   expect(await readMs(page, { rows: ['CostCentre', 'Account'], columns: ['Period'], pov: { Entity: 'Harbor_US' },
-                              expanded: { CostCentre: 'all', Account: 'all', Period: 'all' }, from: 'FY2027 P01', to: 'FY2027 P06' })).toBeLessThan(300);
+                              expanded: { CostCentre: 'all', Account: 'all', Period: 'all' }, from: 'FY2027 P01', to: 'FY2027 P06' })).toBeLessThan(readLimitMs);
 });
