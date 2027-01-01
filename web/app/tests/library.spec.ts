@@ -79,23 +79,23 @@ test('an administrator switches into the new application and back; a planner has
   await expect(picker).toHaveValue('main');
   await picker.selectOption({ label: 'Larkspur Sales' });
   await expect(picker).toHaveValue('sales');
-  await page.getByRole('button', { name: 'Structure' }).click();
+  await page.getByRole('button', { name: 'Structure', exact: true }).click();
   const dims = page.getByRole('list', { name: 'Dimension list' });
   await expect(dims.getByRole('button', { name: 'Product' })).toBeVisible();
   await expect(dims.getByRole('button', { name: 'Channel' })).toBeVisible();
   await expect(dims.getByRole('button', { name: 'Department' })).toHaveCount(0);
   // its first scenario, Plan, lets Explore open it: an empty grid, no made-up numbers
-  await page.getByRole('button', { name: 'Explore' }).click();
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
   await expect(page.getByRole('grid', { name: 'Explore' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Scenario', exact: true })).toHaveValue('Plan');
   await expect(page.getByRole('grid', { name: 'Explore' })).toContainText('FY2027 P01');
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Library' }).click();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
   await expect(page.getByText('you are in Larkspur Sales')).toBeVisible();
   await page.reload();
   await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('sales');
   await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Software' });
-  await page.getByRole('button', { name: 'Structure' }).click();
+  await page.getByRole('button', { name: 'Structure', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Dimension list' }).getByRole('button', { name: 'Department' })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: 'Larkspur Software · Planner' }).click();
