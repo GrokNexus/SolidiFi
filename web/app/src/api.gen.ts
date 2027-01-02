@@ -12,8 +12,8 @@ export type Commit = { "commit": number };
 export type DimensionLink = { "application": string; "dimension": string };
 export type ExplorePage = { "as_of_tx": number; "axes": Record<string, string[]>; "calculating": boolean; "cells": number[][]; "columns": Record<string, unknown>[]; "from": string; "page": number; "page_size": number; "pov": Record<string, unknown>[]; "read_ms": number; "rows": Record<string, unknown>[]; "states": Record<string, unknown>[]; "structure": Record<string, unknown>; "to": string; "total_rows": number; "units": Record<string, Record<string, unknown>>; "values": ((string | null)[])[] };
 export type ExploreView = { "columns"?: string[] | null; "cut"?: number | null; "expanded"?: Record<string, string[] | string>; "from"?: string | null; "page"?: number; "page_size"?: number | null; "pov"?: Record<string, string>; "rows"?: string[] | null; "suppress"?: string | null; "to"?: string | null };
-export type FileMapping = { "code": string; "dimension": string; "member": string };
-export type FileMappingKey = { "code": string; "dimension": string };
+export type FileMapping = { "code": string; "dimension": string; "match"?: string | null; "member": string; "to"?: string | null };
+export type FileMappingKey = { "code": string; "dimension": string; "match"?: string; "to"?: string | null };
 export type FileMappings = { "mappings": FileMapping[] };
 export type GridCell = { "column": Record<string, string>; "row": Record<string, string>; "value": string | null };
 export type GridPage = { "columns": string[]; "grid": string; "rows": Record<string, unknown>[] };
@@ -75,6 +75,14 @@ export const saveFileMappings = (appCode: string, body: FileMappings) =>
 /** Load File */
 export const loadFile = (appCode: string, body: PlanFile) =>
   call<Record<string, unknown>>('POST', `/v1/apps/${encodeURIComponent(appCode)}/files`, undefined, body);
+
+/** Recent Loads */
+export const recentLoads = (appCode: string) =>
+  call<Record<string, unknown>[]>('GET', `/v1/apps/${encodeURIComponent(appCode)}/loads`);
+
+/** Undo Load */
+export const undoLoad = (appCode: string, load: string) =>
+  call<Record<string, unknown>>('POST', `/v1/apps/${encodeURIComponent(appCode)}/loads/${encodeURIComponent(load)}/undo`);
 
 /** Explore Query */
 export const exploreQuery = (appCode: string, body: ExploreView) =>

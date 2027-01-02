@@ -15,8 +15,9 @@ type Catalogue = { application: { code: string; name: string }; dims: DimInfo[];
   view: { rows: string[]; columns: string[]; pov: Record<string, string>; from: string; to: string; expanded: Record<string, string[] | string> } };
 type PreviewLine = { row: number; account: string; entity: string; period: string; scenario: string; dims?: Record<string, string>;
   unit: string; scale: number; amount: string };
-type Preview = { file: string; rows: number; claims: number; dropped: number; lines: PreviewLine[]; left_out: { row: number; reason: string }[];
+type Preview = { file: string; rows: number; claims: number; dropped: number; lines: PreviewLine[]; left_out: { row: number; period?: string | null; reason: string }[];
   unmapped?: { dimension: string; code: string; rows: number[] }[] };
+type Load = { load: string; file: string; tx: number; at: string; by: string | null; numbers: number; undone: boolean };
 type View = { rows: string[]; columns: string[]; pov: Record<string, string>; from: string; to: string; expanded: Record<string, string[] | string>;
   suppress?: 'missing' | 'none' };
 type Node = { depth: number; leaf: boolean; children: boolean; expanded: boolean; top: boolean };
@@ -116,6 +117,18 @@ export function Explore({ appCode }: { appCode: string }) {
       await previewText(pending.name, pending.csv);
     } catch (e) { setStatus((e as Error).message); }
   };
+  // the files loaded into this application; undoing one takes back every number it posted (Pentatope's "Fill the load gaps")
+  const [loads, setLoads] = useState<Load[]>([]);
+  const readLoads = () => { if (app) api.recentLoads(app).then((l) => setLoads((l as unknown as Load[]).slice(0, 5))).catch(() => setLoads([])); };
+  useEffect(readLoads, [app]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const undo = async (l: Load) => {
+    if (!app || !view) return;
+    try {
+      const r = await api.undoLoad(app, l.load) as { undone: number };
+      setEdits({}); setStatus(`Undid the load of ${l.file}: ${r.undone} number${r.undone === 1 ? '' : 's'} taken back`);
+      setView({ ...view }); readLoads();
+    } catch (e) { setStatus((e as Error).message); }
+  };
   const postPlan = async () => {
     if (!app || !view || !pending) return;
     try {
@@ -123,7 +136,7 @@ export function Explore({ appCode }: { appCode: string }) {
       setEdits({}); setPending(null);
       setStatus(`Loaded ${pending.name}: ${r.claims} number${r.claims === 1 ? '' : 's'} at commit ${r.tx}` +
         (r.dropped ? `; ${r.dropped} row${r.dropped === 1 ? '' : 's'} with no amount left out` : ''));
-      setView({ ...view });
+      setView({ ...view }); readLoads();
     } catch (e) { setPending(null); setStatus((e as Error).message); }
   };
 
@@ -244,7 +257,7 @@ export function Explore({ appCode }: { appCode: string }) {
       {pending && !(pending.p.unmapped?.length) && <section className="preview" aria-label="File preview">
         <p>{`${pending.name}: ${pending.p.claims} number${pending.p.claims === 1 ? '' : 's'} to post`}
           {pending.p.left_out.length > 0 && `, ${pending.p.left_out.length} row${pending.p.left_out.length === 1 ? '' : 's'} left out (` +
-            pending.p.left_out.map((x) => `row ${x.row}: ${x.reason}`).join('; ') + ')'}. Nothing is kept until you post.</p>
+            pending.p.left_out.map((x) => `row ${x.row}${x.period ? ` ${x.period}` : ''}: ${x.reason}`).join('; ') + ')'}. Nothing is kept until you post.</p>
         <table aria-label="Lines to post"><thead><tr><th>Row</th><th>Scenario</th><th>Entity</th><th>Account</th><th>Period</th><th>Other</th><th>Amount</th></tr></thead>
           <tbody>{pending.p.lines.slice(0, 50).map((l) => <tr key={l.row}><td>{l.row}</td><td>{l.scenario}</td><td>{l.entity}</td><td>{l.account}</td>
             <td>{l.period}</td><td>{Object.entries(l.dims ?? {}).map(([d, m]) => `${d} ${m}`).join(', ')}</td>
@@ -252,6 +265,11 @@ export function Explore({ appCode }: { appCode: string }) {
         {pending.p.lines.length > 50 && <p>{`and ${pending.p.lines.length - 50} more lines`}</p>}
         <button onClick={postPlan}>{`Post ${pending.p.claims} number${pending.p.claims === 1 ? '' : 's'}`}</button>
         <button onClick={() => setPending(null)}>Cancel</button>
+      </section>}
+      {loads.length > 0 && <section aria-label="Recent loads" className="loads">
+        <span className="zone-title">Recent loads</span>
+        <ul>{loads.map((l) => <li key={l.load}>{`${l.file}: ${l.numbers} number${l.numbers === 1 ? '' : 's'}, ${new Date(l.at).toLocaleString()}${l.by ? ` by ${l.by}` : ''}`}{' '}
+          {l.undone ? <span className="meta">undone</span> : <button onClick={() => undo(l)}>{`Undo ${l.file}`}</button>}</li>)}</ul>
       </section>}
       <footer className="actions">
         <button disabled={nChanges === 0} onClick={submit}>{`Submit ${nChanges} change${nChanges === 1 ? '' : 's'}`}</button>

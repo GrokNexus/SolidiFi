@@ -301,11 +301,15 @@ class FileMapping(BaseModel):
     dimension: str = Field(description="the dimension's code, as the file's column (Account, Entity, Product ...)")
     code: str = Field(min_length=1, max_length=200, description="the other system's code, as the file has it")
     member: str = Field(description='the member it means in this application')
+    match: Optional[str] = Field(None, pattern='^(exact|prefix|range)$', description='exact (default), prefix (61 maps every code that starts 61) or range')
+    to: Optional[str] = Field(None, max_length=200, description="for a range, the last code it covers (6100 to 6199)")
 
 
 class FileMappingKey(BaseModel):
     dimension: str
     code: str
+    match: str = Field('exact', pattern='^(exact|prefix|range)$')
+    to: Optional[str] = None
 
 
 class FileMappings(BaseModel):
@@ -320,9 +324,14 @@ def plan_file_rows(text: str) -> list[dict[str, str]]:
         raise ValueError('the file is empty')
     names = {h: (h.strip().lower() if h.strip().lower() in ('account', 'entity', 'period', 'amount', 'scenario') else h.strip())
              for h in reader.fieldnames}
-    need = [c for c in ('account', 'entity', 'period', 'amount') if c not in names.values()]
+    # Period and Amount, or one column per month (FY2027 P01 ...), which the database reads against the calendar
+    need = [c for c in ('account', 'entity') if c not in names.values()]
+    wide = 'period' not in names.values() and 'amount' not in names.values()
+    if not wide:
+        need += [c for c in ('period', 'amount') if c not in names.values()]
     if need:
-        raise ValueError('the file needs the columns Account, Entity, Period and Amount; it has no ' + ', '.join(c.title() for c in need))
+        raise ValueError('the file needs the columns Account, Entity, and Period and Amount or one column per month; it has no '
+                         + ', '.join(c.title() for c in need))
     rows = [{names[k]: (v or '').strip() for k, v in r.items() if k is not None} for r in reader]
     rows = [r for r in rows if any(r.values())]
     if not rows:
@@ -658,7 +667,21 @@ def create_app(settings: Settings) -> FastAPI:
     @app.post('/v1/file-mappings/end', tags=['structure'], responses=R)
     def end_file_mapping(request: Request, body: FileMappingKey = Body(...), login: str = Depends(who)) -> dict[str, Any]:
         """Decision 79: an administrator ends a mapping; the code has no match again from this commit on."""
-        _, out = call(request, login, 'select ledger.end_file_mapping(%s, %s) as r', (body.dimension, body.code))
+        _, out = call(request, login, 'select ledger.end_file_mapping(%s, %s, %s, %s) as r', (body.dimension, body.code, body.match, body.to))
+        return out[0]['r']
+
+    @app.get('/v1/apps/{app_code}/loads', tags=['grid'], responses=R)
+    def recent_loads(request: Request, app_code: str, login: str = Depends(who)) -> list[dict[str, Any]]:
+        """Decision 79: the plan files loaded into the application, newest first, and whether each was undone."""
+        _app_bound(request, login, app_code)
+        _, out = call(request, login, 'select ledger.recent_loads() as r', ())
+        return out[0]['r']
+
+    @app.post('/v1/apps/{app_code}/loads/{load}/undo', tags=['grid'], responses=R)
+    def undo_load(request: Request, app_code: str, load: uuid.UUID, login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 79: take back every number a file posted; the load and its lineage stay in the record."""
+        _app_bound(request, login, app_code)
+        _, out = call(request, login, 'select ledger.undo_load(%s) as r', (str(load),))
         return out[0]['r']
 
     @app.post('/v1/file-mappings', tags=['structure'], responses=R)

@@ -55,49 +55,83 @@ export function Library({ onOpen }: { onOpen: (dim: string) => void }) {
   );
 }
 
-// Decision 79 (Pentatope's "Add mapping list first"): the codes other systems' files use, mapped to members, as they stand.
-// An administrator changes a mapping's member or removes it; a file loaded later reads the list as it is then.
-type FileMap = { dimension: string; code: string; member: string; since: number; at: string; by: string | null };
+// Decision 79 (Pentatope's "Add mapping list first" and "Fill the load gaps"): the codes other systems' files use, mapped
+// to members, as they stand; searchable; an administrator changes a mapping's member, removes it, or adds one by exact
+// code, prefix (62 maps every code that starts 62) or range (6100 to 6199). A file loaded later reads the list as it is.
+type FileMap = { dimension: string; code: string; match: 'exact' | 'prefix' | 'range'; to: string | null; member: string; since: number; at: string; by: string | null };
 type FileMaps = { mappings: FileMap[]; members: Record<string, string[]>; may_change: boolean };
+const shown = (m: { code: string; match: string; to?: string | null }) => m.match === 'range' ? `${m.code} to ${m.to}` : m.match === 'prefix' ? `${m.code}*` : m.code;
 function FileMappingList() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['file-mappings'], queryFn: () => api.fileMappings() as Promise<unknown> as Promise<FileMaps> });
   const [edit, setEdit] = useState<Record<string, string>>({});
+  const [find, setFind] = useState('');
   const [err, setErr] = useState<string | null>(null);
-  const done = (r: unknown) => { setErr(null); setEdit({}); qc.setQueryData(['file-mappings'], r); qc.invalidateQueries({ queryKey: ['file-mappings'] }); };
+  const key = (m: FileMap) => `${m.dimension}|${m.match}|${m.code}|${m.to ?? ''}`;
+  const ok = () => { setErr(null); setEdit({}); qc.invalidateQueries({ queryKey: ['file-mappings'] }); };
   const change = useMutation({
-    mutationFn: (m: FileMap) => api.changeFileMappings({ mappings: [{ dimension: m.dimension, code: m.code, member: edit[`${m.dimension}|${m.code}`] }] }),
-    onSuccess: () => { setErr(null); setEdit({}); qc.invalidateQueries({ queryKey: ['file-mappings'] }); }, onError: (e) => setErr(msg(e)) });
+    mutationFn: (m: FileMap) => api.changeFileMappings({ mappings: [{ dimension: m.dimension, code: m.code, match: m.match, to: m.to, member: edit[key(m)] }] }),
+    onSuccess: ok, onError: (e) => setErr(msg(e)) });
   const end = useMutation({
-    mutationFn: (m: FileMap) => api.endFileMapping({ dimension: m.dimension, code: m.code }),
-    onSuccess: done, onError: (e) => setErr(msg(e)) });
+    mutationFn: (m: FileMap) => api.endFileMapping({ dimension: m.dimension, code: m.code, match: m.match, to: m.to }),
+    onSuccess: ok, onError: (e) => setErr(msg(e)) });
   const d = q.data;
+  const f = find.trim().toLowerCase();
+  const rows = (d?.mappings ?? []).filter((m) => !f || [m.dimension, shown(m), m.member].some((t) => t.toLowerCase().includes(f)));
   return (
     <section aria-label="File mappings" className="panel">
       <h2>File mappings</h2>
       {(q.error || err) && <p role="alert">{err ?? msg(q.error)}</p>}
       {d && d.mappings.length === 0 && <p className="meta">No codes from other systems are mapped yet. A file's preview asks for them when it needs them.</p>}
+      {d && d.mappings.length > 0 && <label>Search <input aria-label="Search mappings" value={find} onChange={(e) => setFind(e.target.value)} /></label>}
+      {d && d.mappings.length > 0 && <p className="meta">{`${rows.length} of ${d.mappings.length} mapping${d.mappings.length === 1 ? '' : 's'}`}</p>}
       {d && d.mappings.length > 0 && <table aria-label="Mapped codes">
         <thead><tr><th>Dimension</th><th>File code</th><th>Member</th><th>Saved</th><th></th></tr></thead>
-        <tbody>{d.mappings.map((m) => {
-          const k = `${m.dimension}|${m.code}`;
+        <tbody>{rows.map((m) => {
+          const k = key(m);
           const v = edit[k] ?? m.member;
           return (
             <tr key={k}>
               <td>{m.dimension}</td>
-              <td>{m.code}</td>
+              <td>{shown(m)}</td>
               <td>{d.may_change
-                ? <select aria-label={`Member for ${m.dimension} ${m.code}`} value={v} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })}>
+                ? <select aria-label={`Member for ${m.dimension} ${shown(m)}`} value={v} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })}>
                     {(d.members[m.dimension] ?? [m.member]).map((c) => <option key={c} value={c}>{c}</option>)}</select>
                 : m.member}</td>
               <td className="meta">{`${new Date(m.at).toLocaleString()}${m.by ? ` by ${m.by}` : ''}`}</td>
               <td>{d.may_change && <>
-                <button disabled={v === m.member || change.isPending} onClick={() => change.mutate(m)}>{`Save ${m.code}`}</button>{' '}
-                <button disabled={end.isPending} onClick={() => end.mutate(m)}>{`Remove ${m.code}`}</button></>}</td>
+                <button disabled={v === m.member || change.isPending} onClick={() => change.mutate(m)}>{`Save ${shown(m)}`}</button>{' '}
+                <button disabled={end.isPending} onClick={() => end.mutate(m)}>{`Remove ${shown(m)}`}</button></>}</td>
             </tr>);
         })}</tbody>
       </table>}
+      {d?.may_change && <NewMapping maps={d} onDone={ok} onError={setErr} />}
     </section>
+  );
+}
+
+function NewMapping({ maps, onDone, onError }: { maps: FileMaps; onDone: () => void; onError: (e: string) => void }) {
+  const dims = Object.keys(maps.members).sort();
+  const [dim, setDim] = useState(dims.includes('Account') ? 'Account' : dims[0] ?? '');
+  const [match, setMatch] = useState<'exact' | 'prefix' | 'range'>('range');
+  const [code, setCode] = useState('');
+  const [to, setTo] = useState('');
+  const [member, setMember] = useState('');
+  const add = useMutation({
+    mutationFn: () => api.changeFileMappings({ mappings: [{ dimension: dim, code, match, to: match === 'range' ? to : null, member }] }),
+    onSuccess: () => { setCode(''); setTo(''); setMember(''); onDone(); }, onError: (e) => onError(msg(e)) });
+  return (
+    <form aria-label="New mapping" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
+      <label>Dimension <select aria-label="Mapping dimension" value={dim} onChange={(e) => { setDim(e.target.value); setMember(''); }}>
+        {dims.map((x) => <option key={x}>{x}</option>)}</select></label>{' '}
+      <label>Match <select aria-label="Mapping match" value={match} onChange={(e) => setMatch(e.target.value as 'exact' | 'prefix' | 'range')}>
+        <option value="exact">one code</option><option value="prefix">codes starting with</option><option value="range">a range of codes</option></select></label>{' '}
+      <label>{match === 'range' ? 'From' : 'Code'} <input aria-label="Mapping code" value={code} onChange={(e) => setCode(e.target.value)} /></label>{' '}
+      {match === 'range' && <label>To <input aria-label="Mapping to" value={to} onChange={(e) => setTo(e.target.value)} /></label>}{' '}
+      <label>Member <select aria-label="Mapping member" value={member} onChange={(e) => setMember(e.target.value)}>
+        <option value="">choose a member</option>{(maps.members[dim] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>{' '}
+      <button disabled={!code.trim() || !member || (match === 'range' && !to.trim()) || add.isPending}>Add mapping</button>
+    </form>
   );
 }
 

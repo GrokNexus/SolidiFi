@@ -10083,11 +10083,25 @@ end $$;
 
 -- A file's code for a member of one of the application's dimensions: the member with that code, else the member the
 -- FILE drop's inbound mapping (ul.mapping, source field = the dimension's code) sends it to, if it is in that dimension.
+-- Pentatope's "Fill the load gaps": after an exact mapping, a range (6100 to 6199: compared as numbers when the code and
+-- both ends are whole numbers, else as text) and then the longest prefix (61) map the code.
 create function ul.file_member(p_sys int, p_dim int, p_dim_code text, p_code text) returns int language plpgsql stable as $$
+declare num bool := p_code ~ '^\d+$';
 begin
   return coalesce((select m.member_id from ul.member m where m.tenant_id = ul.t() and m.dim_id = p_dim and m.code = p_code),
                   (select m.member_id from ul.member m where m.tenant_id = ul.t() and m.dim_id = p_dim
-                      and m.member_id = ul.map_inbound(p_sys, p_dim_code, p_code, current_date)));
+                      and m.member_id = ul.map_inbound(p_sys, p_dim_code, p_code, current_date)),
+                  (select x.target_member_id from ul.mapping x join ul.member m on m.tenant_id = x.tenant_id and m.member_id = x.target_member_id and m.dim_id = p_dim
+                   where x.tenant_id = ul.t() and x.direction = 'inbound' and x.system_id = p_sys and x.source_field = p_dim_code and x.match = 'range'
+                     and x.tx_to is null and x.valid @> current_date
+                     and case when num and x.source_code ~ '^\d+$' and x.source_code_to ~ '^\d+$'
+                              then p_code::numeric between x.source_code::numeric and x.source_code_to::numeric
+                              else p_code between x.source_code and x.source_code_to end
+                   order by x.priority, x.source_code desc limit 1),
+                  (select x.target_member_id from ul.mapping x join ul.member m on m.tenant_id = x.tenant_id and m.member_id = x.target_member_id and m.dim_id = p_dim
+                   where x.tenant_id = ul.t() and x.direction = 'inbound' and x.system_id = p_sys and x.source_field = p_dim_code and x.match = 'prefix'
+                     and x.tx_to is null and x.valid @> current_date and left(p_code, length(x.source_code)) = x.source_code
+                   order by length(x.source_code) desc, x.priority limit 1));
 end $$;
 
 -- Decision 79, on screen: a person loads a plan file into the application they are in. The gateway reads the CSV into
@@ -10109,6 +10123,7 @@ declare b ul.login_binding := ul.bind_login(); v_sys int; v_con uuid; v_id uuid 
         v_sc text; v_ent int; v_acc int; v_unit text; v_scale int; v_txt text; v_amt numeric; v_dims jsonb; k text;
         lines jsonb := '[]'; totals jsonb := '{}'; v_drop text; v_line jsonb; out jsonb;
         v_edim ul.dim; v_adim ul.dim; v_cd ul.dim; v_mid int; unmapped jsonb := '{}'; v_miss bool;
+        v_months text[]; v_cells jsonb; c jsonb; v_ln int := 0; v_hash bytea; v_prev record;
 begin
   if coalesce(btrim(p_file_name), '') = '' then raise exception 'a file needs a name' using errcode = 'UL422'; end if;
   if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) = 0 then raise exception 'the file has no rows' using errcode = 'UL422'; end if;
@@ -10119,6 +10134,10 @@ begin
   if v_sys is null or v_con is null then raise exception 'this organisation has no file drop for plan files' using errcode = 'UL422'; end if;
   select * into v_edim from ul.dim d where d.tenant_id = b.tenant_id and d.application_id = b.application_id and d.role = 'entity';
   select * into v_adim from ul.dim d where d.tenant_id = b.tenant_id and d.application_id = b.application_id and d.role = 'account';
+  -- months across (Pentatope's "Fill the load gaps"): a column named for a month of the application's calendar holds that
+  -- month's amount, so one row can carry twelve
+  v_months := array(select p.label from ul.period p join ul.application a on a.tenant_id = p.tenant_id and a.calendar_id = p.calendar_id
+                    where p.tenant_id = b.tenant_id and a.application_id = b.application_id and p.grain = 'period');
   for r in select * from jsonb_array_elements(p_rows) loop
     i := i + 1; v_drop := null; v_line := null; v_amt := null;
     v_sc := coalesce(nullif(btrim(r->>'scenario'), ''),
@@ -10130,7 +10149,7 @@ begin
     -- every other column names a dimension of the application; its code is the member's or mapped to one
     v_dims := '{}'; v_miss := false;
     for k in select jsonb_object_keys(r) loop
-      if lower(k) not in ('account', 'entity', 'period', 'amount', 'scenario') and nullif(btrim(r->>k), '') is not null then
+      if lower(k) not in ('account', 'entity', 'period', 'amount', 'scenario') and not (k = any (v_months)) and nullif(btrim(r->>k), '') is not null then
         select * into v_cd from ul.dim d where d.tenant_id = b.tenant_id and d.application_id = b.application_id and d.code = k and d.role = 'custom';
         if v_cd.dim_id is null then raise exception 'row %: the file''s column % is not a dimension of this application', i, k using errcode = 'UL422'; end if;
         v_mid := ul.file_member(v_sys, v_cd.dim_id, v_cd.code, btrim(r->>k));
@@ -10157,22 +10176,34 @@ begin
     v_unit := ul.line_unit(v_ent, v_acc);
     v_scale := (select u.scale from ul.unit u where u.tenant_id = b.tenant_id and u.code = v_unit);
     if v_scale is null then raise exception 'row %: account % holds no amounts', i, r->>'account' using errcode = 'UL422'; end if;
-    v_txt := replace(replace(btrim(coalesce(r->>'amount', '')), ',', ''), ' ', '');
-    if v_txt = '' then v_drop := 'no amount';
-    elsif v_txt !~ '^-?\d+(\.\d+)?$' then raise exception 'row %: % is not a number', i, r->>'amount' using errcode = 'UL422';
+    -- the row's cells: its Period and Amount, or one per month column
+    if r ? 'period' or r ? 'amount' then v_cells := jsonb_build_array(jsonb_build_object('p', btrim(r->>'period'), 'a', coalesce(r->>'amount', '')));
     else
-      v_amt := v_txt::numeric * 10 ^ v_scale;
-      if v_amt <> trunc(v_amt) then raise exception 'row %: % has more decimals than % keeps (%)', i, r->>'amount', v_unit, v_scale using errcode = 'UL422'; end if;
-      if v_amt = 0 then v_drop := 'zero'; end if;
+      v_cells := coalesce((select jsonb_agg(jsonb_build_object('p', k2, 'a', r->>k2) order by array_position(v_months, k2))
+                           from jsonb_object_keys(r) k2 where k2 = any (v_months) and nullif(btrim(r->>k2), '') is not null), '[]');
+      if not exists (select 1 from jsonb_object_keys(r) k2 where k2 = any (v_months)) then
+        raise exception 'row %: the file needs Period and Amount columns, or one column per month such as %', i, v_months[1] using errcode = 'UL422'; end if;
+      if jsonb_array_length(v_cells) = 0 then v_cells := jsonb_build_array(jsonb_build_object('p', '', 'a', '')); end if;
     end if;
-    v_line := jsonb_build_object('scenario', v_sc, 'period', btrim(r->>'period'),
-                                 'entity', (select code from ul.member where tenant_id = b.tenant_id and member_id = v_ent),
-                                 'account', (select code from ul.member where tenant_id = b.tenant_id and member_id = v_acc),
-                                 'unit', v_unit, 'amount', case when v_drop is null then v_amt::bigint else coalesce(v_amt, 0)::bigint end)
-              || case when v_dims <> '{}' then jsonb_build_object('dims', v_dims) else '{}' end;
-    if v_drop is null then
-      totals := jsonb_set(totals, array[v_unit], to_jsonb(coalesce((totals->>v_unit)::bigint, 0) + v_amt::bigint)); end if;
-    lines := lines || jsonb_build_array(jsonb_build_object('n', i, 'line', case when v_drop is null then v_line end, 'd', v_drop, 'scale', v_scale));
+    for c in select * from jsonb_array_elements(v_cells) loop
+      v_ln := v_ln + 1; v_drop := null; v_amt := null;
+      v_txt := replace(replace(btrim(coalesce(c->>'a', '')), ',', ''), ' ', '');
+      if v_txt = '' then v_drop := 'no amount';
+      elsif v_txt !~ '^-?\d+(\.\d+)?$' then raise exception 'row %: % is not a number', i, c->>'a' using errcode = 'UL422';
+      else
+        v_amt := v_txt::numeric * 10 ^ v_scale;
+        if v_amt <> trunc(v_amt) then raise exception 'row %: % has more decimals than % keeps (%)', i, c->>'a', v_unit, v_scale using errcode = 'UL422'; end if;
+        if v_amt = 0 then v_drop := 'zero'; end if;
+      end if;
+      v_line := jsonb_build_object('scenario', v_sc, 'period', c->>'p',
+                                   'entity', (select code from ul.member where tenant_id = b.tenant_id and member_id = v_ent),
+                                   'account', (select code from ul.member where tenant_id = b.tenant_id and member_id = v_acc),
+                                   'unit', v_unit, 'amount', case when v_drop is null then v_amt::bigint else coalesce(v_amt, 0)::bigint end)
+                || case when v_dims <> '{}' then jsonb_build_object('dims', v_dims) else '{}' end;
+      if v_drop is null then
+        totals := jsonb_set(totals, array[v_unit], to_jsonb(coalesce((totals->>v_unit)::bigint, 0) + v_amt::bigint)); end if;
+      lines := lines || jsonb_build_array(jsonb_build_object('n', v_ln, 'r', i, 'p', c->>'p', 'line', case when v_drop is null then v_line end, 'd', v_drop, 'scale', v_scale));
+    end loop;
   end loop;
   if p_preview and unmapped <> '{}' then
     return jsonb_build_object('preview', true, 'file', btrim(p_file_name), 'rows', i, 'claims', 0, 'dropped', 0, 'lines', '[]'::jsonb,
@@ -10187,20 +10218,31 @@ begin
     exception when sqlstate 'UL0PV' then null;
     end;
     return jsonb_build_object('preview', true, 'file', btrim(p_file_name), 'rows', i, 'claims', out->'claims', 'dropped', out->'dropped',
-      'lines', coalesce((select jsonb_agg(x->'line' || jsonb_build_object('row', (x->>'n')::int, 'scale', (x->>'scale')::int, 'amount', x->'line'->>'amount')
+      'lines', coalesce((select jsonb_agg(x->'line' || jsonb_build_object('row', (x->>'r')::int, 'scale', (x->>'scale')::int, 'amount', x->'line'->>'amount')
                                           order by (x->>'n')::int)
                          from jsonb_array_elements(lines) x where jsonb_typeof(x->'line') = 'object'), '[]'),
-      'left_out', coalesce((select jsonb_agg(jsonb_build_object('row', (x->>'n')::int, 'reason', x->>'d') order by (x->>'n')::int)
+      'left_out', coalesce((select jsonb_agg(jsonb_build_object('row', (x->>'r')::int, 'period', nullif(x->>'p', ''), 'reason', x->>'d') order by (x->>'n')::int)
                             from jsonb_array_elements(lines) x where x->>'d' is not null), '[]'),
       'totals', totals);
   end if;
-  v_tx := ul.begin_commit(b.principal_id, 'load', sha256(convert_to(p_rows::text, 'UTF8')));
+  -- the same file twice is refused (decision 79), unless the load it was part of has been undone
+  v_hash := sha256(convert_to(p_rows::text, 'UTF8'));
+  loop
+    select lb.load_batch_id, lb.tx, exists (select 1 from ul.staging_posting sp where sp.tenant_id = lb.tenant_id and sp.load_batch_id = lb.load_batch_id
+                                              and not exists (select 1 from ul.claim_retraction q where q.tenant_id = sp.tenant_id and q.claim_id = sp.claim_id
+                                                                and q.scenario_class = sp.scenario_class and q.fiscal_year = sp.fiscal_year)) live
+      into v_prev from ul.load_batch lb where lb.tenant_id = b.tenant_id and lb.system_id = v_sys and lb.file_hash = v_hash;
+    exit when v_prev.load_batch_id is null;
+    if v_prev.live then raise exception 'this file was loaded at commit %; undo that load first to load it again', v_prev.tx using errcode = 'UL422'; end if;
+    v_hash := sha256(v_hash || convert_to(v_prev.load_batch_id::text, 'UTF8'));   -- loaded again after an undo
+  end loop;
+  v_tx := ul.begin_commit(b.principal_id, 'load', v_hash);
   insert into ul.staging_batch (tenant_id, staging_id, system_id, contract_id, file_name, file_hash, row_count, control_totals, staged_by, tx)
-  values (b.tenant_id, v_id, v_sys, v_con, btrim(p_file_name), sha256(convert_to(p_rows::text, 'UTF8')), i,
+  values (b.tenant_id, v_id, v_sys, v_con, btrim(p_file_name), v_hash, i,
           jsonb_build_object('rows', i, 'amount_by_unit', totals), b.principal_id, v_tx);
   insert into ul.staging_row (tenant_id, staging_id, row_no, raw) select b.tenant_id, v_id, x.n, x.v from jsonb_array_elements(p_rows) with ordinality x(v, n);
   insert into ul.staging_line (tenant_id, staging_id, line_no, source_rows, steps, line, dropped)
-  select b.tenant_id, v_id, (x->>'n')::int, array[(x->>'n')::int], '{}', nullif(x->'line', 'null'::jsonb),
+  select b.tenant_id, v_id, (x->>'n')::int, array[(x->>'r')::int], '{}', nullif(x->'line', 'null'::jsonb),
          case when x->'line' is null or jsonb_typeof(x->'line') = 'null' then x->>'d' end
   from jsonb_array_elements(lines) x;
   out := ul.stage_post(v_id, b.principal_id, b.application_id);
@@ -10209,10 +10251,11 @@ end $$;
 
 -- Pentatope's "Start mapping": an administrator maps codes from a file to members of the application's dimensions, kept in
 -- the one mapping table (inbound, the FILE drop, source field = the dimension's code); a code mapped again replaces its
--- mapping from this commit on, and the old one stays in the record. p_mappings: [{dimension, code, member}].
+-- mapping from this commit on, and the old one stays in the record. p_mappings: [{dimension, code, member}], and for a
+-- range "to" (6100 to 6199) or for a prefix "match": "prefix" (61).
 create function ledger.save_file_mappings(p_mappings jsonb) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
-declare b ul.login_binding := ul.bind_login(); v_sys int; v_tx bigint; x jsonb; d ul.dim_def; v_mid int; n int := 0;
+declare b ul.login_binding := ul.bind_login(); v_sys int; v_tx bigint; x jsonb; d ul.dim_def; v_mid int; n int := 0; v_match text;
 begin
   if not b.may_approve then raise exception 'only an administrator maps codes' using errcode = 'UL422'; end if;
   if jsonb_typeof(p_mappings) <> 'array' or jsonb_array_length(p_mappings) = 0 then raise exception 'no mappings to save' using errcode = 'UL422'; end if;
@@ -10226,27 +10269,33 @@ begin
     if coalesce(btrim(x->>'code'), '') = '' then raise exception 'a mapping needs the file''s code' using errcode = 'UL422'; end if;
     select member_id into v_mid from ul.member where tenant_id = b.tenant_id and dim_id = d.dim_id and code = x->>'member';
     if v_mid is null then raise exception 'no member % in %', x->>'member', d.code using errcode = 'UL422'; end if;
+    v_match := coalesce(nullif(x->>'match', ''), case when nullif(btrim(x->>'to'), '') is not null then 'range' else 'exact' end);
+    if v_match not in ('exact', 'prefix', 'range') then raise exception 'a mapping matches a code exactly, by prefix or by range' using errcode = 'UL422'; end if;
+    if v_match = 'range' and coalesce(btrim(x->>'to'), '') = '' then raise exception 'a range mapping needs where it ends' using errcode = 'UL422'; end if;
+    if v_match = 'range' and (case when btrim(x->>'code') ~ '^\d+$' and btrim(x->>'to') ~ '^\d+$' then btrim(x->>'code')::numeric > btrim(x->>'to')::numeric
+                                   else btrim(x->>'code') > btrim(x->>'to') end) then
+      raise exception 'a range runs from % up, not down to %', btrim(x->>'code'), btrim(x->>'to') using errcode = 'UL422'; end if;
     update ul.mapping set tx_to = v_tx
      where tenant_id = b.tenant_id and direction = 'inbound' and system_id = v_sys and source_field = d.code and source_code = btrim(x->>'code')
-       and tx_to is null;
-    insert into ul.mapping (tenant_id, direction, system_id, target_dim_id, source_field, source_code, target_member_id, valid, tx_from)
-    values (b.tenant_id, 'inbound', v_sys, d.dim_id, d.code, btrim(x->>'code'), v_mid, '(,)', v_tx);
+       and match = v_match and coalesce(source_code_to, '') = case when v_match = 'range' then btrim(x->>'to') else '' end and tx_to is null;
+    insert into ul.mapping (tenant_id, direction, system_id, target_dim_id, match, source_field, source_code, source_code_to, target_member_id, valid, tx_from)
+    values (b.tenant_id, 'inbound', v_sys, d.dim_id, v_match, d.code, btrim(x->>'code'), case when v_match = 'range' then btrim(x->>'to') end, v_mid, '(,)', v_tx);
     n := n + 1;
   end loop;
   return jsonb_build_object('commit', v_tx, 'mappings', n);
 end $$;
 
 -- Pentatope's "Add mapping list first": the FILE drop's mappings as they stand, one row per file code (its dimension,
--- the member it maps to, when and by whom it was saved), and for each dimension in the list its members, so the screen
--- can change one. Anyone signed in reads it; only an administrator changes or ends a mapping.
+-- the member it maps to, when and by whom it was saved), and the members of every entity, account and other dimension
+-- of the library, so the screen can change one or add a range. Anyone signed in reads it; only an administrator changes or ends a mapping.
 create function ledger.file_mappings() returns jsonb
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
 declare b ul.login_binding := ul.bind_login(); v_sys int;
 begin
   select system_id into v_sys from ul.external_system where tenant_id = b.tenant_id and code = 'FILE';
   return jsonb_build_object(
-    'mappings', coalesce((select jsonb_agg(jsonb_build_object('dimension', d.code, 'code', m.source_code, 'member', t.code,
-                                                            'since', m.tx_from, 'at', cl.at, 'by', p.display_name) order by d.code, m.source_code)
+    'mappings', coalesce((select jsonb_agg(jsonb_build_object('dimension', d.code, 'code', m.source_code, 'match', m.match, 'to', m.source_code_to, 'member', t.code,
+                                                            'since', m.tx_from, 'at', cl.at, 'by', p.display_name) order by d.code, m.source_code, m.match)
                           from ul.mapping m join ul.dim_def d on d.tenant_id = m.tenant_id and d.dim_id = m.target_dim_id
                           join ul.member t on t.tenant_id = m.tenant_id and t.member_id = m.target_member_id
                           join ul.commit_log cl on cl.tenant_id = m.tenant_id and cl.tx = m.tx_from
@@ -10254,15 +10303,13 @@ begin
                           where m.tenant_id = b.tenant_id and m.direction = 'inbound' and m.system_id = v_sys and m.tx_to is null), '[]'),
     'members', coalesce((select jsonb_object_agg(d.code, (select jsonb_agg(x.code order by x.code) from ul.member x
                                                           where x.tenant_id = d.tenant_id and x.dim_id = d.dim_id))
-                         from ul.dim_def d where d.tenant_id = b.tenant_id
-                           and exists (select 1 from ul.mapping m where m.tenant_id = d.tenant_id and m.target_dim_id = d.dim_id
-                                         and m.direction = 'inbound' and m.system_id = v_sys and m.tx_to is null)), '{}'),
+                         from ul.dim_def d where d.tenant_id = b.tenant_id and d.role in ('entity', 'account', 'custom') and ul.cleared(d.sensitivity)), '{}'),
     'may_change', b.may_approve);
 end $$;
 
 -- An administrator ends a file mapping: from this commit on the code has no match again, and the old mapping stays in
 -- the record.
-create function ledger.end_file_mapping(p_dimension text, p_code text) returns jsonb
+create function ledger.end_file_mapping(p_dimension text, p_code text, p_match text default 'exact', p_to text default null) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
 declare b ul.login_binding := ul.bind_login(); v_sys int; v_tx bigint; n int;
 begin
@@ -10271,10 +10318,59 @@ begin
   v_tx := ul.begin_commit(b.principal_id, 'config', sha256(convert_to(p_dimension || '|' || p_code, 'UTF8')));
   update ul.mapping m set tx_to = v_tx from ul.dim_def d
    where m.tenant_id = b.tenant_id and m.direction = 'inbound' and m.system_id = v_sys and m.tx_to is null
-     and d.tenant_id = m.tenant_id and d.dim_id = m.target_dim_id and d.code = p_dimension and m.source_code = p_code;
+     and d.tenant_id = m.tenant_id and d.dim_id = m.target_dim_id and d.code = p_dimension and m.source_code = p_code
+     and m.match = coalesce(p_match, 'exact') and coalesce(m.source_code_to, '') = coalesce(p_to, '');
   get diagnostics n = row_count;
   if n = 0 then raise exception 'no mapping for % %', p_dimension, p_code using errcode = 'UL422'; end if;
   return ledger.file_mappings();
+end $$;
+
+-- Pentatope's "Fill the load gaps": the plan files loaded into the caller's application, newest first (who, when, how
+-- many numbers, and whether they were undone), and undoing one: every number the file posted is retracted with the
+-- file's name as the reason, so each cell goes back by exactly what the file added; the load and its lineage stay in the
+-- record, and the same file may then be loaded again.
+create function ledger.recent_loads(p_limit int default 20) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login();
+begin
+  return coalesce((select jsonb_agg(x order by (x->>'tx')::bigint desc) from (
+    select jsonb_build_object('load', lb.load_batch_id, 'file', sb.file_name, 'tx', lb.tx, 'at', cl.at, 'by', p.display_name,
+             'numbers', (select count(*) from ul.staging_posting sp where sp.tenant_id = lb.tenant_id and sp.load_batch_id = lb.load_batch_id),
+             'undone', not exists (select 1 from ul.staging_posting sp where sp.tenant_id = lb.tenant_id and sp.load_batch_id = lb.load_batch_id
+                                     and not exists (select 1 from ul.claim_retraction q where q.tenant_id = sp.tenant_id and q.claim_id = sp.claim_id
+                                                       and q.scenario_class = sp.scenario_class and q.fiscal_year = sp.fiscal_year))) x
+    from ul.load_batch lb
+    join ul.staging_batch sb on sb.tenant_id = lb.tenant_id and sb.file_hash = lb.file_hash and sb.system_id = lb.system_id
+    join ul.commit_log cl on cl.tenant_id = lb.tenant_id and cl.tx = lb.tx
+    left join ul.principal p on p.tenant_id = cl.tenant_id and p.principal_id = cl.actor_id
+    where lb.tenant_id = b.tenant_id
+      and exists (select 1 from ul.staging_posting sp join ul.claim c on c.tenant_id = sp.tenant_id and c.claim_id = sp.claim_id
+                    and c.scenario_class = sp.scenario_class and c.fiscal_year = sp.fiscal_year
+                  where sp.tenant_id = lb.tenant_id and sp.load_batch_id = lb.load_batch_id and c.application_id = b.application_id)
+    order by lb.tx desc limit greatest(1, least(coalesce(p_limit, 20), 200))) y(x)), '[]');
+end $$;
+
+create function ledger.undo_load(p_load uuid) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login(); v_file text; v_ids jsonb; v_tx bigint; n int := 0; k int := 0;
+begin
+  select sb.file_name into v_file from ul.load_batch lb join ul.staging_batch sb on sb.tenant_id = lb.tenant_id and sb.file_hash = lb.file_hash
+   and sb.system_id = lb.system_id where lb.tenant_id = b.tenant_id and lb.load_batch_id = p_load;
+  if v_file is null then raise exception 'no load %', p_load using errcode = 'UL422'; end if;
+  loop   -- in saves of at most the cells cap each (decision 114)
+    select jsonb_agg(jsonb_build_object('claim_id', z.claim_id, 'reason', 'undo of the load of ' || v_file)), count(*) into v_ids, k from (
+      select sp.claim_id from ul.staging_posting sp join ul.claim c on c.tenant_id = sp.tenant_id and c.claim_id = sp.claim_id
+        and c.scenario_class = sp.scenario_class and c.fiscal_year = sp.fiscal_year
+      where sp.tenant_id = b.tenant_id and sp.load_batch_id = p_load and c.application_id = b.application_id
+        and not exists (select 1 from ul.claim_retraction q where q.tenant_id = sp.tenant_id and q.claim_id = sp.claim_id
+                          and q.scenario_class = sp.scenario_class and q.fiscal_year = sp.fiscal_year)
+      order by sp.claim_id limit ul.cells_cap()) z;
+    exit when coalesce(k, 0) = 0;
+    v_tx := ledger.submit(gen_random_uuid(), 'retract', v_ids);
+    n := n + k;
+  end loop;
+  if n = 0 then raise exception 'the load of % is already undone, or is in another application', v_file using errcode = 'UL422'; end if;
+  return jsonb_build_object('file', v_file, 'undone', n, 'commit', v_tx);
 end $$;
 
 create function ledger.create_dimension(p_code text) returns jsonb

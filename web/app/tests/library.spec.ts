@@ -240,3 +240,43 @@ test('the Library lists the saved file mappings; an administrator changes or rem
   await expect(page.getByRole('table', { name: 'Mapped codes' })).toContainText('Marketing_Programs');
   await expect(page.getByRole('table', { name: 'Mapped codes' }).getByRole('button')).toHaveCount(0);
 });
+
+test('ranges and prefixes map codes, a row holds months across, and a load can be undone', async ({ page }) => {
+  await signIn(page, 'Larkspur Software · Admin');
+  const form = page.getByRole('form', { name: 'New mapping' });
+  // 8100 to 8199 mean Office Rent; every code starting 82 means Software Tools
+  await form.getByLabel('Mapping dimension').selectOption('Account');
+  await form.getByLabel('Mapping match').selectOption('range');
+  await form.getByLabel('Mapping code').fill('8100');
+  await form.getByLabel('Mapping to').fill('8199');
+  await form.getByLabel('Mapping member').selectOption('Office_Rent');
+  await form.getByRole('button', { name: 'Add mapping' }).click();
+  await expect(page.getByRole('table', { name: 'Mapped codes' })).toContainText('8100 to 8199');
+  await form.getByLabel('Mapping match').selectOption('prefix');
+  await form.getByLabel('Mapping code').fill('82');
+  await form.getByLabel('Mapping member').selectOption('Software_Tools');
+  await form.getByRole('button', { name: 'Add mapping' }).click();
+  await expect(page.getByRole('table', { name: 'Mapped codes' })).toContainText('82*');
+  await page.getByLabel('Search mappings').fill('8100');
+  await expect(page.getByRole('table', { name: 'Mapped codes' }).getByRole('row')).toHaveCount(2);   // the header and 8100 to 8199
+  // one row per account, a column per month
+  await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Sales' });
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Entity', exact: true }).selectOption('Larkspur_Inc');
+  await page.getByLabel('Plan file').setInputFiles({ name: 'wide_oct.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Account,Entity,FY2027 P10,FY2027 P11\n8150,US01,100,200\n8250,US01,50,\n') });
+  const preview = page.getByRole('region', { name: 'File preview' });
+  await expect(preview).toContainText('wide_oct.csv: 3 numbers to post');
+  await preview.getByRole('button', { name: 'Post 3 numbers' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Loaded wide_oct.csv: 3 numbers' })).toBeVisible();
+  await expect(cell(page, 'Programs_And_Tools', 'FY2027 P10')).toContainText('150');
+  await expect(cell(page, 'Office_Rent', 'FY2027 P11')).toContainText('200');
+  // undo takes back what the file added
+  const loads = page.getByRole('region', { name: 'Recent loads' });
+  await loads.getByRole('button', { name: 'Undo wide_oct.csv' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Undid the load of wide_oct.csv: 3 numbers taken back' })).toBeVisible();
+  await expect(loads).toContainText('undone');
+  await expect(cell(page, 'Office_Rent', 'FY2027 P11')).not.toContainText('200');
+  await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Software' });
+  await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('main');
+});

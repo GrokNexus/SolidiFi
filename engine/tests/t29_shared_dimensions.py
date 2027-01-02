@@ -227,7 +227,7 @@ def main():
     pv = one(admin, 'select ledger.load_file(%s, %s, true)', ('plan.csv', json.dumps(frows)))
     S['a_preview_shows_the_lines_and_keeps_nothing'] = dict(got=[pv['claims'], [x['row'] for x in pv['lines']], pv['left_out'], k0, kept()],
         ok=pv['preview'] and pv['claims'] == 3 and [x['row'] for x in pv['lines']] == [1, 2, 4] and pv['lines'][0]['amount'] == '100000'
-           and pv['left_out'] == [{'row': 3, 'reason': 'no amount'}] and kept() == k0)
+           and pv['left_out'] == [{'row': 3, 'period': 'FY2027 P02', 'reason': 'no amount'}] and kept() == k0)
     pu = one(admin, 'select ledger.load_file(%s, %s, true)', ('bad.csv', json.dumps([row('Office_Rent', '5'), row('Salries', '5')])))
     S['a_preview_lists_a_code_with_no_match'] = dict(got=pu.get('unmapped'), ok=pu.get('unmapped') == [{'dimension': 'Account', 'code': 'Salries', 'rows': [2]}]
                                                      and pu['claims'] == 0)
@@ -287,6 +287,38 @@ def main():
     S['an_ended_mapping_leaves_the_code_unmatched'] = dict(got=pe6.get('unmapped'), ok=len(fe['mappings']) == 4
         and pe6.get('unmapped') == [{'dimension': 'Account', 'code': '6100', 'rows': [1]}])
     S['ending_a_mapping_that_is_gone_is_refused'] = tried2(admin, 'select ledger.end_file_mapping(%s, %s)', ('Account', '6100'), 'no mapping for Account 6100')
+    # Pentatope's "Fill the load gaps": ranges and prefixes, months across, undoing a load
+    one(admin, 'select ledger.save_file_mappings(%s)', (json.dumps([dict(dimension='Account', code='7100', to='7199', member='Office_Rent'),
+        dict(dimension='Account', code='72', match='prefix', member='Software_Tools'), dict(dimension='Account', code='7150', member='Marketing_Programs')]),))
+    S['a_range_that_runs_down_is_refused'] = tried2(admin, 'select ledger.save_file_mappings(%s)',
+        (json.dumps([dict(dimension='Account', code='7199', to='7100', member='Office_Rent')]),), 'a range runs from 7199 up')
+    wide = [{'account': '7105', 'entity': 'US01', 'FY2027 P09': '100', 'FY2027 P10': '200', 'FY2027 P11': ''},
+            {'account': '7150', 'entity': 'US01', 'FY2027 P09': '5'}, {'account': '7299', 'entity': 'US01', 'FY2027 P09': '7'},
+            {'account': '7105', 'entity': 'US01', 'FY2027 P11': ''}]
+    pw = one(admin, 'select ledger.load_file(%s, %s, true)', ('wide.csv', json.dumps(wide)))
+    S['months_across_and_range_prefix_exact_mapping'] = dict(got=[(x['row'], x['account'], x['period'], x['amount']) for x in pw['lines']],
+        ok=[(x['row'], x['account'], x['period'], x['amount']) for x in pw['lines']] == [(1, 'Office_Rent', 'FY2027 P09', '10000'), (1, 'Office_Rent', 'FY2027 P10', '20000'),
+            (2, 'Marketing_Programs', 'FY2027 P09', '500'), (3, 'Software_Tools', 'FY2027 P09', '700')] and [x['row'] for x in pw['left_out']] == [4])
+    S['a_row_with_no_period_and_no_months_is_refused'] = tried2(admin, 'select ledger.load_file(%s, %s, true)',
+        ('bad.csv', json.dumps([{'account': 'Office_Rent', 'entity': ent}])), 'needs Period and Amount columns, or one column per month')
+    lw = one(admin, 'select ledger.load_file(%s, %s)', ('wide.csv', json.dumps(wide)))
+    S['the_same_file_twice_is_refused'] = tried2(admin, 'select ledger.load_file(%s, %s)', ('wide.csv', json.dumps(wide)), 'undo that load first')
+    rl = one(admin, 'select ledger.recent_loads()')
+    S['recent_loads_lists_it_first'] = dict(got=json.dumps(rl[0]), ok=rl[0]['file'] == 'wide.csv' and rl[0]['numbers'] == 4 and not rl[0]['undone'] and rl[0]['tx'] == lw['tx'])
+    p9 = lambda: (lambda pg: {r['key']['Account']: pg['values'][i][[k['key']['Period'] for k in pg['columns']].index('FY2027 P09')] for i, r in enumerate(pg['rows'])})(
+        one(admin, 'select ledger.explore(%s)', (json.dumps(dict(ve, suppress='none')),)))
+    before_undo = p9()
+    ud = one(admin, 'select ledger.undo_load(%s)', (rl[0]['load'],))
+    after_undo = p9()
+    S['undo_takes_back_what_the_file_added'] = dict(got=[ud, before_undo.get('Office_Rent'), after_undo.get('Office_Rent'), after_undo.get('Marketing_Programs')],
+        ok=ud['undone'] == 4 and before_undo.get('Office_Rent') == '10000' and after_undo.get('Office_Rent') is None and after_undo.get('Software_Tools') is None)
+    S['undoing_twice_is_refused'] = tried2(admin, 'select ledger.undo_load(%s)', (rl[0]['load'],), 'already undone')
+    rl2 = one(admin, 'select ledger.recent_loads()')
+    S['an_undone_load_is_marked'] = dict(got=str(rl2[0]['undone']), ok=rl2[0]['undone'] is True)
+    lw2 = one(admin, 'select ledger.load_file(%s, %s)', ('wide.csv', json.dumps(wide)))
+    S['after_an_undo_the_file_loads_again'] = dict(got=lw2['claims'], ok=lw2['claims'] == 4)
+    fm2 = one(admin, 'select ledger.end_file_mapping(%s, %s, %s, %s)', ('Account', '7100', 'range', '7199'))
+    S['a_range_mapping_is_ended_by_its_range'] = dict(got=len(fm2['mappings']), ok=not any(m['code'] == '7100' for m in fm2['mappings']))
     # decision 188: a number under a dimension its measure doesn't carry is refused (Salaries has no Product); one it carries saves
     cell = lambda acc, val: json.dumps([{'row': {'Account': acc}, 'column': {'Period': 'FY2027 P02'}, 'value': val}])
     ctx = json.dumps({'Scenario': 'Plan', 'Entity': ent, 'Product': 'Core_Platform'})

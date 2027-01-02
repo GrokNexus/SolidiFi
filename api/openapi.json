@@ -544,10 +544,36 @@
       "title": "Dimension",
       "type": "string"
      },
+     "match": {
+      "anyOf": [
+       {
+        "pattern": "^(exact|prefix|range)$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "exact (default), prefix (61 maps every code that starts 61) or range",
+      "title": "Match"
+     },
      "member": {
       "description": "the member it means in this application",
       "title": "Member",
       "type": "string"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "for a range, the last code it covers (6100 to 6199)",
+      "title": "To"
      }
     },
     "required": [
@@ -567,6 +593,23 @@
      "dimension": {
       "title": "Dimension",
       "type": "string"
+     },
+     "match": {
+      "default": "exact",
+      "pattern": "^(exact|prefix|range)$",
+      "title": "Match",
+      "type": "string"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "To"
      }
     },
     "required": [
@@ -2029,6 +2072,169 @@
      }
     },
     "summary": "Load File",
+    "tags": [
+     "grid"
+    ]
+   }
+  },
+  "/v1/apps/{app_code}/loads": {
+   "get": {
+    "description": "Decision 79: the plan files loaded into the application, newest first, and whether each was undone.",
+    "operationId": "recent_loads_v1_apps__app_code__loads_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app_code",
+      "required": true,
+      "schema": {
+       "title": "App Code",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response Recent Loads V1 Apps  App Code  Loads Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Recent Loads",
+    "tags": [
+     "grid"
+    ]
+   }
+  },
+  "/v1/apps/{app_code}/loads/{load}/undo": {
+   "post": {
+    "description": "Decision 79: take back every number a file posted; the load and its lineage stay in the record.",
+    "operationId": "undo_load_v1_apps__app_code__loads__load__undo_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app_code",
+      "required": true,
+      "schema": {
+       "title": "App Code",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "load",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Load",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Undo Load V1 Apps  App Code  Loads  Load  Undo Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Undo Load",
     "tags": [
      "grid"
     ]
