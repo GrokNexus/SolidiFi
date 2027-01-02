@@ -228,8 +228,9 @@ def main():
     S['a_preview_shows_the_lines_and_keeps_nothing'] = dict(got=[pv['claims'], [x['row'] for x in pv['lines']], pv['left_out'], k0, kept()],
         ok=pv['preview'] and pv['claims'] == 3 and [x['row'] for x in pv['lines']] == [1, 2, 4] and pv['lines'][0]['amount'] == '100000'
            and pv['left_out'] == [{'row': 3, 'reason': 'no amount'}] and kept() == k0)
-    S['a_preview_refuses_a_bad_file_by_row'] = tried2(admin, 'select ledger.load_file(%s, %s, true)',
-        ('bad.csv', json.dumps([row('Office_Rent', '5'), row('Salries', '5')])), 'row 2: no account Salries')
+    pu = one(admin, 'select ledger.load_file(%s, %s, true)', ('bad.csv', json.dumps([row('Office_Rent', '5'), row('Salries', '5')])))
+    S['a_preview_lists_a_code_with_no_match'] = dict(got=pu.get('unmapped'), ok=pu.get('unmapped') == [{'dimension': 'Account', 'code': 'Salries', 'rows': [2]}]
+                                                     and pu['claims'] == 0)
     lf = load(frows)
     S['a_plan_file_loads'] = dict(got=lf, ok=lf['claims'] == 3 and lf['dropped'] == 1 and lf['rows'] == 4)
     pl = one(admin, 'select ledger.explore(%s)', (json.dumps(dict(ve, suppress='missing')),))
@@ -245,6 +246,34 @@ def main():
     S['too_many_decimals_refused'] = tried2(admin, 'select ledger.load_file(%s, %s)', ('bad.csv', json.dumps([row('Salaries', '5.123')])), 'more decimals than')
     S['a_total_is_not_loaded'] = tried2(admin, 'select ledger.load_file(%s, %s)', ('bad.csv', json.dumps([row('Personnel', '5')])), 'Personnel is a total')
     S['a_refused_file_posts_nothing'] = dict(ok=s.q("select count(*) from ul.claim where tenant_id = ul.t() and load_batch_id is not null")[0][0] == n0)
+    # Pentatope's "Start mapping": another system's codes are mapped once, kept, and the file then loads
+    erp = [dict(account='6100', entity='US01', period='FY2027 P05', amount='1000'), dict(account='6200', entity='US01', period='FY2027 P05', amount='500'),
+           dict(account='4000', entity='US01', period='FY2027 P05', amount='9000', Product='CORE')]
+    pm = one(admin, 'select ledger.load_file(%s, %s, true)', ('erp.csv', json.dumps(erp)))
+    S['another_systems_codes_are_listed_to_map'] = dict(got=pm.get('unmapped'), ok=sorted((u['dimension'], u['code']) for u in pm.get('unmapped', []))
+        == [('Account', '4000'), ('Account', '6100'), ('Account', '6200'), ('Entity', 'US01'), ('Product', 'CORE')])
+    S['a_post_with_unmapped_codes_is_refused'] = tried2(admin, 'select ledger.load_file(%s, %s)', ('erp.csv', json.dumps(erp)), 'row 1: no account 6100 in this application and no mapping')
+    maps = [dict(dimension='Account', code='6100', member='Office_Rent'), dict(dimension='Account', code='6200', member='Software_Tools'),
+            dict(dimension='Account', code='4000', member='Subscription_Revenue'), dict(dimension='Entity', code='US01', member=ent),
+            dict(dimension='Product', code='CORE', member='Core_Platform')]
+    S['a_planner_cannot_map'] = tried2(c, 'select ledger.save_file_mappings(%s)', (json.dumps(maps),), 'only an administrator')
+    S['a_mapping_to_no_member_is_refused'] = tried2(admin, 'select ledger.save_file_mappings(%s)', (json.dumps([dict(dimension='Account', code='6100', member='Nope')]),), 'no member Nope')
+    one(admin, 'select ledger.save_file_mappings(%s)', (json.dumps(maps),))
+    pm2 = one(admin, 'select ledger.load_file(%s, %s, true)', ('erp.csv', json.dumps(erp)))
+    S['after_mapping_the_preview_shows_members'] = dict(got=[(x['account'], x['entity'], x.get('dims')) for x in pm2['lines']],
+        ok=not pm2.get('unmapped') and [x['account'] for x in pm2['lines']] == ['Office_Rent', 'Software_Tools', 'Subscription_Revenue']
+           and pm2['lines'][2].get('dims') == {'Product': 'Core_Platform'})
+    lm = one(admin, 'select ledger.load_file(%s, %s)', ('erp.csv', json.dumps(erp)))
+    pe5 = one(admin, 'select ledger.explore(%s)', (json.dumps(dict(ve, suppress='missing')),))
+    c5 = [k['key']['Period'] for k in pe5['columns']].index('FY2027 P05')
+    v5 = {r['key']['Account']: pe5['values'][i][c5] for i, r in enumerate(pe5['rows'])}
+    S['a_mapped_file_loads_and_adds_up'] = dict(got=[lm['claims'], v5.get('Programs_And_Tools')], ok=lm['claims'] == 3 and v5.get('Programs_And_Tools') == '150000')
+    raw = s.q("select r.raw->>'account' from ul.staging_row r join ul.staging_batch b on b.tenant_id = r.tenant_id and b.staging_id = r.staging_id "
+              "where r.tenant_id = ul.t() and b.file_name = 'erp.csv' and r.row_no = 1 order by b.tx desc limit 1")[0][0]
+    S['the_staged_row_keeps_the_files_own_code'] = dict(got=raw, ok=raw == '6100')
+    one(admin, 'select ledger.save_file_mappings(%s)', (json.dumps([dict(dimension='Account', code='6100', member='Marketing_Programs')]),))
+    pm3 = one(admin, 'select ledger.load_file(%s, %s, true)', ('erp.csv', json.dumps(erp[:1])))
+    S['mapping_a_code_again_replaces_it'] = dict(got=pm3['lines'][0]['account'], ok=pm3['lines'][0]['account'] == 'Marketing_Programs')
     # decision 188: a number under a dimension its measure doesn't carry is refused (Salaries has no Product); one it carries saves
     cell = lambda acc, val: json.dumps([{'row': {'Account': acc}, 'column': {'Period': 'FY2027 P02'}, 'value': val}])
     ctx = json.dumps({'Scenario': 'Plan', 'Entity': ent, 'Product': 'Core_Platform'})

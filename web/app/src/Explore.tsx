@@ -15,7 +15,8 @@ type Catalogue = { application: { code: string; name: string }; dims: DimInfo[];
   view: { rows: string[]; columns: string[]; pov: Record<string, string>; from: string; to: string; expanded: Record<string, string[] | string> } };
 type PreviewLine = { row: number; account: string; entity: string; period: string; scenario: string; dims?: Record<string, string>;
   unit: string; scale: number; amount: string };
-type Preview = { file: string; rows: number; claims: number; dropped: number; lines: PreviewLine[]; left_out: { row: number; reason: string }[] };
+type Preview = { file: string; rows: number; claims: number; dropped: number; lines: PreviewLine[]; left_out: { row: number; reason: string }[];
+  unmapped?: { dimension: string; code: string; rows: number[] }[] };
 type View = { rows: string[]; columns: string[]; pov: Record<string, string>; from: string; to: string; expanded: Record<string, string[] | string>;
   suppress?: 'missing' | 'none' };
 type Node = { depth: number; leaf: boolean; children: boolean; expanded: boolean; top: boolean };
@@ -42,6 +43,7 @@ export function Explore({ appCode }: { appCode: string }) {
   const [status, setStatus] = useState<string | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
   const [pending, setPending] = useState<{ name: string; csv: string; p: Preview } | null>(null);
+  const [maps, setMaps] = useState<Record<string, string>>({});
   const app = cat?.application.code;
 
   useEffect(() => {
@@ -98,13 +100,21 @@ export function Explore({ appCode }: { appCode: string }) {
 
   // decision 79: a plan file (Account, Entity, Period, Amount and other dimensions as columns) loads into this application;
   // it is previewed first (every check runs, nothing is kept) and posts only when the person says so
-  const previewPlan = async (f: File) => {
+  const previewText = async (name: string, csv: string) => {
     if (!app) return;
-    const csv = await f.text();
     try {
-      const p = await api.loadFile(app, { file_name: f.name, csv, preview: true }) as unknown as Preview;
-      setStatus(null); setPending({ name: f.name, csv, p });
+      const p = await api.loadFile(app, { file_name: name, csv, preview: true }) as unknown as Preview;
+      setStatus(null); setMaps({}); setPending({ name, csv, p });
     } catch (e) { setPending(null); setStatus((e as Error).message); }
+  };
+  const previewPlan = async (f: File) => previewText(f.name, await f.text());
+  // a code from another system (account 6100, entity US01) is mapped to a member once and kept for later files
+  const saveMaps = async () => {
+    if (!app || !pending?.p.unmapped) return;
+    try {
+      await api.saveFileMappings(app, { mappings: pending.p.unmapped.map((u) => ({ dimension: u.dimension, code: u.code, member: maps[`${u.dimension}|${u.code}`] })) });
+      await previewText(pending.name, pending.csv);
+    } catch (e) { setStatus((e as Error).message); }
   };
   const postPlan = async () => {
     if (!app || !view || !pending) return;
@@ -217,7 +227,21 @@ export function Explore({ appCode }: { appCode: string }) {
           })}</tbody>
         </table>
       </div>}
-      {pending && <section className="preview" aria-label="File preview">
+      {pending && (pending.p.unmapped?.length ?? 0) > 0 && <section className="preview" aria-label="File preview">
+        <p>{`${pending.p.unmapped!.length} code${pending.p.unmapped!.length === 1 ? '' : 's'} in ${pending.name} ${pending.p.unmapped!.length === 1 ? 'has' : 'have'} no match in this application. ` +
+          'Map each to a member; the mapping is kept for later files. Nothing is kept from the file yet.'}</p>
+        <ul aria-label="Codes to map">{pending.p.unmapped!.map((u) => {
+          const k = `${u.dimension}|${u.code}`;
+          const leaves = (cat.dims.find((x) => x.dim === u.dimension)?.members ?? []).filter((m) => m.leaf);
+          return <li key={k}><label>{`${u.dimension} ${u.code} (row${u.rows.length === 1 ? '' : 's'} ${u.rows.join(', ')})`}{' '}
+            <select aria-label={`Map ${u.dimension} ${u.code}`} value={maps[k] ?? ''} onChange={(e) => setMaps({ ...maps, [k]: e.target.value })}>
+              <option value="">choose a member</option>{leaves.map((m) => <option key={m.code} value={m.code}>{label(m.code)}</option>)}
+            </select></label></li>;
+        })}</ul>
+        <button disabled={pending.p.unmapped!.some((u) => !maps[`${u.dimension}|${u.code}`])} onClick={saveMaps}>Save mappings and preview again</button>
+        <button onClick={() => setPending(null)}>Cancel</button>
+      </section>}
+      {pending && !(pending.p.unmapped?.length) && <section className="preview" aria-label="File preview">
         <p>{`${pending.name}: ${pending.p.claims} number${pending.p.claims === 1 ? '' : 's'} to post`}
           {pending.p.left_out.length > 0 && `, ${pending.p.left_out.length} row${pending.p.left_out.length === 1 ? '' : 's'} left out (` +
             pending.p.left_out.map((x) => `row ${x.row}: ${x.reason}`).join('; ') + ')'}. Nothing is kept until you post.</p>

@@ -297,6 +297,17 @@ class PlanFile(BaseModel):
     preview: bool = Field(False, description='run every check and show what would post, keeping nothing')
 
 
+class FileMapping(BaseModel):
+    dimension: str = Field(description="the dimension's code, as the file's column (Account, Entity, Product ...)")
+    code: str = Field(min_length=1, max_length=200, description="the other system's code, as the file has it")
+    member: str = Field(description='the member it means in this application')
+
+
+class FileMappings(BaseModel):
+    """Pentatope's "Start mapping": codes from a file mapped to members, kept for every later file."""
+    mappings: list[FileMapping] = Field(min_length=1, max_length=2000)
+
+
 def plan_file_rows(text: str) -> list[dict[str, str]]:
     """The file's rows as text, keyed account, entity, period, amount, scenario and the other dimensions' codes."""
     reader = csv.DictReader(io.StringIO(text.lstrip('\ufeff')))
@@ -624,6 +635,13 @@ def create_app(settings: Settings) -> FastAPI:
         except (ValueError, csv.Error) as x:   # shaped like every other refusal, so the screen shows the sentence
             return JSONResponse(status_code=422, content={'message': str(x), 'code': 'UL422', 'line': None, 'detail': None, 'request_id': ''})
         _, out = call(request, login, 'select ledger.load_file(%s, %s, %s) as r', (body.file_name, json.dumps(rows), body.preview))
+        return out[0]['r']
+
+    @app.post('/v1/apps/{app_code}/file-mappings', tags=['grid'], responses=R)
+    def save_file_mappings(request: Request, app_code: str, body: FileMappings = Body(...), login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 79: an administrator maps a file's codes to members; a code mapped again replaces its mapping."""
+        _app_bound(request, login, app_code)
+        _, out = call(request, login, 'select ledger.save_file_mappings(%s) as r', (json.dumps([m.model_dump() for m in body.mappings]),))
         return out[0]['r']
 
     @app.post('/v1/grids/{grid}/view', tags=['grid'], response_model=GridPageV2, responses=R)

@@ -530,6 +530,53 @@
     "title": "ExploreView",
     "type": "object"
    },
+   "FileMapping": {
+    "properties": {
+     "code": {
+      "description": "the other system's code, as the file has it",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Code",
+      "type": "string"
+     },
+     "dimension": {
+      "description": "the dimension's code, as the file's column (Account, Entity, Product ...)",
+      "title": "Dimension",
+      "type": "string"
+     },
+     "member": {
+      "description": "the member it means in this application",
+      "title": "Member",
+      "type": "string"
+     }
+    },
+    "required": [
+     "dimension",
+     "code",
+     "member"
+    ],
+    "title": "FileMapping",
+    "type": "object"
+   },
+   "FileMappings": {
+    "description": "Pentatope's \"Start mapping\": codes from a file mapped to members, kept for every later file.",
+    "properties": {
+     "mappings": {
+      "items": {
+       "$ref": "#/components/schemas/FileMapping"
+      },
+      "maxItems": 2000,
+      "minItems": 1,
+      "title": "Mappings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "mappings"
+    ],
+    "title": "FileMappings",
+    "type": "object"
+   },
    "GridCell": {
     "properties": {
      "column": {
@@ -1796,6 +1843,91 @@
     "summary": "Explore Cells",
     "tags": [
      "explore"
+    ]
+   }
+  },
+  "/v1/apps/{app_code}/file-mappings": {
+   "post": {
+    "description": "Decision 79: an administrator maps a file's codes to members; a code mapped again replaces its mapping.",
+    "operationId": "save_file_mappings_v1_apps__app_code__file_mappings_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app_code",
+      "required": true,
+      "schema": {
+       "title": "App Code",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FileMappings"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Save File Mappings V1 Apps  App Code  File Mappings Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Save File Mappings",
+    "tags": [
+     "grid"
     ]
    }
   },

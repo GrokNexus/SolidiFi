@@ -164,7 +164,10 @@ test('an administrator loads a plan file into the new application', async ({ pag
   // a file with one wrong row is refused whole, naming the row
   await page.getByLabel('Plan file').setInputFiles(file('typo.csv',
     'Account,Entity,Period,Amount\nOffice_Rent,Larkspur_Inc,FY2027 P03,10\nSalries,Larkspur_Inc,FY2027 P03,10\n'));
-  await expect(page.getByRole('status').filter({ hasText: 'row 2: no account Salries' })).toBeVisible();
+  await expect(preview).toContainText('1 code in typo.csv has no match in this application');
+  await expect(preview.getByRole('list', { name: 'Codes to map' })).toContainText('Account Salries (row 2)');
+  await expect(preview.getByRole('button', { name: /^Post/ })).toHaveCount(0);
+  await preview.getByRole('button', { name: 'Cancel' }).click();
   await expect(preview).toHaveCount(0);
   await expect(cell(page, 'Office_Rent', 'FY2027 P03')).not.toContainText('10');
   // a previewed file that is cancelled posts nothing
@@ -173,6 +176,35 @@ test('an administrator loads a plan file into the new application', async ({ pag
   await preview.getByRole('button', { name: 'Cancel' }).click();
   await expect(preview).toHaveCount(0);
   await expect(cell(page, 'Office_Rent', 'FY2027 P04')).not.toContainText('77');
+  await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Software' });
+  await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('main');
+});
+
+test("an administrator maps another system's codes once, and its files load", async ({ page }) => {
+  await signIn(page, 'Larkspur Software · Admin');
+  await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Sales' });
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Entity', exact: true }).selectOption('Larkspur_Inc');
+  const file = (name: string, text: string) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
+  await page.getByLabel('Plan file').setInputFiles(file('erp_june.csv',
+    'Account,Entity,Period,Amount\n6100,US01,FY2027 P06,1000\n6200,US01,FY2027 P06,500\n'));
+  const preview = page.getByRole('region', { name: 'File preview' });
+  await expect(preview).toContainText('3 codes in erp_june.csv have no match in this application');
+  const save = preview.getByRole('button', { name: 'Save mappings and preview again' });
+  await expect(save).toBeDisabled();
+  await preview.getByRole('combobox', { name: 'Map Account 6100' }).selectOption('Office_Rent');
+  await preview.getByRole('combobox', { name: 'Map Account 6200' }).selectOption('Software_Tools');
+  await preview.getByRole('combobox', { name: 'Map Entity US01' }).selectOption('Larkspur_Inc');
+  await save.click();
+  await expect(preview).toContainText('erp_june.csv: 2 numbers to post');
+  await expect(preview.getByRole('table', { name: 'Lines to post' })).toContainText('Office_Rent');
+  await preview.getByRole('button', { name: 'Post 2 numbers' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Loaded erp_june.csv: 2 numbers' })).toBeVisible();
+  await expect(cell(page, 'Programs_And_Tools', 'FY2027 P06')).toContainText('1,500');
+  // the next file from that system needs no mapping
+  await page.getByLabel('Plan file').setInputFiles(file('erp_july.csv', 'Account,Entity,Period,Amount\n6100,US01,FY2027 P07,1100\n'));
+  await expect(preview).toContainText('erp_july.csv: 1 number to post');
+  await preview.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Software' });
   await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('main');
 });

@@ -82,6 +82,7 @@ grant insert on ul.app_dimension, ul.dim_def to ledger_owner;   -- decisions 237
 grant update (application_id) on ul.login_binding to ledger_owner;   -- decision 238: a switch between applications moves the caller's own binding
 grant update (primary_link_type_id) on ul.app_dimension to ledger_owner;   -- decision 238: a dimension linked to an application takes its library tree
 grant insert on ul.staging_batch, ul.staging_row, ul.staging_line, ul.staging_posting, ul.load_batch to ledger_owner;   -- decision 79: a person loads a plan file (ledger.load_file)
+grant insert, update (tx_to) on ul.mapping to ledger_owner;   -- decision 79: an administrator maps a file's codes (ledger.save_file_mappings)
 grant insert on ul.scenario to ledger_owner;   -- decision 238: a new application's first scenario
 grant insert on ul.change_op to ledger_owner;   -- decision 215: an operation staged through the gateway
 grant update (label_set) on ul.principal to ledger_owner;   -- decision 184: the reader sets their own label set
