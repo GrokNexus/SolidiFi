@@ -68,6 +68,9 @@ export function Explore({ appCode }: { appCode: string }) {
   }, [view, app]);
 
   const dims = useMemo(() => cat?.dims.map((d) => d.dim) ?? [], [cat]);
+  const [loads, setLoads] = useState<Load[]>([]);
+  const readLoads = () => { if (app) api.recentLoads(app).then((l) => setLoads((l as unknown as Load[]).slice(0, 5))).catch(() => setLoads([])); };
+  useEffect(readLoads, [app]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (err && !page) return <p role="alert">{err}</p>;
   if (!cat || !view) return <p>Opening the application…</p>;
 
@@ -118,9 +121,6 @@ export function Explore({ appCode }: { appCode: string }) {
     } catch (e) { setStatus((e as Error).message); }
   };
   // the files loaded into this application; undoing one takes back every number it posted (Pentatope's "Fill the load gaps")
-  const [loads, setLoads] = useState<Load[]>([]);
-  const readLoads = () => { if (app) api.recentLoads(app).then((l) => setLoads((l as unknown as Load[]).slice(0, 5))).catch(() => setLoads([])); };
-  useEffect(readLoads, [app]);   // eslint-disable-line react-hooks/exhaustive-deps
   const undo = async (l: Load) => {
     if (!app || !view) return;
     try {
