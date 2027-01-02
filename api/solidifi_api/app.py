@@ -294,6 +294,7 @@ class PlanFile(BaseModel):
     file_name: str = Field(min_length=1, max_length=200)
     csv: str = Field(max_length=2_000_000, description='comma separated with a header row: Account, Entity, Period (FY2027 P01), Amount '
                                                         '(in the account\'s unit, as shown), optional Scenario, and one column per other dimension')
+    preview: bool = Field(False, description='run every check and show what would post, keeping nothing')
 
 
 def plan_file_rows(text: str) -> list[dict[str, str]]:
@@ -616,13 +617,13 @@ def create_app(settings: Settings) -> FastAPI:
     @app.post('/v1/apps/{app_code}/files', tags=['grid'], responses=R)
     def load_file(request: Request, app_code: str, body: PlanFile = Body(...), login: str = Depends(who)) -> dict[str, Any]:
         """Decision 79: load a plan file into the application: every row staged, posted with its lineage, or the whole file
-        refused naming the row."""
+        refused naming the row. With preview, the same checks run and nothing is kept: the lines that would post come back."""
         _app_bound(request, login, app_code)
         try:
             rows = plan_file_rows(body.csv)
         except (ValueError, csv.Error) as x:   # shaped like every other refusal, so the screen shows the sentence
             return JSONResponse(status_code=422, content={'message': str(x), 'code': 'UL422', 'line': None, 'detail': None, 'request_id': ''})
-        _, out = call(request, login, 'select ledger.load_file(%s, %s) as r', (body.file_name, json.dumps(rows)))
+        _, out = call(request, login, 'select ledger.load_file(%s, %s, %s) as r', (body.file_name, json.dumps(rows), body.preview))
         return out[0]['r']
 
     @app.post('/v1/grids/{grid}/view', tags=['grid'], response_model=GridPageV2, responses=R)

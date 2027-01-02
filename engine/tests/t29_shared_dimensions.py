@@ -219,8 +219,18 @@ def main():
     # decision 79 on screen: a plan file loads into sales, every row staged with its lineage, or the whole file refused
     load = lambda rows: one(admin, 'select ledger.load_file(%s, %s)', ('plan.csv', json.dumps(rows)))
     row = lambda acc, amt, **dims: dict(account=acc, entity=ent, period='FY2027 P02', amount=amt, **dims)
-    lf = load([row('Office_Rent', '1,000.00'), row('Software_Tools', '500'), row('Marketing_Programs', ''),
-               row('Subscription_Revenue', '9000', Product='Core_Platform')])
+    frows = [row('Office_Rent', '1,000.00'), row('Software_Tools', '500'), row('Marketing_Programs', ''),
+             row('Subscription_Revenue', '9000', Product='Core_Platform')]
+    kept = lambda: s.q("select (select count(*) from ul.claim where tenant_id = ul.t() and load_batch_id is not null), "
+                       "(select count(*) from ul.staging_batch where tenant_id = ul.t())")[0]
+    k0 = kept()
+    pv = one(admin, 'select ledger.load_file(%s, %s, true)', ('plan.csv', json.dumps(frows)))
+    S['a_preview_shows_the_lines_and_keeps_nothing'] = dict(got=[pv['claims'], [x['row'] for x in pv['lines']], pv['left_out'], k0, kept()],
+        ok=pv['preview'] and pv['claims'] == 3 and [x['row'] for x in pv['lines']] == [1, 2, 4] and pv['lines'][0]['amount'] == '100000'
+           and pv['left_out'] == [{'row': 3, 'reason': 'no amount'}] and kept() == k0)
+    S['a_preview_refuses_a_bad_file_by_row'] = tried2(admin, 'select ledger.load_file(%s, %s, true)',
+        ('bad.csv', json.dumps([row('Office_Rent', '5'), row('Salries', '5')])), 'row 2: no account Salries')
+    lf = load(frows)
     S['a_plan_file_loads'] = dict(got=lf, ok=lf['claims'] == 3 and lf['dropped'] == 1 and lf['rows'] == 4)
     pl = one(admin, 'select ledger.explore(%s)', (json.dumps(dict(ve, suppress='missing')),))
     c2 = [k['key']['Period'] for k in pl['columns']].index('FY2027 P02')

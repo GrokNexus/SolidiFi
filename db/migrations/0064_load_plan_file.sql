@@ -1,11 +1,12 @@
 -- Loading a plan file on screen (decision 79): ledger.load_file stages a file's rows, makes one line per row in the
 -- account's minor units and posts it through ul.stage_post, which now takes the application to post into (the caller's),
--- so every claim keeps its lineage to its row. Functions from the draft tool; the grant by hand.
+-- so every claim keeps its lineage to its row; with preview it runs the same checks, keeps nothing and returns the lines
+-- that would post. Functions from the draft tool; the grant by hand.
 set search_path = ul, public;
 set check_function_bodies = off;   -- functions refer to each other; pg_dump loads them the same way
 drop function ul.stage_post(p_staging uuid, p_actor uuid);
 
-CREATE OR REPLACE FUNCTION ledger.load_file(p_file_name text, p_rows jsonb)
+CREATE OR REPLACE FUNCTION ledger.load_file(p_file_name text, p_rows jsonb, p_preview boolean DEFAULT false)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -59,8 +60,22 @@ begin
               || case when v_dims <> '{}' then jsonb_build_object('dims', v_dims) else '{}' end;
     if v_drop is null then
       totals := jsonb_set(totals, array[v_unit], to_jsonb(coalesce((totals->>v_unit)::bigint, 0) + v_amt::bigint)); end if;
-    lines := lines || jsonb_build_array(jsonb_build_object('n', i, 'line', case when v_drop is null then v_line end, 'd', v_drop));
+    lines := lines || jsonb_build_array(jsonb_build_object('n', i, 'line', case when v_drop is null then v_line end, 'd', v_drop, 'scale', v_scale));
   end loop;
+  if p_preview then
+    begin
+      out := ledger.load_file(p_file_name, p_rows, false);   -- every check the post makes, then undone below
+      raise exception using errcode = 'UL0PV', message = 'preview only';
+    exception when sqlstate 'UL0PV' then null;
+    end;
+    return jsonb_build_object('preview', true, 'file', btrim(p_file_name), 'rows', i, 'claims', out->'claims', 'dropped', out->'dropped',
+      'lines', coalesce((select jsonb_agg(x->'line' || jsonb_build_object('row', (x->>'n')::int, 'scale', (x->>'scale')::int, 'amount', x->'line'->>'amount')
+                                          order by (x->>'n')::int)
+                         from jsonb_array_elements(lines) x where jsonb_typeof(x->'line') = 'object'), '[]'),
+      'left_out', coalesce((select jsonb_agg(jsonb_build_object('row', (x->>'n')::int, 'reason', x->>'d') order by (x->>'n')::int)
+                            from jsonb_array_elements(lines) x where x->>'d' is not null), '[]'),
+      'totals', totals);
+  end if;
   v_tx := ul.begin_commit(b.principal_id, 'load', sha256(convert_to(p_rows::text, 'UTF8')));
   insert into ul.staging_batch (tenant_id, staging_id, system_id, contract_id, file_name, file_hash, row_count, control_totals, staged_by, tx)
   values (b.tenant_id, v_id, v_sys, v_con, btrim(p_file_name), sha256(convert_to(p_rows::text, 'UTF8')), i,
@@ -74,11 +89,11 @@ begin
   return out || jsonb_build_object('file', btrim(p_file_name), 'rows', i);
 end $function$;
 
-alter function ledger.load_file(p_file_name text, p_rows jsonb) owner to ledger_owner;
+alter function ledger.load_file(p_file_name text, p_rows jsonb, p_preview boolean) owner to ledger_owner;
 
-revoke all on function ledger.load_file(p_file_name text, p_rows jsonb) from public;
+revoke all on function ledger.load_file(p_file_name text, p_rows jsonb, p_preview boolean) from public;
 
-grant execute on function ledger.load_file(p_file_name text, p_rows jsonb) to ledger_login;
+grant execute on function ledger.load_file(p_file_name text, p_rows jsonb, p_preview boolean) to ledger_login;
 
 CREATE OR REPLACE FUNCTION ul.stage_post(p_staging uuid, p_actor uuid, p_app integer DEFAULT NULL::integer)
  RETURNS jsonb

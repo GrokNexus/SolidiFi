@@ -1141,6 +1141,12 @@
       "minLength": 1,
       "title": "File Name",
       "type": "string"
+     },
+     "preview": {
+      "default": false,
+      "description": "run every check and show what would post, keeping nothing",
+      "title": "Preview",
+      "type": "boolean"
      }
     },
     "required": [
@@ -1795,7 +1801,7 @@
   },
   "/v1/apps/{app_code}/files": {
    "post": {
-    "description": "Decision 79: load a plan file into the application: every row staged, posted with its lineage, or the whole file\nrefused naming the row.",
+    "description": "Decision 79: load a plan file into the application: every row staged, posted with its lineage, or the whole file\nrefused naming the row. With preview, the same checks run and nothing is kept: the lines that would post come back.",
     "operationId": "load_file_v1_apps__app_code__files_post",
     "parameters": [
      {

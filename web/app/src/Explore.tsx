@@ -13,6 +13,9 @@ type Member = { code: string; parent?: string | null; depth: number; leaf?: bool
 type DimInfo = { dim: string; role: string; kind: string; top?: string; members: Member[] };
 type Catalogue = { application: { code: string; name: string }; dims: DimInfo[]; defaults: { scenario: string; from: string; to: string };
   view: { rows: string[]; columns: string[]; pov: Record<string, string>; from: string; to: string; expanded: Record<string, string[] | string> } };
+type PreviewLine = { row: number; account: string; entity: string; period: string; scenario: string; dims?: Record<string, string>;
+  unit: string; scale: number; amount: string };
+type Preview = { file: string; rows: number; claims: number; dropped: number; lines: PreviewLine[]; left_out: { row: number; reason: string }[] };
 type View = { rows: string[]; columns: string[]; pov: Record<string, string>; from: string; to: string; expanded: Record<string, string[] | string>;
   suppress?: 'missing' | 'none' };
 type Node = { depth: number; leaf: boolean; children: boolean; expanded: boolean; top: boolean };
@@ -38,6 +41,7 @@ export function Explore({ appCode }: { appCode: string }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ name: string; csv: string; p: Preview } | null>(null);
   const app = cat?.application.code;
 
   useEffect(() => {
@@ -92,16 +96,25 @@ export function Explore({ appCode }: { appCode: string }) {
   const keyText = (h: Header, axis: string[]) => axis.map((d) => h.key[d]).join('/');
   const nChanges = Object.keys(edits).length;
 
-  // decision 79: a plan file (Account, Entity, Period, Amount and other dimensions as columns) loads into this application
-  const loadPlan = async (f: File) => {
-    if (!app || !view) return;
+  // decision 79: a plan file (Account, Entity, Period, Amount and other dimensions as columns) loads into this application;
+  // it is previewed first (every check runs, nothing is kept) and posts only when the person says so
+  const previewPlan = async (f: File) => {
+    if (!app) return;
+    const csv = await f.text();
     try {
-      const r = await api.loadFile(app, { file_name: f.name, csv: await f.text() }) as { claims: number; dropped: number; tx: number };
-      setEdits({});
-      setStatus(`Loaded ${f.name}: ${r.claims} number${r.claims === 1 ? '' : 's'} at commit ${r.tx}` +
+      const p = await api.loadFile(app, { file_name: f.name, csv, preview: true }) as unknown as Preview;
+      setStatus(null); setPending({ name: f.name, csv, p });
+    } catch (e) { setPending(null); setStatus((e as Error).message); }
+  };
+  const postPlan = async () => {
+    if (!app || !view || !pending) return;
+    try {
+      const r = await api.loadFile(app, { file_name: pending.name, csv: pending.csv }) as { claims: number; dropped: number; tx: number };
+      setEdits({}); setPending(null);
+      setStatus(`Loaded ${pending.name}: ${r.claims} number${r.claims === 1 ? '' : 's'} at commit ${r.tx}` +
         (r.dropped ? `; ${r.dropped} row${r.dropped === 1 ? '' : 's'} with no amount left out` : ''));
       setView({ ...view });
-    } catch (e) { setStatus((e as Error).message); }
+    } catch (e) { setPending(null); setStatus((e as Error).message); }
   };
 
   const submit = async () => {
@@ -204,10 +217,22 @@ export function Explore({ appCode }: { appCode: string }) {
           })}</tbody>
         </table>
       </div>}
+      {pending && <section className="preview" aria-label="File preview">
+        <p>{`${pending.name}: ${pending.p.claims} number${pending.p.claims === 1 ? '' : 's'} to post`}
+          {pending.p.left_out.length > 0 && `, ${pending.p.left_out.length} row${pending.p.left_out.length === 1 ? '' : 's'} left out (` +
+            pending.p.left_out.map((x) => `row ${x.row}: ${x.reason}`).join('; ') + ')'}. Nothing is kept until you post.</p>
+        <table aria-label="Lines to post"><thead><tr><th>Row</th><th>Scenario</th><th>Entity</th><th>Account</th><th>Period</th><th>Other</th><th>Amount</th></tr></thead>
+          <tbody>{pending.p.lines.slice(0, 50).map((l) => <tr key={l.row}><td>{l.row}</td><td>{l.scenario}</td><td>{l.entity}</td><td>{l.account}</td>
+            <td>{l.period}</td><td>{Object.entries(l.dims ?? {}).map(([d, m]) => `${d} ${m}`).join(', ')}</td>
+            <td className="num">{`${format(l.amount, l.scale)} ${l.unit}`}</td></tr>)}</tbody></table>
+        {pending.p.lines.length > 50 && <p>{`and ${pending.p.lines.length - 50} more lines`}</p>}
+        <button onClick={postPlan}>{`Post ${pending.p.claims} number${pending.p.claims === 1 ? '' : 's'}`}</button>
+        <button onClick={() => setPending(null)}>Cancel</button>
+      </section>}
       <footer className="actions">
         <button disabled={nChanges === 0} onClick={submit}>{`Submit ${nChanges} change${nChanges === 1 ? '' : 's'}`}</button>
         <label className="load">Load a plan file <input type="file" accept=".csv,text/csv" aria-label="Plan file"
-          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) loadPlan(f); }} /></label>
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) previewPlan(f); }} /></label>
         {status && <span role="status">{status}</span>}
         {page && <span className="meta">At commit {page.as_of_tx} · {page.total_rows} rows · read in {page.read_ms} ms</span>}
       </footer>

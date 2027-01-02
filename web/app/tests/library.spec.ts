@@ -151,14 +151,28 @@ test('an administrator loads a plan file into the new application', async ({ pag
   const file = (name: string, text: string) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
   await page.getByLabel('Plan file').setInputFiles(file('february.csv',
     'Account,Entity,Period,Amount\nOffice_Rent,Larkspur_Inc,FY2027 P02,"1,000.00"\nSoftware_Tools,Larkspur_Inc,FY2027 P02,500\n'));
+  // the preview shows what would post; nothing is kept until Post
+  const preview = page.getByRole('region', { name: 'File preview' });
+  await expect(preview).toContainText('february.csv: 2 numbers to post');
+  await expect(preview.getByRole('table', { name: 'Lines to post' })).toContainText('1,000.00 USD');
+  await expect(cell(page, 'Office_Rent', 'FY2027 P02')).toHaveCount(0);
+  await preview.getByRole('button', { name: 'Post 2 numbers' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Loaded february.csv: 2 numbers' })).toBeVisible();
+  await expect(preview).toHaveCount(0);
   await expect(cell(page, 'Office_Rent', 'FY2027 P02')).toContainText('1,000');
   await expect(cell(page, 'Programs_And_Tools', 'FY2027 P02')).toContainText('1,500');
   // a file with one wrong row is refused whole, naming the row
   await page.getByLabel('Plan file').setInputFiles(file('typo.csv',
     'Account,Entity,Period,Amount\nOffice_Rent,Larkspur_Inc,FY2027 P03,10\nSalries,Larkspur_Inc,FY2027 P03,10\n'));
   await expect(page.getByRole('status').filter({ hasText: 'row 2: no account Salries' })).toBeVisible();
+  await expect(preview).toHaveCount(0);
   await expect(cell(page, 'Office_Rent', 'FY2027 P03')).not.toContainText('10');
+  // a previewed file that is cancelled posts nothing
+  await page.getByLabel('Plan file').setInputFiles(file('april.csv', 'Account,Entity,Period,Amount\nOffice_Rent,Larkspur_Inc,FY2027 P04,77\n'));
+  await expect(preview).toContainText('april.csv: 1 number to post');
+  await preview.getByRole('button', { name: 'Cancel' }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(cell(page, 'Office_Rent', 'FY2027 P04')).not.toContainText('77');
   await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Software' });
   await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('main');
 });

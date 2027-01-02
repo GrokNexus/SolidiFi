@@ -10087,7 +10087,10 @@ end $$;
 -- refused, never rounded; an empty amount is a dropped line with its reason), and the file posts through ul.stage_post
 -- into the caller's application, so every claim keeps its lineage to its row. One bad row refuses the whole file,
 -- naming the row. The FILE drop and the plan_lines contract come with every organisation (decision 232).
-create function ledger.load_file(p_file_name text, p_rows jsonb) returns jsonb
+-- p_preview (Pentatope's "Add preview first"): the same staging and posting run, every check included, and are then
+-- undone; what comes back is each line that would post (row, codes, amount and its unit's scale), the rows left out
+-- with their reason and the totals by unit, so the screen shows the file before anything is kept.
+create function ledger.load_file(p_file_name text, p_rows jsonb, p_preview bool default false) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
 declare b ul.login_binding := ul.bind_login(); v_sys int; v_con uuid; v_id uuid := gen_random_uuid(); v_tx bigint; r jsonb; i int := 0;
         v_sc text; v_ent int; v_acc int; v_unit text; v_scale int; v_txt text; v_amt numeric; v_dims jsonb; k text;
@@ -10137,8 +10140,22 @@ begin
               || case when v_dims <> '{}' then jsonb_build_object('dims', v_dims) else '{}' end;
     if v_drop is null then
       totals := jsonb_set(totals, array[v_unit], to_jsonb(coalesce((totals->>v_unit)::bigint, 0) + v_amt::bigint)); end if;
-    lines := lines || jsonb_build_array(jsonb_build_object('n', i, 'line', case when v_drop is null then v_line end, 'd', v_drop));
+    lines := lines || jsonb_build_array(jsonb_build_object('n', i, 'line', case when v_drop is null then v_line end, 'd', v_drop, 'scale', v_scale));
   end loop;
+  if p_preview then
+    begin
+      out := ledger.load_file(p_file_name, p_rows, false);   -- every check the post makes, then undone below
+      raise exception using errcode = 'UL0PV', message = 'preview only';
+    exception when sqlstate 'UL0PV' then null;
+    end;
+    return jsonb_build_object('preview', true, 'file', btrim(p_file_name), 'rows', i, 'claims', out->'claims', 'dropped', out->'dropped',
+      'lines', coalesce((select jsonb_agg(x->'line' || jsonb_build_object('row', (x->>'n')::int, 'scale', (x->>'scale')::int, 'amount', x->'line'->>'amount')
+                                          order by (x->>'n')::int)
+                         from jsonb_array_elements(lines) x where jsonb_typeof(x->'line') = 'object'), '[]'),
+      'left_out', coalesce((select jsonb_agg(jsonb_build_object('row', (x->>'n')::int, 'reason', x->>'d') order by (x->>'n')::int)
+                            from jsonb_array_elements(lines) x where x->>'d' is not null), '[]'),
+      'totals', totals);
+  end if;
   v_tx := ul.begin_commit(b.principal_id, 'load', sha256(convert_to(p_rows::text, 'UTF8')));
   insert into ul.staging_batch (tenant_id, staging_id, system_id, contract_id, file_name, file_hash, row_count, control_totals, staged_by, tx)
   values (b.tenant_id, v_id, v_sys, v_con, btrim(p_file_name), sha256(convert_to(p_rows::text, 'UTF8')), i,
