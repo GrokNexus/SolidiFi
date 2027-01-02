@@ -289,6 +289,30 @@ class DimensionLink(BaseModel):
     dimension: str
 
 
+class PlanFile(BaseModel):
+    """Decision 79: a plan file to load into the application the caller is in."""
+    file_name: str = Field(min_length=1, max_length=200)
+    csv: str = Field(max_length=2_000_000, description='comma separated with a header row: Account, Entity, Period (FY2027 P01), Amount '
+                                                        '(in the account\'s unit, as shown), optional Scenario, and one column per other dimension')
+
+
+def plan_file_rows(text: str) -> list[dict[str, str]]:
+    """The file's rows as text, keyed account, entity, period, amount, scenario and the other dimensions' codes."""
+    reader = csv.DictReader(io.StringIO(text.lstrip('\ufeff')))
+    if not reader.fieldnames:
+        raise ValueError('the file is empty')
+    names = {h: (h.strip().lower() if h.strip().lower() in ('account', 'entity', 'period', 'amount', 'scenario') else h.strip())
+             for h in reader.fieldnames}
+    need = [c for c in ('account', 'entity', 'period', 'amount') if c not in names.values()]
+    if need:
+        raise ValueError('the file needs the columns Account, Entity, Period and Amount; it has no ' + ', '.join(c.title() for c in need))
+    rows = [{names[k]: (v or '').strip() for k, v in r.items() if k is not None} for r in reader]
+    rows = [r for r in rows if any(r.values())]
+    if not rows:
+        raise ValueError('the file has a header but no rows')
+    return rows
+
+
 class TreeImport(BaseModel):
     """Decision 185: a tree file to diff into one change request."""
     date: Optional[str] = Field(None, description='the date the file describes, YYYY-MM-DD (today by default); the request takes effect then')
@@ -587,6 +611,18 @@ def create_app(settings: Settings) -> FastAPI:
             return JSONResponse(status_code=422, content={'error': str(x)})
         _, out = call(request, login, 'select ledger.structure_import(%s, %s::date, %s, %s, %s) as r',
                       (tree, body.date, json.dumps(rows), body.title, body.absent))
+        return out[0]['r']
+
+    @app.post('/v1/apps/{app_code}/files', tags=['grid'], responses=R)
+    def load_file(request: Request, app_code: str, body: PlanFile = Body(...), login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 79: load a plan file into the application: every row staged, posted with its lineage, or the whole file
+        refused naming the row."""
+        _app_bound(request, login, app_code)
+        try:
+            rows = plan_file_rows(body.csv)
+        except (ValueError, csv.Error) as x:   # shaped like every other refusal, so the screen shows the sentence
+            return JSONResponse(status_code=422, content={'message': str(x), 'code': 'UL422', 'line': None, 'detail': None, 'request_id': ''})
+        _, out = call(request, login, 'select ledger.load_file(%s, %s) as r', (body.file_name, json.dumps(rows)))
         return out[0]['r']
 
     @app.post('/v1/grids/{grid}/view', tags=['grid'], response_model=GridPageV2, responses=R)

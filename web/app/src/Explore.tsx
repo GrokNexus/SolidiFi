@@ -92,6 +92,18 @@ export function Explore({ appCode }: { appCode: string }) {
   const keyText = (h: Header, axis: string[]) => axis.map((d) => h.key[d]).join('/');
   const nChanges = Object.keys(edits).length;
 
+  // decision 79: a plan file (Account, Entity, Period, Amount and other dimensions as columns) loads into this application
+  const loadPlan = async (f: File) => {
+    if (!app || !view) return;
+    try {
+      const r = await api.loadFile(app, { file_name: f.name, csv: await f.text() }) as { claims: number; dropped: number; tx: number };
+      setEdits({});
+      setStatus(`Loaded ${f.name}: ${r.claims} number${r.claims === 1 ? '' : 's'} at commit ${r.tx}` +
+        (r.dropped ? `; ${r.dropped} row${r.dropped === 1 ? '' : 's'} with no amount left out` : ''));
+      setView({ ...view });
+    } catch (e) { setStatus((e as Error).message); }
+  };
+
   const submit = async () => {
     if (!page || !app) return;
     const context: Record<string, string> = {};
@@ -116,7 +128,7 @@ export function Explore({ appCode }: { appCode: string }) {
         {page?.calculating && <span role="status" className="calculating">Calculating…</span>}
       </header>
       {page && page.total_rows === 0 && view.suppress !== 'none' &&
-        <p className="hint">Nothing is in this view yet. Tick Empty rows to see every line and type into it.</p>}
+        <p className="hint">Nothing is in this view yet. Tick Empty rows to see every line and type into it, or load a plan file.</p>}
       <div className="zones">
         {(['pov', 'rows', 'columns'] as const).map((z) => (
           <div key={z} className={drag ? 'zone dropping' : 'zone'} data-zone={z} aria-label={z === 'pov' ? 'Point of view' : z === 'rows' ? 'Rows' : 'Columns'} role="list">
@@ -194,6 +206,8 @@ export function Explore({ appCode }: { appCode: string }) {
       </div>}
       <footer className="actions">
         <button disabled={nChanges === 0} onClick={submit}>{`Submit ${nChanges} change${nChanges === 1 ? '' : 's'}`}</button>
+        <label className="load">Load a plan file <input type="file" accept=".csv,text/csv" aria-label="Plan file"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) loadPlan(f); }} /></label>
         {status && <span role="status">{status}</span>}
         {page && <span className="meta">At commit {page.as_of_tx} · {page.total_rows} rows · read in {page.read_ms} ms</span>}
       </footer>

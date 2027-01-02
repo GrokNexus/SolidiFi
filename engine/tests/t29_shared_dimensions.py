@@ -216,6 +216,25 @@ def main():
     S['revenue_is_a_total_not_typed'] = dict(got=pe['states'][pe['cells'][rv][ci]].get('why'), ok=not pe['states'][pe['cells'][rv][ci]]['editable'])
     S['typing_a_total_is_refused'] = tried2(admin, 'select ledger.submit_grid(%s, null, %s, null, %s)', (str(uuid.uuid4()), json.dumps([{'row': {'Account': 'Personnel'},
         'column': {'Period': 'FY2027 P01'}, 'value': '1'}]), json.dumps({'Scenario': 'Plan', 'Entity': ent})), 'Personnel is not typed into any model')
+    # decision 79 on screen: a plan file loads into sales, every row staged with its lineage, or the whole file refused
+    load = lambda rows: one(admin, 'select ledger.load_file(%s, %s)', ('plan.csv', json.dumps(rows)))
+    row = lambda acc, amt, **dims: dict(account=acc, entity=ent, period='FY2027 P02', amount=amt, **dims)
+    lf = load([row('Office_Rent', '1,000.00'), row('Software_Tools', '500'), row('Marketing_Programs', ''),
+               row('Subscription_Revenue', '9000', Product='Core_Platform')])
+    S['a_plan_file_loads'] = dict(got=lf, ok=lf['claims'] == 3 and lf['dropped'] == 1 and lf['rows'] == 4)
+    pl = one(admin, 'select ledger.explore(%s)', (json.dumps(dict(ve, suppress='missing')),))
+    c2 = [k['key']['Period'] for k in pl['columns']].index('FY2027 P02')
+    lv = {r['key']['Account']: pl['values'][i][c2] for i, r in enumerate(pl['rows'])}
+    S['loaded_numbers_add_up_in_the_tree'] = dict(got=lv, ok=lv.get('Programs_And_Tools') == '150000' and lv.get('Office_Rent') == '100000')
+    cid = s.q("select c.claim_id from ul.claim c join ul.member a on a.tenant_id = c.tenant_id and a.member_id = c.account_id "
+              "where c.tenant_id = ul.t() and a.code = 'Office_Rent' and c.load_batch_id is not null order by c.claim_id desc limit 1")[0][0]
+    lin = s.q('select ul.claim_lineage(%s)', (cid,))[0][0]
+    S['a_loaded_number_traces_to_its_row'] = dict(got=[lin['file'], lin['source_rows'][0]['row']], ok=lin['file'] == 'plan.csv' and lin['source_rows'][0]['row'] == 1)
+    n0 = s.q("select count(*) from ul.claim where tenant_id = ul.t() and load_batch_id is not null")[0][0]
+    S['an_unknown_account_refuses_the_file_by_row'] = tried2(admin, 'select ledger.load_file(%s, %s)', ('bad.csv', json.dumps([row('Office_Rent', '5'), row('Salries', '5')])), 'row 2: no account Salries')
+    S['too_many_decimals_refused'] = tried2(admin, 'select ledger.load_file(%s, %s)', ('bad.csv', json.dumps([row('Salaries', '5.123')])), 'more decimals than')
+    S['a_total_is_not_loaded'] = tried2(admin, 'select ledger.load_file(%s, %s)', ('bad.csv', json.dumps([row('Personnel', '5')])), 'Personnel is a total')
+    S['a_refused_file_posts_nothing'] = dict(ok=s.q("select count(*) from ul.claim where tenant_id = ul.t() and load_batch_id is not null")[0][0] == n0)
     # decision 188: a number under a dimension its measure doesn't carry is refused (Salaries has no Product); one it carries saves
     cell = lambda acc, val: json.dumps([{'row': {'Account': acc}, 'column': {'Period': 'FY2027 P02'}, 'value': val}])
     ctx = json.dumps({'Scenario': 'Plan', 'Entity': ent, 'Product': 'Core_Platform'})

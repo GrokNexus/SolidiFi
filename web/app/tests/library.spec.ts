@@ -142,3 +142,23 @@ test('the new application reads the library account tree, so its totals add up',
   await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Software' });
   await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('main');
 });
+
+test('an administrator loads a plan file into the new application', async ({ page }) => {
+  await signIn(page, 'Larkspur Software · Admin');
+  await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Sales' });
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Entity', exact: true }).selectOption('Larkspur_Inc');
+  const file = (name: string, text: string) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
+  await page.getByLabel('Plan file').setInputFiles(file('february.csv',
+    'Account,Entity,Period,Amount\nOffice_Rent,Larkspur_Inc,FY2027 P02,"1,000.00"\nSoftware_Tools,Larkspur_Inc,FY2027 P02,500\n'));
+  await expect(page.getByRole('status').filter({ hasText: 'Loaded february.csv: 2 numbers' })).toBeVisible();
+  await expect(cell(page, 'Office_Rent', 'FY2027 P02')).toContainText('1,000');
+  await expect(cell(page, 'Programs_And_Tools', 'FY2027 P02')).toContainText('1,500');
+  // a file with one wrong row is refused whole, naming the row
+  await page.getByLabel('Plan file').setInputFiles(file('typo.csv',
+    'Account,Entity,Period,Amount\nOffice_Rent,Larkspur_Inc,FY2027 P03,10\nSalries,Larkspur_Inc,FY2027 P03,10\n'));
+  await expect(page.getByRole('status').filter({ hasText: 'row 2: no account Salries' })).toBeVisible();
+  await expect(cell(page, 'Office_Rent', 'FY2027 P03')).not.toContainText('10');
+  await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Software' });
+  await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('main');
+});

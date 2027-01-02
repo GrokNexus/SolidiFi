@@ -3643,7 +3643,7 @@ create table staging_posting (
 create unique index staging_posting_claim on staging_posting (tenant_id, claim_id);
 create trigger staging_posting_append_only before update or delete on staging_posting for each row execute function ul.append_only();
 
-create function ul.stage_post(p_staging uuid, p_actor uuid) returns jsonb language plpgsql as $$
+create function ul.stage_post(p_staging uuid, p_actor uuid, p_app int default null) returns jsonb language plpgsql as $$
 declare b ul.staging_batch; n bigint; lb uuid := gen_random_uuid(); missing int[]; bad record; got jsonb; posted bigint; v_line record;
         f ul.claim; cid bigint;
 begin
@@ -3669,7 +3669,8 @@ begin
   values (ul.t(), lb, b.system_id, b.contract_id, b.file_hash, b.row_count, b.control_totals, n);
   for v_line in select * from ul.staging_line where tenant_id = ul.t() and staging_id = p_staging and dropped is null order by line_no loop
     begin
-      f := ul.api_line((select application_id from ul.definition where tenant_id = ul.t() and definition_id = b.contract_id), v_line.line,
+      -- the application the file is loaded into: the caller's (ledger.load_file), else the contract's
+      f := ul.api_line(coalesce(p_app, (select application_id from ul.definition where tenant_id = ul.t() and definition_id = b.contract_id)), v_line.line,
                        coalesce(v_line.line->>'origin', 'O_LEDGER'));
     insert into ul.claim (tenant_id, scenario_class, fiscal_year, tx, application_id, model_id, scenario_id, period_id, entity_id, account_id, flow_id,
                           origin_id, counterparty_id, book_id, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, unit_id, amount, kind, load_batch_id, source_row)
@@ -10078,6 +10079,77 @@ begin
   insert into ul.scenario (tenant_id, scenario_id, application_id, code, scenario_class, purpose)
   values (b.tenant_id, (select coalesce(max(scenario_id), 0) + 1 from ul.scenario where tenant_id = b.tenant_id), v_app, p_scenario, p_scenario_class, 'main');
   return ledger.library();
+end $$;
+
+-- Decision 79, on screen: a person loads a plan file into the application they are in. The gateway reads the CSV into
+-- rows of text (Account, Entity, Period, Amount, optional Scenario, and one column per other dimension); here each row
+-- is staged as it arrived, becomes one line in minor units of its account's unit (more decimals than the unit keeps is
+-- refused, never rounded; an empty amount is a dropped line with its reason), and the file posts through ul.stage_post
+-- into the caller's application, so every claim keeps its lineage to its row. One bad row refuses the whole file,
+-- naming the row. The FILE drop and the plan_lines contract come with every organisation (decision 232).
+create function ledger.load_file(p_file_name text, p_rows jsonb) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, ul, pg_temp as $$
+declare b ul.login_binding := ul.bind_login(); v_sys int; v_con uuid; v_id uuid := gen_random_uuid(); v_tx bigint; r jsonb; i int := 0;
+        v_sc text; v_ent int; v_acc int; v_unit text; v_scale int; v_txt text; v_amt numeric; v_dims jsonb; k text;
+        lines jsonb := '[]'; totals jsonb := '{}'; v_drop text; v_line jsonb; out jsonb;
+begin
+  if coalesce(btrim(p_file_name), '') = '' then raise exception 'a file needs a name' using errcode = 'UL422'; end if;
+  if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) = 0 then raise exception 'the file has no rows' using errcode = 'UL422'; end if;
+  if jsonb_array_length(p_rows) > 10000 then raise exception 'a file loads at most 10,000 rows' using errcode = 'UL422'; end if;
+  select system_id into v_sys from ul.external_system where tenant_id = b.tenant_id and code = 'FILE';
+  select definition_id into v_con from ul.definition where tenant_id = b.tenant_id and kind = 'data_contract' and code = 'plan_lines'
+     and status = 'active' and tx_to is null order by application_id = b.application_id desc limit 1;
+  if v_sys is null or v_con is null then raise exception 'this organisation has no file drop for plan files' using errcode = 'UL422'; end if;
+  for r in select * from jsonb_array_elements(p_rows) loop
+    i := i + 1; v_drop := null; v_line := null; v_amt := null;
+    v_sc := coalesce(nullif(btrim(r->>'scenario'), ''),
+                     (select s.code from ul.scenario s where s.tenant_id = b.tenant_id and s.application_id = b.application_id and s.purpose = 'main'
+                       and (select count(*) from ul.scenario x where x.tenant_id = b.tenant_id and x.application_id = b.application_id and x.purpose = 'main') = 1));
+    if v_sc is null then raise exception 'row %: name the scenario (this application has more than one)', i using errcode = 'UL422'; end if;
+    select m.member_id into v_ent from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+     where m.tenant_id = b.tenant_id and d.application_id = b.application_id and d.role = 'entity' and m.code = btrim(r->>'entity');
+    if v_ent is null then raise exception 'row %: no entity % in this application', i, coalesce(r->>'entity', '(empty)') using errcode = 'UL422'; end if;
+    select m.member_id into v_acc from ul.member m join ul.dim d on d.tenant_id = m.tenant_id and d.dim_id = m.dim_id
+     where m.tenant_id = b.tenant_id and d.application_id = b.application_id and d.role = 'account' and m.code = btrim(r->>'account');
+    if v_acc is null then raise exception 'row %: no account % in this application', i, coalesce(r->>'account', '(empty)') using errcode = 'UL422'; end if;
+    if exists (select 1 from ul.link l join ul.member m on m.tenant_id = l.tenant_id and m.member_id = v_acc
+               where l.tenant_id = b.tenant_id and l.to_member_id = v_acc and l.tx_to is null and l.change_set_id is null
+                 and l.link_type_id = ul.explore_tree(b.application_id, m.dim_id)) then
+      raise exception 'row %: % is a total; load the accounts under it', i, r->>'account' using errcode = 'UL422'; end if;
+    v_unit := ul.line_unit(v_ent, v_acc);
+    v_scale := (select u.scale from ul.unit u where u.tenant_id = b.tenant_id and u.code = v_unit);
+    if v_scale is null then raise exception 'row %: account % holds no amounts', i, r->>'account' using errcode = 'UL422'; end if;
+    v_txt := replace(replace(btrim(coalesce(r->>'amount', '')), ',', ''), ' ', '');
+    if v_txt = '' then v_drop := 'no amount';
+    elsif v_txt !~ '^-?\d+(\.\d+)?$' then raise exception 'row %: % is not a number', i, r->>'amount' using errcode = 'UL422';
+    else
+      v_amt := v_txt::numeric * 10 ^ v_scale;
+      if v_amt <> trunc(v_amt) then raise exception 'row %: % has more decimals than % keeps (%)', i, r->>'amount', v_unit, v_scale using errcode = 'UL422'; end if;
+      if v_amt = 0 then v_drop := 'zero'; end if;
+    end if;
+    v_dims := '{}';
+    for k in select jsonb_object_keys(r) loop
+      if lower(k) not in ('account', 'entity', 'period', 'amount', 'scenario') and nullif(btrim(r->>k), '') is not null then
+        v_dims := v_dims || jsonb_build_object(k, btrim(r->>k)); end if;
+    end loop;
+    v_line := jsonb_build_object('scenario', v_sc, 'period', btrim(r->>'period'), 'entity', btrim(r->>'entity'), 'account', btrim(r->>'account'),
+                                 'unit', v_unit, 'amount', case when v_drop is null then v_amt::bigint else coalesce(v_amt, 0)::bigint end)
+              || case when v_dims <> '{}' then jsonb_build_object('dims', v_dims) else '{}' end;
+    if v_drop is null then
+      totals := jsonb_set(totals, array[v_unit], to_jsonb(coalesce((totals->>v_unit)::bigint, 0) + v_amt::bigint)); end if;
+    lines := lines || jsonb_build_array(jsonb_build_object('n', i, 'line', case when v_drop is null then v_line end, 'd', v_drop));
+  end loop;
+  v_tx := ul.begin_commit(b.principal_id, 'load', sha256(convert_to(p_rows::text, 'UTF8')));
+  insert into ul.staging_batch (tenant_id, staging_id, system_id, contract_id, file_name, file_hash, row_count, control_totals, staged_by, tx)
+  values (b.tenant_id, v_id, v_sys, v_con, btrim(p_file_name), sha256(convert_to(p_rows::text, 'UTF8')), i,
+          jsonb_build_object('rows', i, 'amount_by_unit', totals), b.principal_id, v_tx);
+  insert into ul.staging_row (tenant_id, staging_id, row_no, raw) select b.tenant_id, v_id, x.n, x.v from jsonb_array_elements(p_rows) with ordinality x(v, n);
+  insert into ul.staging_line (tenant_id, staging_id, line_no, source_rows, steps, line, dropped)
+  select b.tenant_id, v_id, (x->>'n')::int, array[(x->>'n')::int], '{}', nullif(x->'line', 'null'::jsonb),
+         case when x->'line' is null or jsonb_typeof(x->'line') = 'null' then x->>'d' end
+  from jsonb_array_elements(lines) x;
+  out := ul.stage_post(v_id, b.principal_id, b.application_id);
+  return out || jsonb_build_object('file', btrim(p_file_name), 'rows', i);
 end $$;
 
 create function ledger.create_dimension(p_code text) returns jsonb

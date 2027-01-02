@@ -20,6 +20,7 @@ export type ModelStage = { "document": Record<string, unknown>; "read_hash": str
 export type NewApplication = { "calendar": string; "code": string; "currency": string; "dimensions"?: string[]; "model": string; "model_kind"?: string; "name": string; "scenario"?: string; "scenario_class"?: string };
 export type NewDimension = { "code": string };
 export type Person = { "people": string[]; "person": string | null };
+export type PlanFile = { "csv": string; "file_name": string };
 export type Problem = { "code"?: string | null; "detail"?: Record<string, unknown> | null; "line"?: number | null; "message": string; "request_id": string };
 export type Rows = { "columns": string[]; "rows": Record<string, unknown>[] };
 export type SignIn = { "person": string };
@@ -63,6 +64,10 @@ export const exploreCatalogue = (appCode: string) =>
 /** Explore Cells */
 export const exploreCells = (appCode: string, body: SubmitCells) =>
   call<Commit>('POST', `/v1/apps/${encodeURIComponent(appCode)}/cells`, undefined, body);
+
+/** Load File */
+export const loadFile = (appCode: string, body: PlanFile) =>
+  call<Record<string, unknown>>('POST', `/v1/apps/${encodeURIComponent(appCode)}/files`, undefined, body);
 
 /** Explore Query */
 export const exploreQuery = (appCode: string, body: ExploreView) =>

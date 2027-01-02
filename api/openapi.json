@@ -1127,6 +1127,29 @@
     "title": "Person",
     "type": "object"
    },
+   "PlanFile": {
+    "description": "Decision 79: a plan file to load into the application the caller is in.",
+    "properties": {
+     "csv": {
+      "description": "comma separated with a header row: Account, Entity, Period (FY2027 P01), Amount (in the account's unit, as shown), optional Scenario, and one column per other dimension",
+      "maxLength": 2000000,
+      "title": "Csv",
+      "type": "string"
+     },
+     "file_name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "File Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file_name",
+     "csv"
+    ],
+    "title": "PlanFile",
+    "type": "object"
+   },
    "Problem": {
     "properties": {
      "code": {
@@ -1767,6 +1790,91 @@
     "summary": "Explore Cells",
     "tags": [
      "explore"
+    ]
+   }
+  },
+  "/v1/apps/{app_code}/files": {
+   "post": {
+    "description": "Decision 79: load a plan file into the application: every row staged, posted with its lineage, or the whole file\nrefused naming the row.",
+    "operationId": "load_file_v1_apps__app_code__files_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app_code",
+      "required": true,
+      "schema": {
+       "title": "App Code",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PlanFile"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Load File V1 Apps  App Code  Files Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Load File",
+    "tags": [
+     "grid"
     ]
    }
   },
