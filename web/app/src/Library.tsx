@@ -50,7 +50,54 @@ export function Library({ onOpen }: { onOpen: (dim: string) => void }) {
               <td>{a.models.length === 0 ? <span className="meta">none</span> : a.models.map((m) => `${m.code} (${m.kind})`).join(', ')}</td></tr>))}</tbody>
         </table>}
       </section>
+      <FileMappingList />
     </div>
+  );
+}
+
+// Decision 79 (Pentatope's "Add mapping list first"): the codes other systems' files use, mapped to members, as they stand.
+// An administrator changes a mapping's member or removes it; a file loaded later reads the list as it is then.
+type FileMap = { dimension: string; code: string; member: string; since: number; at: string; by: string | null };
+type FileMaps = { mappings: FileMap[]; members: Record<string, string[]>; may_change: boolean };
+function FileMappingList() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['file-mappings'], queryFn: () => api.fileMappings() as Promise<unknown> as Promise<FileMaps> });
+  const [edit, setEdit] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const done = (r: unknown) => { setErr(null); setEdit({}); qc.setQueryData(['file-mappings'], r); qc.invalidateQueries({ queryKey: ['file-mappings'] }); };
+  const change = useMutation({
+    mutationFn: (m: FileMap) => api.changeFileMappings({ mappings: [{ dimension: m.dimension, code: m.code, member: edit[`${m.dimension}|${m.code}`] }] }),
+    onSuccess: () => { setErr(null); setEdit({}); qc.invalidateQueries({ queryKey: ['file-mappings'] }); }, onError: (e) => setErr(msg(e)) });
+  const end = useMutation({
+    mutationFn: (m: FileMap) => api.endFileMapping({ dimension: m.dimension, code: m.code }),
+    onSuccess: done, onError: (e) => setErr(msg(e)) });
+  const d = q.data;
+  return (
+    <section aria-label="File mappings" className="panel">
+      <h2>File mappings</h2>
+      {(q.error || err) && <p role="alert">{err ?? msg(q.error)}</p>}
+      {d && d.mappings.length === 0 && <p className="meta">No codes from other systems are mapped yet. A file's preview asks for them when it needs them.</p>}
+      {d && d.mappings.length > 0 && <table aria-label="Mapped codes">
+        <thead><tr><th>Dimension</th><th>File code</th><th>Member</th><th>Saved</th><th></th></tr></thead>
+        <tbody>{d.mappings.map((m) => {
+          const k = `${m.dimension}|${m.code}`;
+          const v = edit[k] ?? m.member;
+          return (
+            <tr key={k}>
+              <td>{m.dimension}</td>
+              <td>{m.code}</td>
+              <td>{d.may_change
+                ? <select aria-label={`Member for ${m.dimension} ${m.code}`} value={v} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })}>
+                    {(d.members[m.dimension] ?? [m.member]).map((c) => <option key={c} value={c}>{c}</option>)}</select>
+                : m.member}</td>
+              <td className="meta">{`${new Date(m.at).toLocaleString()}${m.by ? ` by ${m.by}` : ''}`}</td>
+              <td>{d.may_change && <>
+                <button disabled={v === m.member || change.isPending} onClick={() => change.mutate(m)}>{`Save ${m.code}`}</button>{' '}
+                <button disabled={end.isPending} onClick={() => end.mutate(m)}>{`Remove ${m.code}`}</button></>}</td>
+            </tr>);
+        })}</tbody>
+      </table>}
+    </section>
   );
 }
 

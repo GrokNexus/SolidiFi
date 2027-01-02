@@ -303,6 +303,11 @@ class FileMapping(BaseModel):
     member: str = Field(description='the member it means in this application')
 
 
+class FileMappingKey(BaseModel):
+    dimension: str
+    code: str
+
+
 class FileMappings(BaseModel):
     """Pentatope's "Start mapping": codes from a file mapped to members, kept for every later file."""
     mappings: list[FileMapping] = Field(min_length=1, max_length=2000)
@@ -641,6 +646,24 @@ def create_app(settings: Settings) -> FastAPI:
     def save_file_mappings(request: Request, app_code: str, body: FileMappings = Body(...), login: str = Depends(who)) -> dict[str, Any]:
         """Decision 79: an administrator maps a file's codes to members; a code mapped again replaces its mapping."""
         _app_bound(request, login, app_code)
+        _, out = call(request, login, 'select ledger.save_file_mappings(%s) as r', (json.dumps([m.model_dump() for m in body.mappings]),))
+        return out[0]['r']
+
+    @app.get('/v1/file-mappings', tags=['structure'], responses=R)
+    def file_mappings(request: Request, login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 79: the FILE drop's mappings as they stand, with the members each dimension offers."""
+        _, out = call(request, login, 'select ledger.file_mappings() as r', ())
+        return out[0]['r']
+
+    @app.post('/v1/file-mappings/end', tags=['structure'], responses=R)
+    def end_file_mapping(request: Request, body: FileMappingKey = Body(...), login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 79: an administrator ends a mapping; the code has no match again from this commit on."""
+        _, out = call(request, login, 'select ledger.end_file_mapping(%s, %s) as r', (body.dimension, body.code))
+        return out[0]['r']
+
+    @app.post('/v1/file-mappings', tags=['structure'], responses=R)
+    def change_file_mappings(request: Request, body: FileMappings = Body(...), login: str = Depends(who)) -> dict[str, Any]:
+        """Decision 79: an administrator saves or changes mappings from the Library's list."""
         _, out = call(request, login, 'select ledger.save_file_mappings(%s) as r', (json.dumps([m.model_dump() for m in body.mappings]),))
         return out[0]['r']
 

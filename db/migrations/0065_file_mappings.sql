@@ -1,9 +1,66 @@
--- Mapping another system's codes for a plan file (decision 79, Pentatope's "Start mapping"): ul.file_member reads a
--- file's code as a member or through the FILE drop's inbound mapping; ledger.load_file lists codes with no match in a
--- preview and refuses them on a post; ledger.save_file_mappings keeps an administrator's mappings. Functions from the
--- draft tool; the grant by hand.
+-- Mapping another system's codes for a plan file (decision 79, Pentatope's "Start mapping" and "Add mapping list
+-- first"): ul.file_member reads a file's code as a member or through the FILE drop's inbound mapping; ledger.load_file
+-- lists codes with no match in a preview and refuses them on a post; ledger.save_file_mappings keeps an administrator's
+-- mappings; ledger.file_mappings lists them and ledger.end_file_mapping ends one. Functions from the draft tool; the
+-- grant by hand.
 set search_path = ul, public;
 set check_function_bodies = off;   -- functions refer to each other; pg_dump loads them the same way
+CREATE OR REPLACE FUNCTION ledger.end_file_mapping(p_dimension text, p_code text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'ul', 'pg_temp'
+AS $function$
+declare b ul.login_binding := ul.bind_login(); v_sys int; v_tx bigint; n int;
+begin
+  if not b.may_approve then raise exception 'only an administrator maps codes' using errcode = 'UL422'; end if;
+  select system_id into v_sys from ul.external_system where tenant_id = b.tenant_id and code = 'FILE';
+  v_tx := ul.begin_commit(b.principal_id, 'config', sha256(convert_to(p_dimension || '|' || p_code, 'UTF8')));
+  update ul.mapping m set tx_to = v_tx from ul.dim_def d
+   where m.tenant_id = b.tenant_id and m.direction = 'inbound' and m.system_id = v_sys and m.tx_to is null
+     and d.tenant_id = m.tenant_id and d.dim_id = m.target_dim_id and d.code = p_dimension and m.source_code = p_code;
+  get diagnostics n = row_count;
+  if n = 0 then raise exception 'no mapping for % %', p_dimension, p_code using errcode = 'UL422'; end if;
+  return ledger.file_mappings();
+end $function$;
+
+alter function ledger.end_file_mapping(p_dimension text, p_code text) owner to ledger_owner;
+
+revoke all on function ledger.end_file_mapping(p_dimension text, p_code text) from public;
+
+grant execute on function ledger.end_file_mapping(p_dimension text, p_code text) to ledger_login;
+
+CREATE OR REPLACE FUNCTION ledger.file_mappings()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'ul', 'pg_temp'
+AS $function$
+declare b ul.login_binding := ul.bind_login(); v_sys int;
+begin
+  select system_id into v_sys from ul.external_system where tenant_id = b.tenant_id and code = 'FILE';
+  return jsonb_build_object(
+    'mappings', coalesce((select jsonb_agg(jsonb_build_object('dimension', d.code, 'code', m.source_code, 'member', t.code,
+                                                            'since', m.tx_from, 'at', cl.at, 'by', p.display_name) order by d.code, m.source_code)
+                          from ul.mapping m join ul.dim_def d on d.tenant_id = m.tenant_id and d.dim_id = m.target_dim_id
+                          join ul.member t on t.tenant_id = m.tenant_id and t.member_id = m.target_member_id
+                          join ul.commit_log cl on cl.tenant_id = m.tenant_id and cl.tx = m.tx_from
+                          left join ul.principal p on p.tenant_id = cl.tenant_id and p.principal_id = cl.actor_id
+                          where m.tenant_id = b.tenant_id and m.direction = 'inbound' and m.system_id = v_sys and m.tx_to is null), '[]'),
+    'members', coalesce((select jsonb_object_agg(d.code, (select jsonb_agg(x.code order by x.code) from ul.member x
+                                                          where x.tenant_id = d.tenant_id and x.dim_id = d.dim_id))
+                         from ul.dim_def d where d.tenant_id = b.tenant_id
+                           and exists (select 1 from ul.mapping m where m.tenant_id = d.tenant_id and m.target_dim_id = d.dim_id
+                                         and m.direction = 'inbound' and m.system_id = v_sys and m.tx_to is null)), '{}'),
+    'may_change', b.may_approve);
+end $function$;
+
+alter function ledger.file_mappings() owner to ledger_owner;
+
+revoke all on function ledger.file_mappings() from public;
+
+grant execute on function ledger.file_mappings() to ledger_login;
+
 CREATE OR REPLACE FUNCTION ledger.load_file(p_file_name text, p_rows jsonb, p_preview boolean DEFAULT false)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -118,7 +175,7 @@ CREATE OR REPLACE FUNCTION ledger.save_file_mappings(p_mappings jsonb)
  SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'ul', 'pg_temp'
 AS $function$
-declare b ul.login_binding := ul.bind_login(); v_sys int; v_tx bigint; x jsonb; d ul.dim; v_mid int; n int := 0;
+declare b ul.login_binding := ul.bind_login(); v_sys int; v_tx bigint; x jsonb; d ul.dim_def; v_mid int; n int := 0;
 begin
   if not b.may_approve then raise exception 'only an administrator maps codes' using errcode = 'UL422'; end if;
   if jsonb_typeof(p_mappings) <> 'array' or jsonb_array_length(p_mappings) = 0 then raise exception 'no mappings to save' using errcode = 'UL422'; end if;
@@ -126,8 +183,9 @@ begin
   if v_sys is null then raise exception 'this organisation has no file drop for plan files' using errcode = 'UL422'; end if;
   v_tx := ul.begin_commit(b.principal_id, 'config', sha256(convert_to(p_mappings::text, 'UTF8')));
   for x in select * from jsonb_array_elements(p_mappings) loop
-    select * into d from ul.dim where tenant_id = b.tenant_id and application_id = b.application_id and code = x->>'dimension';
-    if d.dim_id is null then raise exception 'no dimension % in this application', x->>'dimension' using errcode = 'UL422'; end if;
+    -- a mapping belongs to the organisation's dimension, so every application that binds it reads the same one
+    select * into d from ul.dim_def where tenant_id = b.tenant_id and code = x->>'dimension';
+    if d.dim_id is null then raise exception 'no dimension % in the library', x->>'dimension' using errcode = 'UL422'; end if;
     if coalesce(btrim(x->>'code'), '') = '' then raise exception 'a mapping needs the file''s code' using errcode = 'UL422'; end if;
     select member_id into v_mid from ul.member where tenant_id = b.tenant_id and dim_id = d.dim_id and code = x->>'member';
     if v_mid is null then raise exception 'no member % in %', x->>'member', d.code using errcode = 'UL422'; end if;

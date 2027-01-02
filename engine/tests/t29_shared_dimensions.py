@@ -274,6 +274,19 @@ def main():
     one(admin, 'select ledger.save_file_mappings(%s)', (json.dumps([dict(dimension='Account', code='6100', member='Marketing_Programs')]),))
     pm3 = one(admin, 'select ledger.load_file(%s, %s, true)', ('erp.csv', json.dumps(erp[:1])))
     S['mapping_a_code_again_replaces_it'] = dict(got=pm3['lines'][0]['account'], ok=pm3['lines'][0]['account'] == 'Marketing_Programs')
+    # Pentatope's "Add mapping list first": the list as it stands; a planner reads it, an administrator ends a mapping
+    fm = one(admin, 'select ledger.file_mappings()')
+    fl = {(m['dimension'], m['code']): m['member'] for m in fm['mappings']}
+    S['the_list_shows_each_mapping_as_it_stands'] = dict(got={'|'.join(k): v for k, v in fl.items()}, ok=fl.get(('Account', '6100')) == 'Marketing_Programs' and fl.get(('Entity', 'US01')) == ent
+        and fl.get(('Product', 'CORE')) == 'Core_Platform' and len(fl) == 5 and fm['may_change'] and 'Office_Rent' in fm['members']['Account'])
+    fp = one(c, 'select ledger.file_mappings()')
+    S['a_planner_reads_the_list_but_cannot_change_it'] = dict(got=str(fp['may_change']), ok=len(fp['mappings']) == 5 and fp['may_change'] is False)
+    S['a_planner_cannot_end_a_mapping'] = tried2(c, 'select ledger.end_file_mapping(%s, %s)', ('Account', '6100'), 'only an administrator')
+    fe = one(admin, 'select ledger.end_file_mapping(%s, %s)', ('Account', '6100'))
+    pe6 = one(admin, 'select ledger.load_file(%s, %s, true)', ('erp.csv', json.dumps(erp[:1])))
+    S['an_ended_mapping_leaves_the_code_unmatched'] = dict(got=pe6.get('unmapped'), ok=len(fe['mappings']) == 4
+        and pe6.get('unmapped') == [{'dimension': 'Account', 'code': '6100', 'rows': [1]}])
+    S['ending_a_mapping_that_is_gone_is_refused'] = tried2(admin, 'select ledger.end_file_mapping(%s, %s)', ('Account', '6100'), 'no mapping for Account 6100')
     # decision 188: a number under a dimension its measure doesn't carry is refused (Salaries has no Product); one it carries saves
     cell = lambda acc, val: json.dumps([{'row': {'Account': acc}, 'column': {'Period': 'FY2027 P02'}, 'value': val}])
     ctx = json.dumps({'Scenario': 'Plan', 'Entity': ent, 'Product': 'Core_Platform'})

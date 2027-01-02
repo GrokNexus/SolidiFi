@@ -208,3 +208,35 @@ test("an administrator maps another system's codes once, and its files load", as
   await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Software' });
   await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('main');
 });
+
+test('the Library lists the saved file mappings; an administrator changes or removes one', async ({ page }) => {
+  await signIn(page, 'Larkspur Software · Admin');
+  const list = page.getByRole('table', { name: 'Mapped codes' });
+  const row = (code: string) => list.getByRole('row').filter({ has: page.getByRole('cell', { name: code, exact: true }) });
+  await expect(row('6100')).toContainText('Account');
+  await expect(list.getByRole('combobox', { name: 'Member for Account 6100' })).toHaveValue('Office_Rent');
+  // 6200 now means Marketing Programs
+  await list.getByRole('combobox', { name: 'Member for Account 6200' }).selectOption('Marketing_Programs');
+  await list.getByRole('button', { name: 'Save 6200' }).click();
+  await page.reload();
+  await expect(page.getByRole('table', { name: 'Mapped codes' }).getByRole('combobox', { name: 'Member for Account 6200' })).toHaveValue('Marketing_Programs');
+  // 6100 is removed, so the next file that uses it asks again
+  await page.getByRole('table', { name: 'Mapped codes' }).getByRole('button', { name: 'Remove 6100' }).click();
+  await expect(row('6100')).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Sales' });
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
+  await page.getByLabel('Plan file').setInputFiles({ name: 'erp_aug.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Account,Entity,Period,Amount\n6100,US01,FY2027 P08,10\n6200,US01,FY2027 P08,20\n') });
+  const preview = page.getByRole('region', { name: 'File preview' });
+  await expect(preview).toContainText('1 code in erp_aug.csv has no match in this application');
+  await expect(preview.getByRole('list', { name: 'Codes to map' })).toContainText('Account 6100 (row 1)');
+  await preview.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('combobox', { name: 'Application' }).selectOption({ label: 'Larkspur Software' });
+  await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('main');
+  // a planner sees the list and changes nothing
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Larkspur Software · Planner' }).click();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await expect(page.getByRole('table', { name: 'Mapped codes' })).toContainText('Marketing_Programs');
+  await expect(page.getByRole('table', { name: 'Mapped codes' }).getByRole('button')).toHaveCount(0);
+});

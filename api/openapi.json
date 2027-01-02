@@ -558,6 +558,24 @@
     "title": "FileMapping",
     "type": "object"
    },
+   "FileMappingKey": {
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "dimension": {
+      "title": "Dimension",
+      "type": "string"
+     }
+    },
+    "required": [
+     "dimension",
+     "code"
+    ],
+    "title": "FileMappingKey",
+    "type": "object"
+   },
    "FileMappings": {
     "description": "Pentatope's \"Start mapping\": codes from a file mapped to members, kept for every later file.",
     "properties": {
@@ -3811,6 +3829,216 @@
     "summary": "Explain Received",
     "tags": [
      "grid"
+    ]
+   }
+  },
+  "/v1/file-mappings": {
+   "get": {
+    "description": "Decision 79: the FILE drop's mappings as they stand, with the members each dimension offers.",
+    "operationId": "file_mappings_v1_file_mappings_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response File Mappings V1 File Mappings Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "File Mappings",
+    "tags": [
+     "structure"
+    ]
+   },
+   "post": {
+    "description": "Decision 79: an administrator saves or changes mappings from the Library's list.",
+    "operationId": "change_file_mappings_v1_file_mappings_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FileMappings"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Change File Mappings V1 File Mappings Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "Change File Mappings",
+    "tags": [
+     "structure"
+    ]
+   }
+  },
+  "/v1/file-mappings/end": {
+   "post": {
+    "description": "Decision 79: an administrator ends a mapping; the code has no match again from this commit on.",
+    "operationId": "end_file_mapping_v1_file_mappings_end_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FileMappingKey"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response End File Mapping V1 File Mappings End Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not signed in"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Not allowed"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Conflict: a cell changed since it was read"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused by the ledger, or the request is not valid"
+     }
+    },
+    "summary": "End File Mapping",
+    "tags": [
+     "structure"
     ]
    }
   },

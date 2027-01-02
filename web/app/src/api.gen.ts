@@ -13,6 +13,7 @@ export type DimensionLink = { "application": string; "dimension": string };
 export type ExplorePage = { "as_of_tx": number; "axes": Record<string, string[]>; "calculating": boolean; "cells": number[][]; "columns": Record<string, unknown>[]; "from": string; "page": number; "page_size": number; "pov": Record<string, unknown>[]; "read_ms": number; "rows": Record<string, unknown>[]; "states": Record<string, unknown>[]; "structure": Record<string, unknown>; "to": string; "total_rows": number; "units": Record<string, Record<string, unknown>>; "values": ((string | null)[])[] };
 export type ExploreView = { "columns"?: string[] | null; "cut"?: number | null; "expanded"?: Record<string, string[] | string>; "from"?: string | null; "page"?: number; "page_size"?: number | null; "pov"?: Record<string, string>; "rows"?: string[] | null; "suppress"?: string | null; "to"?: string | null };
 export type FileMapping = { "code": string; "dimension": string; "member": string };
+export type FileMappingKey = { "code": string; "dimension": string };
 export type FileMappings = { "mappings": FileMapping[] };
 export type GridCell = { "column": Record<string, string>; "row": Record<string, string>; "value": string | null };
 export type GridPage = { "columns": string[]; "grid": string; "rows": Record<string, unknown>[] };
@@ -162,6 +163,18 @@ export const explain = (query: { scenario: string; period: string; cell: string;
 /** Explain Received */
 export const explainReceived = (query: { scenario: string; period: string; cell: string }) =>
   call<Record<string, unknown>>('GET', `/v1/explain-received`, query);
+
+/** File Mappings */
+export const fileMappings = () =>
+  call<Record<string, unknown>>('GET', `/v1/file-mappings`);
+
+/** Change File Mappings */
+export const changeFileMappings = (body: FileMappings) =>
+  call<Record<string, unknown>>('POST', `/v1/file-mappings`, undefined, body);
+
+/** End File Mapping */
+export const endFileMapping = (body: FileMappingKey) =>
+  call<Record<string, unknown>>('POST', `/v1/file-mappings/end`, undefined, body);
 
 /** Read Grid */
 export const readGrid = (grid: string, query: { params?: string; sort?: string; page?: number; page_size?: number | null } = {}) =>
